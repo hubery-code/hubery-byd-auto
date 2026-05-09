@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Hubery BYD Auto</string>
+    <string name="accessibility_description">BYD 自动化控制核心服务，用于拦截按键、执行手势、控制车辆功能</string>
+</resources>
