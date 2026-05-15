@@ -21,6 +21,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice;
+import com.hubery.byd.auto.sdk.BYDDiagnostic;
 import com.hubery.byd.auto.service.BYDCoreService;
 import com.hubery.byd.auto.service.FloatViewService;
 import com.hubery.byd.auto.util.FileLogger;
@@ -82,15 +83,12 @@ public class MainActivity extends BaseActivity {
             }
         });
 
-        addButton(layout, "测试 BYD API 可用性", () -> {
-            BYDAutoAcDevice ac = BYDCoreService.acDevice;
-            boolean acOk = ac != null && ac.isAvailable();
-            boolean bodyOk = BYDCoreService.bodyworkDevice != null && BYDCoreService.bodyworkDevice.isAvailable();
-            boolean doorOk = BYDCoreService.doorLockDevice != null && BYDCoreService.doorLockDevice.isAvailable();
-            boolean setOk = BYDCoreService.settingDevice != null && BYDCoreService.settingDevice.isAvailable();
-            String msg = "AC=" + acOk + " Body=" + bodyOk + " Door=" + doorOk + " Setting=" + setOk;
-            FileLogger.d(TAG, "[TEST_API] " + msg);
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        addButton(layout, "【诊断】完整 BYD SDK 诊断（查看日志）", () -> {
+            FileLogger.i(TAG, "用户触发完整诊断...");
+            Toast.makeText(this, "诊断开始，请查看日志文件", Toast.LENGTH_SHORT).show();
+            BYDDiagnostic.runFullDiagnostic(this);
+            Toast.makeText(this, "诊断完成，日志已写入", Toast.LENGTH_LONG).show();
+            refreshPermissionStatus(); // 刷新UI状态
         });
 
         refreshPermissionStatus();

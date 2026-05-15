@@ -15,12 +15,12 @@ import java.util.Locale;
 
 /**
  * 文件日志工具：同时输出到 Logcat 和本地文件
- * 优先写入应用专属外部存储（无需权限），如有存储权限则同时写入 /sdcard/HuberyBYDAuto/logs/
+ * 优先写入应用专属外部存储（无需权限），如有存储权限则同时写入 /sdcard/Download/HuberyBYDAuto/logs/
  */
 public class FileLogger {
     private static final String TAG = "FileLogger";
     private static final String LOG_DIR_NAME = "logs";
-    private static final String PUBLIC_DIR = "HuberyBYDAuto/logs";
+    private static final String PUBLIC_DIR = "Download/HuberyBYDAuto/logs";
     private static final SimpleDateFormat TIME_FMT = new SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault());
     private static final SimpleDateFormat DATE_FMT = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
 
