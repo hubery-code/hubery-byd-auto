@@ -3,7 +3,7 @@ package com.hubery.byd.auto.sdk;
 import android.content.Context;
 
 public class BYDAutoSettingDevice {
-    private static final String CLASS_NAME = "bydservice.android.hardware.bydauto.setting.BYDAutoSettingDevice";
+    private static final String CLASS_NAME = "android.hardware.bydauto.setting.BYDAutoSettingDevice";
     private Object mDevice;
     private boolean mAvailable = false;
 

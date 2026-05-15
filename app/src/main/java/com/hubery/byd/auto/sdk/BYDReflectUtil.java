@@ -13,15 +13,36 @@ public class BYDReflectUtil {
 
     /**
      * 获取 BYDAutoDevice 实例（通过反射调用 getInstance）
+     * 优先尝试新版路径 android.hardware.bydauto.*，失败后尝试旧版路径
      */
     @SuppressWarnings("unchecked")
     public static Object getDeviceInstance(Context context, String className) {
+        // 先尝试传入的路径
+        Object instance = tryGetInstance(context, className);
+        if (instance != null) return instance;
+
+        // 如果是旧版路径，尝试新版
+        if (className.startsWith("bydservice.android.hardware.bydauto.")) {
+            String newPath = className.replace("bydservice.android.hardware.bydauto.", "android.hardware.bydauto.");
+            instance = tryGetInstance(context, newPath);
+            if (instance != null) {
+                FileLogger.i(TAG, "Found device via new path: " + newPath);
+                return instance;
+            }
+        }
+
+        FileLogger.e(TAG, "Failed to get instance of " + className + " (tried both old and new paths)");
+        return null;
+    }
+
+    private static Object tryGetInstance(Context context, String className) {
         try {
             Class<?> clazz = Class.forName(className);
             Object instance = clazz.getMethod("getInstance", Context.class).invoke(null, context);
+            FileLogger.i(TAG, "Successfully loaded: " + className);
             return instance;
         } catch (Exception e) {
-            FileLogger.e(TAG, "Failed to get instance of " + className + ": " + e.getMessage());
+            FileLogger.d(TAG, "Path not found: " + className + " - " + e.getClass().getSimpleName());
             return null;
         }
     }
@@ -92,12 +113,19 @@ public class BYDReflectUtil {
      * 注册监听器
      */
     public static void registerListener(Object target, Object listener) {
-        try {
-            target.getClass().getMethod("registerListener", Class.forName(
-                    "bydservice.android.hardware.bydauto.AbsBYDAutoListener"))
-                    .invoke(target, listener);
-        } catch (Exception e) {
-            FileLogger.e(TAG, "Failed to register listener: " + e.getMessage());
+        String[] listenerClasses = {
+                "android.hardware.bydauto.AbsBYDAutoListener",
+                "bydservice.android.hardware.bydauto.AbsBYDAutoListener"
+        };
+        for (String listenerClass : listenerClasses) {
+            try {
+                target.getClass().getMethod("registerListener", Class.forName(listenerClass))
+                        .invoke(target, listener);
+                FileLogger.i(TAG, "Registered listener via: " + listenerClass);
+                return;
+            } catch (Exception ignored) {
+            }
         }
+        FileLogger.e(TAG, "Failed to register listener on all paths");
     }
 }

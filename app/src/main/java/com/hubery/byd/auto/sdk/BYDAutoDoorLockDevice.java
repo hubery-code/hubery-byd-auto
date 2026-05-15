@@ -3,7 +3,7 @@ package com.hubery.byd.auto.sdk;
 import android.content.Context;
 
 public class BYDAutoDoorLockDevice {
-    private static final String CLASS_NAME = "bydservice.android.hardware.bydauto.doorlock.BYDAutoDoorLockDevice";
+    private static final String CLASS_NAME = "android.hardware.bydauto.doorlock.BYDAutoDoorLockDevice";
     private Object mDevice;
     private boolean mAvailable = false;
 

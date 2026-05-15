@@ -10,7 +10,7 @@ import com.hubery.byd.auto.util.FileLogger;
  */
 public class BYDAutoAcDevice {
     private static final String TAG = "BYDAutoAcDevice";
-    private static final String CLASS_NAME = "bydservice.android.hardware.bydauto.ac.BYDAutoAcDevice";
+    private static final String CLASS_NAME = "android.hardware.bydauto.ac.BYDAutoAcDevice";
 
     // 状态常量
     public static final int AC_POWER_OFF = 0;

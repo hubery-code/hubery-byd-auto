@@ -6,7 +6,7 @@ import com.hubery.byd.auto.util.FileLogger;
 
 public class BYDAutoBodyworkDevice {
     private static final String TAG = "BYDAutoBodyworkDevice";
-    private static final String CLASS_NAME = "bydservice.android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice";
+    private static final String CLASS_NAME = "android.hardware.bydauto.bodywork.BYDAutoBodyworkDevice";
 
     public static final int AREA_DRIVER_DOOR = 0;
     public static final int AREA_PASSENGER_DOOR = 1;
