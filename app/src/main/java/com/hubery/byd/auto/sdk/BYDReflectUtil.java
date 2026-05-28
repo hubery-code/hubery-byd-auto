@@ -67,26 +67,17 @@ public class BYDReflectUtil {
             Class<?> clazz = Class.forName(className);
             FileLogger.d(TAG, "  [tryGetInstance]   -> class loaded OK: " + clazz.getName());
 
-            FileLogger.d(TAG, "  [tryGetInstance] Getting getInstance(Context) method ...");
-            java.lang.reflect.Method method = clazz.getMethod("getInstance", Context.class);
-            FileLogger.d(TAG, "  [tryGetInstance]   -> method found: " + method);
-
-            FileLogger.d(TAG, "  [tryGetInstance] Invoking getInstance(null, context) ...");
-            Object instance = method.invoke(null, context);
+            FileLogger.d(TAG, "  [tryGetInstance] Getting constructor(Context.class) ...");
+            java.lang.reflect.Constructor<?> constructor = clazz.getDeclaredConstructor(Context.class);
+            constructor.setAccessible(true);
+            
+            FileLogger.d(TAG, "  [tryGetInstance] Invoking newInstance(context) ...");
+            Object instance = constructor.newInstance(context);
             FileLogger.d(TAG, "  [tryGetInstance]   -> instance=" + instance + " class=" +
                     (instance != null ? instance.getClass().getName() : "null"));
             return instance;
         } catch (ClassNotFoundException e) {
             FileLogger.d(TAG, "  [tryGetInstance]   -> ClassNotFoundException: " + e.getMessage());
-            return null;
-        } catch (NoSuchMethodException e) {
-            FileLogger.e(TAG, "  [tryGetInstance]   -> NoSuchMethodException: getInstance(Context) not found in " + className, e);
-            return null;
-        } catch (java.lang.reflect.InvocationTargetException e) {
-            FileLogger.e(TAG, "  [tryGetInstance]   -> InvocationTargetException: getInstance() threw exception", e.getCause());
-            return null;
-        } catch (IllegalAccessException e) {
-            FileLogger.e(TAG, "  [tryGetInstance]   -> IllegalAccessException: " + e.getMessage(), e);
             return null;
         } catch (Exception e) {
             FileLogger.e(TAG, "  [tryGetInstance]   -> Unexpected " + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
