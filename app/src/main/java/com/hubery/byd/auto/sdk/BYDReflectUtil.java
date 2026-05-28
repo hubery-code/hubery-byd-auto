@@ -67,12 +67,12 @@ public class BYDReflectUtil {
             Class<?> clazz = Class.forName(className);
             FileLogger.d(TAG, "  [tryGetInstance]   -> class loaded OK: " + clazz.getName());
 
-            FileLogger.d(TAG, "  [tryGetInstance] Getting constructor(Context.class) ...");
-            java.lang.reflect.Constructor<?> constructor = clazz.getDeclaredConstructor(Context.class);
-            constructor.setAccessible(true);
-            
-            FileLogger.d(TAG, "  [tryGetInstance] Invoking newInstance(context) ...");
-            Object instance = constructor.newInstance(context);
+            FileLogger.d(TAG, "  [tryGetInstance] Getting getInstance(Context) static method ...");
+            java.lang.reflect.Method method = clazz.getDeclaredMethod("getInstance", Context.class);
+            method.setAccessible(true);
+
+            FileLogger.d(TAG, "  [tryGetInstance] Invoking getInstance(context) ...");
+            Object instance = method.invoke(null, context);
             FileLogger.d(TAG, "  [tryGetInstance]   -> instance=" + instance + " class=" +
                     (instance != null ? instance.getClass().getName() : "null"));
             return instance;
@@ -214,7 +214,7 @@ public class BYDReflectUtil {
     }
 
     /**
-     * 注册监听器
+     * 注册监听器（尝试多个可能的监听器基类路径）
      */
     public static void registerListener(Object target, Object listener) {
         if (target == null) {
@@ -222,14 +222,16 @@ public class BYDReflectUtil {
             return;
         }
         String[] listenerClasses = {
+                "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+                "bydservice.android.hardware.IBYDAutoListener",
                 "android.hardware.bydauto.AbsBYDAutoListener",
                 "bydservice.android.hardware.bydauto.AbsBYDAutoListener"
         };
         for (String listenerClass : listenerClasses) {
             try {
                 FileLogger.d(TAG, "[registerListener] Trying listener class: " + listenerClass);
-                target.getClass().getMethod("registerListener", Class.forName(listenerClass))
-                        .invoke(target, listener);
+                Class<?> lc = Class.forName(listenerClass);
+                target.getClass().getMethod("registerListener", lc).invoke(target, listener);
                 FileLogger.i(TAG, "[registerListener] SUCCESS via: " + listenerClass);
                 return;
             } catch (ClassNotFoundException e) {
@@ -243,6 +245,23 @@ public class BYDReflectUtil {
             }
         }
         FileLogger.e(TAG, "[registerListener] FAILED on all paths for target=" + target.getClass().getName());
+    }
+
+    /**
+     * 调用无返回值的无参方法
+     */
+    public static void callVoidMethod(Object target, String methodName) {
+        if (target == null) {
+            FileLogger.w(TAG, "[callVoidMethod] target is null, skipping " + methodName + "()");
+            return;
+        }
+        try {
+            FileLogger.d(TAG, "[callVoidMethod] " + target.getClass().getSimpleName() + "." + methodName + "() ...");
+            target.getClass().getMethod(methodName).invoke(target);
+            FileLogger.d(TAG, "[callVoidMethod]   -> done");
+        } catch (Exception e) {
+            FileLogger.e(TAG, "[callVoidMethod]   -> Failed: " + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
+        }
     }
 
     /**
