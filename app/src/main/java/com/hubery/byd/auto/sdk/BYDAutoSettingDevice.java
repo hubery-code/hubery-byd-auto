@@ -57,6 +57,26 @@ public class BYDAutoSettingDevice {
         return mAvailable ? BYDReflectUtil.callIntMethod(mDevice, "setChargingPort", v) : -1;
     }
 
+    // ==================== 座椅通风/加热 ====================
+    public static final int SEAT_DRIVER = 0;
+    public static final int SEAT_PASSENGER = 1;
+
+    public int getSeatHeatingState(int area) {
+        return mAvailable ? BYDReflectUtil.callIntMethod(mDevice, "getSeatHeatingState", area) : -1;
+    }
+
+    public int setSeatHeatingState(int area, int state) {
+        return mAvailable ? BYDReflectUtil.callIntMethod(mDevice, "setSeatHeatingState", area, state) : -1;
+    }
+
+    public int getSeatVentilatingState(int area) {
+        return mAvailable ? BYDReflectUtil.callIntMethod(mDevice, "getSeatVentilatingState", area) : -1;
+    }
+
+    public int setSeatVentilatingState(int area, int state) {
+        return mAvailable ? BYDReflectUtil.callIntMethod(mDevice, "setSeatVentilatingState", area, state) : -1;
+    }
+
     // ==================== 全量刷新 ====================
 
     /**

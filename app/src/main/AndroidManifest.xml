@@ -81,6 +81,7 @@
 
         <activity android:name=".ui.AcControlActivity" />
         <activity android:name=".ui.BodyworkActivity" />
+        <activity android:name=".ui.HardwareTestActivity" />
         <activity android:name=".ui.RuleConfigActivity" />
         <activity android:name=".ui.BleConfigActivity" />
 

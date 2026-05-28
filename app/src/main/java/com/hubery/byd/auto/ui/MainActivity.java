@@ -69,6 +69,7 @@ public class MainActivity extends BaseActivity {
         addButton(layout, "【权限】开启悬浮窗", this::requestOverlayPermission);
         addButton(layout, "【权限】开启所有文件访问", this::requestAllFilesAccess);
 
+        addButton(layout, "【全功能测试】硬件控制大满贯测试", () -> startActivity(new Intent(this, HardwareTestActivity.class)));
         addButton(layout, "空调控制", () -> startActivity(new Intent(this, AcControlActivity.class)));
         addButton(layout, "车身状态", () -> startActivity(new Intent(this, BodyworkActivity.class)));
         addButton(layout, "规则配置", () -> startActivity(new Intent(this, RuleConfigActivity.class)));
