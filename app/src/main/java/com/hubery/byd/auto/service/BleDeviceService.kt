@@ -9,10 +9,13 @@ import android.bluetooth.le.AdvertiseSettings
 import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelUuid
+import androidx.core.content.ContextCompat
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.util.FileLogger
 import java.nio.charset.StandardCharsets
@@ -35,6 +38,21 @@ class BleDeviceService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startGattServer() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val connectGranted = ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
+            val advertiseGranted = ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.BLUETOOTH_ADVERTISE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!connectGranted || !advertiseGranted) {
+                FileLogger.w(TAG, "BLE permissions not ready; waiting for permission grant")
+                return
+            }
+        }
+
         mBluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager?
         if (mBluetoothManager == null) {
             FileLogger.e(TAG, "BluetoothManager is null")
@@ -76,12 +94,17 @@ class BleDeviceService : Service() {
                 .build()
 
             val data = AdvertiseData.Builder()
-                .setIncludeDeviceName(true)
                 .addServiceUuid(ParcelUuid(SERVICE_UUID))
                 .build()
 
-            mAdvertiser?.startAdvertising(settings, data, mAdvertiseCallback)
-            FileLogger.d(TAG, "BLE Advertising started (UUID: \$SERVICE_UUID)")
+            // 128 位 UUID 与设备名放在同一个传统广播包中可能超过 31 字节。
+            // UUID 留在主广播包供 BLE 按键发现服务，设备名放入扫描响应。
+            val scanResponse = AdvertiseData.Builder()
+                .setIncludeDeviceName(true)
+                .build()
+
+            mAdvertiser?.startAdvertising(settings, data, scanResponse, mAdvertiseCallback)
+            FileLogger.d(TAG, "BLE Advertising requested (UUID: $SERVICE_UUID)")
         } else {
             FileLogger.e(TAG, "BluetoothLeAdvertiser is null — device may not support BLE advertising")
         }
@@ -92,7 +115,7 @@ class BleDeviceService : Service() {
             FileLogger.d(TAG, "Advertise success")
         }
         override fun onStartFailure(errorCode: Int) {
-            FileLogger.e(TAG, "Advertise failed: \$errorCode")
+            FileLogger.e(TAG, "Advertise failed: $errorCode")
         }
     }
 
@@ -206,6 +229,9 @@ class BleDeviceService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (mGattServer == null) {
+            startGattServer()
+        }
         return START_STICKY
     }
 

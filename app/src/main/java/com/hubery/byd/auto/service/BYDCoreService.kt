@@ -26,6 +26,9 @@ class BYDCoreService : Service() {
         
         // 初始化按键映射管理器
         com.hubery.byd.auto.manager.BluetoothKeyManager.init(this)
+
+        // 自制 BLE 按键依赖的 GATT 服务随核心服务默认启动。
+        startBleDeviceService()
         
         // 启动 Guardian 守护进程，负责持续监控和 ADB 强杀复活闭环
         try {
@@ -41,6 +44,15 @@ class BYDCoreService : Service() {
         
         // 触发一次性的提权流程 (GuardianService 将负责兜底)
         com.hubery.byd.auto.manager.NavBarRecoveryManager.ensureNavBarShown(this)
+    }
+
+    private fun startBleDeviceService() {
+        try {
+            startService(Intent(this, BleDeviceService::class.java))
+            Log.i(TAG, "BLE device service start requested")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start BLE device service", e)
+        }
     }
 
     private fun startForegroundService() {

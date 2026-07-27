@@ -1,4 +1,65 @@
 <resources>
     <string name="app_name">Hubery BYD Auto</string>
     <string name="accessibility_description">BYD 自动化控制核心服务，用于拦截按键、执行手势、控制车辆功能</string>
+    <string name="home_title">Hubery 车机助手</string>
+    <string name="home_subtitle">车辆控制与智能服务中心</string>
+    <string name="home_core_running">● 核心服务运行中</string>
+    <string name="home_bluetooth_title">方向盘与 BLE 按键</string>
+    <string name="home_bluetooth_description">配置方向盘按键，查看自制 BLE 按键服务</string>
+    <string name="home_bluetooth_action">管理按键与 BLE 服务</string>
+    <string name="home_bluetooth_ready">按键服务已就绪</string>
+    <string name="home_permission_required">等待权限授权</string>
+    <string name="home_nav_title">自定义导航栏</string>
+    <string name="home_nav_description">常驻底栏、导航动作与沉浸显示管理</string>
+    <string name="home_nav_enabled">导航栏已启用</string>
+    <string name="home_nav_running">导航栏正在显示</string>
+    <string name="home_nav_disabled">导航栏已关闭</string>
+    <string name="home_nav_turn_on">开启导航栏</string>
+    <string name="home_nav_turn_off">关闭导航栏</string>
+    <string name="home_nav_settings">显示设置 ›</string>
+    <string name="home_footer">核心服务与守护服务由系统自动维护</string>
+    <string name="home_version">Hubery Auto 1.0</string>
+
+    <string name="ble_back">返回主页</string>
+    <string name="ble_page_title">方向盘与 BLE 按键</string>
+    <string name="ble_page_subtitle">方向盘动作绑定 · 自制 BLE 按键服务</string>
+    <string name="ble_status_ready">● BLE 服务已就绪</string>
+    <string name="ble_status_permission_required">● 等待蓝牙权限</string>
+    <string name="ble_capture_label">方向盘按键</string>
+    <string name="ble_capture_title">绑定方向盘按键</string>
+    <string name="ble_capture_description">录入车机现有方向盘按键，并选择要执行的车控动作</string>
+    <string name="ble_capture_steps">1 点击监听　·　2 按下按键　·　3 选择动作</string>
+    <string name="ble_capture_action">监听方向盘按键</string>
+    <string name="ble_capture_dialog_title">等待方向盘按键</string>
+    <string name="ble_capture_waiting">请按下车机方向盘上的目标按键\n\n长按按键时，请保持按住，直到捕获信息发生变化。</string>
+    <string name="ble_capture_result">已捕获\n\n设备：%1$s\nKeyCode：%2$d\n\n确认后进入动作选择。</string>
+    <string name="ble_capture_next">选择动作</string>
+    <string name="ble_capture_empty">尚未捕获到按键</string>
+    <string name="ble_trigger_dialog_title">KeyCode %1$d · 选择触发方式</string>
+    <string name="ble_action_dialog_title">选择执行动作</string>
+    <string name="ble_mapping_saved">按键绑定已保存</string>
+    <string name="ble_service_title">自制 BLE 按键</string>
+    <string name="ble_service_stopped">● 服务正在随核心服务启动</string>
+    <string name="ble_service_running">● 服务运行中，等待 BLE 按键连接</string>
+    <string name="ble_service_default">默认启动</string>
+    <string name="ble_mapping_title">方向盘按键绑定</string>
+    <string name="ble_mapping_subtitle">按下方向盘按键后由后台服务自动响应</string>
+    <string name="ble_mapping_zero">0 项</string>
+    <string name="ble_mapping_empty_title">还没有方向盘按键绑定</string>
+    <string name="ble_mapping_empty_subtitle">从左侧开始监听并录入第一个方向盘按键</string>
+    <string name="ble_mapping_key_code">KeyCode %1$s</string>
+    <string name="ble_mapping_delete">删除</string>
+    <string name="ble_mapping_action">执行：%1$s</string>
+    <string name="ble_delete_dialog_title">删除按键绑定？</string>
+    <string name="ble_delete_dialog_message">将删除“%1$s”的%2$s绑定。</string>
+    <string name="ble_unknown_device">未知设备</string>
+    <string name="ble_unknown_action">未知动作（%1$d）</string>
+    <string name="ble_open_app">打开应用</string>
+    <string name="ble_open_named_app">打开 %1$s</string>
+    <string name="ble_app_dialog_title">选择要打开的应用</string>
+    <string name="ble_app_mapping_saved">已绑定到“%1$s”</string>
+
+    <plurals name="ble_mapping_count">
+        <item quantity="other">%1$d 项</item>
+    </plurals>
 </resources>
