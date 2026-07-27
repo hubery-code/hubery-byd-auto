@@ -1,0 +1,131 @@
+package com.hubery.byd.auto.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import com.hubery.byd.auto.manager.FloatNavBarManager
+import com.hubery.byd.auto.util.FileLogger
+
+class NavBarAccessibilityService : AccessibilityService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val actionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ACTION_PERFORM_BACK -> {
+                    FileLogger.i(TAG, "Executing GLOBAL_ACTION_BACK")
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                ACTION_PERFORM_HOME -> {
+                    FileLogger.i(TAG, "Executing GLOBAL_ACTION_HOME")
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                ACTION_PERFORM_RECENTS -> {
+                    FileLogger.i(TAG, "Executing GLOBAL_ACTION_RECENTS")
+                    performGlobalAction(GLOBAL_ACTION_RECENTS)
+                }
+                ACTION_PERFORM_SPLIT_SCREEN -> {
+                    FileLogger.i(TAG, "Executing GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN")
+                    performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+                }
+                ACTION_PERFORM_LOCK_SCREEN -> {
+                    FileLogger.i(TAG, "Executing ACTION_PERFORM_LOCK_SCREEN")
+                    val lockIntent = Intent(context, com.hubery.byd.auto.ui.LockScreenActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    context.startActivity(lockIntent)
+                }
+                ACTION_SHOW_NAV_BAR -> {
+                    FileLogger.i(TAG, "Executing ACTION_SHOW_NAV_BAR")
+                    getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                        .edit().putBoolean("nav_bar_enabled", true).apply()
+                    FloatNavBarManager.show(this@NavBarAccessibilityService)
+                }
+                ACTION_HIDE_NAV_BAR -> {
+                    FileLogger.i(TAG, "Executing ACTION_HIDE_NAV_BAR")
+                    getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                        .edit().putBoolean("nav_bar_enabled", false).apply()
+                    FloatNavBarManager.hide()
+                }
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        FileLogger.i(TAG, ">>> onServiceConnected <<<")
+
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PERFORM_BACK)
+            addAction(ACTION_PERFORM_HOME)
+            addAction(ACTION_PERFORM_RECENTS)
+            addAction(ACTION_PERFORM_SPLIT_SCREEN)
+            addAction(ACTION_PERFORM_LOCK_SCREEN)
+            addAction(ACTION_SHOW_NAV_BAR)
+            addAction(ACTION_HIDE_NAV_BAR)
+        }
+        registerReceiver(actionReceiver, filter)
+
+        isRunning = true
+
+        // 直接检查 prefs 并显示导航栏，不再延迟
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean("nav_bar_enabled", true)
+        FileLogger.i(TAG, "nav_bar_enabled=$enabled, isRunning=$isRunning")
+        if (enabled) {
+            FileLogger.i(TAG, "Showing nav bar from onServiceConnected")
+            FloatNavBarManager.show(this)
+        }
+    }
+
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (com.hubery.byd.auto.manager.BluetoothKeyManager.onKeyEvent(event)) {
+            return true
+        }
+        return super.onKeyEvent(event)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {
+        FileLogger.i(TAG, "onInterrupt called")
+        isRunning = false
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        FileLogger.i(TAG, "onDestroy called")
+        try {
+            unregisterReceiver(actionReceiver)
+        } catch (_: Exception) {}
+        isRunning = false
+        if (instance == this) {
+            instance = null
+        }
+    }
+
+    companion object {
+        private const val TAG = "NavBarService"
+        const val ACTION_PERFORM_BACK = "com.hubery.byd.auto.ACTION_PERFORM_BACK"
+        const val ACTION_PERFORM_HOME = "com.hubery.byd.auto.ACTION_PERFORM_HOME"
+        const val ACTION_PERFORM_RECENTS = "com.hubery.byd.auto.ACTION_PERFORM_RECENTS"
+        const val ACTION_PERFORM_SPLIT_SCREEN = "com.hubery.byd.auto.ACTION_PERFORM_SPLIT_SCREEN"
+        const val ACTION_PERFORM_LOCK_SCREEN = "com.hubery.byd.auto.ACTION_PERFORM_LOCK_SCREEN"
+        const val ACTION_SHOW_NAV_BAR = "com.hubery.byd.auto.ACTION_SHOW_NAV_BAR"
+        const val ACTION_HIDE_NAV_BAR = "com.hubery.byd.auto.ACTION_HIDE_NAV_BAR"
+
+        @Volatile
+        var isRunning = false
+
+        @android.annotation.SuppressLint("StaticFieldLeak")
+        @Volatile
+        var instance: NavBarAccessibilityService? = null
+    }
+}

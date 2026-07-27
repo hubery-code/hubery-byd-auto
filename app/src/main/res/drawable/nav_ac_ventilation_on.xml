@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector android:height="400.0dip" android:width="400.0dip" android:viewportWidth="105.83" android:viewportHeight="105.83"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Center Hub -->
+    <path android:fillColor="#00000000" android:strokeColor="#ffffffff" android:strokeWidth="5.0"
+          android:pathData="M 52.9 44.9 A 8 8 0 1 0 52.9 60.9 A 8 8 0 1 0 52.9 44.9" />
+    
+    <!-- Top Blade -->
+    <path android:fillColor="#00000000" android:strokeColor="#ffffffff" android:strokeWidth="5.0" android:strokeLineCap="round" android:strokeLineJoin="round"
+          android:pathData="M 52.9 44.9 C 25.0 15.0 80.0 15.0 52.9 44.9" />
+          
+    <!-- Right Blade -->
+    <path android:fillColor="#00000000" android:strokeColor="#ffffffff" android:strokeWidth="5.0" android:strokeLineCap="round" android:strokeLineJoin="round"
+          android:pathData="M 60.9 52.9 C 90.8 25.0 90.8 80.8 60.9 52.9" />
+          
+    <!-- Bottom Blade -->
+    <path android:fillColor="#00000000" android:strokeColor="#ffffffff" android:strokeWidth="5.0" android:strokeLineCap="round" android:strokeLineJoin="round"
+          android:pathData="M 52.9 60.9 C 80.8 90.8 25.0 90.8 52.9 60.9" />
+          
+    <!-- Left Blade -->
+    <path android:fillColor="#00000000" android:strokeColor="#ffffffff" android:strokeWidth="5.0" android:strokeLineCap="round" android:strokeLineJoin="round"
+          android:pathData="M 44.9 52.9 C 15.0 80.8 15.0 25.0 44.9 52.9" />
+</vector>

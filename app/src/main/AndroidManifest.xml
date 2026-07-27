@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.ACCESSIBILITY_SERVICE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
@@ -86,6 +87,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:screenOrientation="landscape"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -93,14 +95,21 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.AcControlActivity" />
-        <activity android:name=".ui.BodyworkActivity" />
-        <activity android:name=".ui.HardwareTestActivity" />
-        <activity android:name=".ui.RuleConfigActivity" />
-        <activity android:name=".ui.BleConfigActivity" />
+        <activity android:name=".ui.AcControlActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.BodyworkActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.HardwareTestActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.RuleConfigActivity" android:screenOrientation="landscape" />
+        <activity android:name=".ui.BleConfigActivity" android:exported="true" android:screenOrientation="landscape" />
+        <activity android:name=".ui.NavBarDebugActivity" android:exported="true" android:screenOrientation="landscape" />
+        <activity android:name=".ui.ImmersiveConfigActivity" android:screenOrientation="landscape" />
+        <activity 
+            android:name=".ui.LockScreenActivity" 
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:screenOrientation="landscape"
+            android:launchMode="singleInstance" />
 
         <service
-            android:name=".service.CoreAccessibilityService"
+            android:name=".service.NavBarAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>
@@ -111,16 +120,25 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <service android:name=".service.FloatViewService" />
-        <service android:name=".service.BYDCoreService" />
+        <service android:name=".service.FloatNavBarService" />
+        
+        <service android:name=".service.BYDCoreService" android:exported="true" android:foregroundServiceType="specialUse" />
+        <service android:name=".service.BYDGuardianService" android:exported="true" android:foregroundServiceType="specialUse" />
         <service android:name=".service.BleDeviceService" />
 
         <receiver
             android:name=".receiver.CoreBootReceiver"
             android:enabled="true"
             android:exported="true">
-            <intent-filter android:priority="1000">
+            <intent-filter android:priority="10001">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.ACTION_SHUTDOWN" />
+                <action android:name="android.intent.action.QUICKBOOT_POWEROFF" />
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.net.wifi.STATE_CHANGE" />
+                <action android:name="android.intent.action.PACKAGE_RESTARTED" />
             </intent-filter>
         </receiver>
     </application>

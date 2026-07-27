@@ -11,13 +11,13 @@
         android:id="@+id/nav_back"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="16dp"
+        android:layout_marginStart="32dp"
         android:background="@drawable/nav_common_selector"
         android:padding="8dp"
         android:src="@drawable/nav_common_back_w_icon"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
-        app:layout_constraintHeight_percent="0.6"
+        app:layout_constraintHeight_percent="0.8"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
@@ -25,13 +25,13 @@
         android:id="@+id/nav_home"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="12dp"
         android:background="@drawable/nav_common_selector"
         android:padding="8dp"
         android:src="@drawable/nav_common_home_w_icon"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
-        app:layout_constraintHeight_percent="0.6"
+        app:layout_constraintHeight_percent="0.8"
         app:layout_constraintStart_toEndOf="@id/nav_back"
         app:layout_constraintTop_toTopOf="parent" />
 
@@ -39,13 +39,13 @@
         android:id="@+id/nav_recents"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="12dp"
         android:background="@drawable/nav_common_selector"
         android:padding="8dp"
         android:src="@drawable/nav_common_recent_task_w_icon"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
-        app:layout_constraintHeight_percent="0.6"
+        app:layout_constraintHeight_percent="0.8"
         app:layout_constraintStart_toEndOf="@id/nav_home"
         app:layout_constraintTop_toTopOf="parent" />
 
@@ -54,28 +54,28 @@
         android:id="@+id/nav_lock_screen"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="12dp"
         android:background="@drawable/nav_common_selector"
         android:padding="8dp"
         android:src="@drawable/nav_common_lock_screen_w_icon"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toStartOf="@id/nav_split"
-        app:layout_constraintHeight_percent="0.6"
+        app:layout_constraintHeight_percent="0.8"
         app:layout_constraintTop_toTopOf="parent" />
 
     <ImageView
         android:id="@+id/nav_split"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginEnd="16dp"
+        android:layout_marginEnd="32dp"
         android:background="@drawable/nav_common_selector"
         android:padding="8dp"
         android:src="@drawable/nav_common_split_screen_w_icon"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_percent="0.6"
+        app:layout_constraintHeight_percent="0.8"
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- 中央空调区域 -->
@@ -91,9 +91,18 @@
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageView
+            android:id="@+id/nav_ac_panel"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/nav_common_selector"
+            android:padding="8dp"
+            android:src="@drawable/free_item_ac_dy_panel_w_icon" />
+
+        <ImageView
             android:id="@+id/nav_ac_vent"
             android:layout_width="48dp"
             android:layout_height="48dp"
+            android:layout_marginStart="12dp"
             android:background="@drawable/nav_common_selector"
             android:padding="8dp"
             android:src="@drawable/nav_common_left_seat_vent_w_icon" />
