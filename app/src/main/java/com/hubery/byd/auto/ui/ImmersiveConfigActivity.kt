@@ -1,31 +1,49 @@
 package com.hubery.byd.auto.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.util.FileLogger
 
-data class AppItem(val name: String, val packageName: String, val icon: Drawable, var isImmersive: Boolean)
+data class AppItem(
+    val name: String,
+    val packageName: String,
+    val icon: Drawable,
+    var isImmersive: Boolean
+)
 
 class ImmersiveConfigActivity : BaseActivity() {
 
     private lateinit var rvAppList: RecyclerView
-    private lateinit var btnApply: Button
-    private lateinit var switchGlobal: Switch
+    private lateinit var btnApply: MaterialButton
+    private lateinit var switchGlobal: SwitchMaterial
+    private lateinit var switchNavBar: SwitchMaterial
+    private lateinit var permissionStatus: TextView
+    private lateinit var permissionDetail: TextView
+    private lateinit var appCount: TextView
+    private lateinit var listHint: TextView
     private lateinit var adapter: AppListAdapter
     private val appList = mutableListOf<AppItem>()
 
@@ -33,50 +51,130 @@ class ImmersiveConfigActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_immersive_config)
 
+        bindViews()
+        bindActions()
+        configureAppList()
+        refreshPermissionState()
+        loadApps()
+    }
+
+    private fun bindViews() {
         rvAppList = findViewById(R.id.rv_app_list)
         btnApply = findViewById(R.id.btn_apply)
         switchGlobal = findViewById(R.id.switch_global)
+        switchNavBar = findViewById(R.id.switch_nav_bar)
+        permissionStatus = findViewById(R.id.tv_permission_status)
+        permissionDetail = findViewById(R.id.tv_permission_detail)
+        appCount = findViewById(R.id.tv_app_count)
+        listHint = findViewById(R.id.tv_list_hint)
+    }
 
-        rvAppList.layoutManager = LinearLayoutManager(this)
-        adapter = AppListAdapter(appList)
-        rvAppList.adapter = adapter
+    private fun bindActions() {
+        findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
+        findViewById<MaterialCardView>(R.id.card_customize_nav).setOnClickListener {
+            startActivity(Intent(this, NavBarLayoutActivity::class.java))
+        }
+
+        switchNavBar.isChecked = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("nav_bar_enabled", true)
 
         switchGlobal.setOnCheckedChangeListener { _, isChecked ->
-            rvAppList.alpha = if (isChecked) 0.5f else 1.0f
+            updateAppListState(isChecked)
         }
 
         btnApply.setOnClickListener {
             applyImmersiveSettings()
         }
+    }
 
-        loadApps()
+    private fun configureAppList() {
+        rvAppList.layoutManager = LinearLayoutManager(this)
+        adapter = AppListAdapter(appList) {
+            updateAppSummary()
+        }
+        rvAppList.adapter = adapter
+        updateAppListState(switchGlobal.isChecked)
     }
 
     private fun loadApps() {
         Thread {
-            val pm = packageManager
-            val packages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
-            val currentImmersivePkgs = getCurrentImmersivePackages()
-            val isGlobal = currentImmersivePkgs.contains("*")
+            try {
+                val pm = packageManager
+                val packages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
+                val currentImmersivePkgs = getCurrentImmersivePackages()
+                val isGlobal = currentImmersivePkgs.contains("*")
 
-            val list = packages.mapNotNull { pkgInfo ->
-                val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
-                val name = pm.getApplicationLabel(appInfo).toString()
-                val pkgName = pkgInfo.packageName
-                val icon = pm.getApplicationIcon(appInfo)
-                val isImmersive = isGlobal || currentImmersivePkgs.contains(pkgName)
+                val list = packages.mapNotNull { pkgInfo ->
+                    val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
+                    val name = pm.getApplicationLabel(appInfo).toString()
+                    val packageName = pkgInfo.packageName
+                    val icon = pm.getApplicationIcon(appInfo)
+                    val isImmersive = !isGlobal && currentImmersivePkgs.contains(packageName)
 
-                AppItem(name, pkgName, icon, isImmersive)
-            }.sortedBy { it.name }
+                    AppItem(name, packageName, icon, isImmersive)
+                }.sortedBy { it.name }
 
-            runOnUiThread {
-                switchGlobal.isChecked = isGlobal
-                rvAppList.alpha = if (isGlobal) 0.5f else 1.0f
-                appList.clear()
-                appList.addAll(list)
-                adapter.notifyDataSetChanged()
+                runOnUiThread {
+                    switchGlobal.isChecked = isGlobal
+                    appList.clear()
+                    appList.addAll(list)
+                    adapter.notifyDataSetChanged()
+                    updateAppListState(isGlobal)
+                }
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Failed to load installed apps", e)
+                runOnUiThread {
+                    appCount.text = getString(R.string.immersive_apps_load_failed)
+                }
             }
         }.start()
+    }
+
+    private fun updateAppListState(isGlobal: Boolean) {
+        rvAppList.alpha = if (isGlobal) 0.42f else 1.0f
+        adapter.setSelectionEnabled(!isGlobal)
+        listHint.text = getString(
+            if (isGlobal) {
+                R.string.immersive_apps_global_hint
+            } else {
+                R.string.immersive_apps_select_hint
+            }
+        )
+        updateAppSummary()
+    }
+
+    private fun updateAppSummary() {
+        appCount.text = if (switchGlobal.isChecked) {
+            getString(R.string.immersive_app_count_all, appList.size)
+        } else {
+            val selected = appList.count { it.isImmersive }
+            getString(R.string.immersive_app_count_selected, selected, appList.size)
+        }
+    }
+
+    private fun refreshPermissionState() {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.WRITE_SECURE_SETTINGS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        permissionStatus.text = getString(
+            if (granted) {
+                R.string.immersive_permission_ready
+            } else {
+                R.string.immersive_permission_missing
+            }
+        )
+        permissionStatus.setTextColor(
+            Color.parseColor(if (granted) "#83E9BD" else "#FFB56B")
+        )
+        permissionDetail.text = getString(
+            if (granted) {
+                R.string.immersive_permission_description_ready
+            } else {
+                R.string.immersive_permission_description_missing
+            }
+        )
     }
 
     private fun getCurrentImmersivePackages(): Set<String> {
@@ -88,7 +186,7 @@ class ImmersiveConfigActivity : BaseActivity() {
                 emptySet()
             }
         } catch (e: Exception) {
-            FileLogger.e("ImmersiveConfig", "Failed to read policy_control", e)
+            FileLogger.e(TAG, "Failed to read policy_control", e)
             emptySet()
         }
     }
@@ -97,71 +195,127 @@ class ImmersiveConfigActivity : BaseActivity() {
         val value = if (switchGlobal.isChecked) {
             "immersive.navigation=*"
         } else {
-            val selectedPkgs = appList.filter { it.isImmersive }.map { it.packageName }
-            if (selectedPkgs.isEmpty()) "null" else "immersive.navigation=" + selectedPkgs.joinToString(",")
+            val selectedPackages = appList.filter { it.isImmersive }.map { it.packageName }
+            if (selectedPackages.isEmpty()) {
+                "null"
+            } else {
+                "immersive.navigation=" + selectedPackages.joinToString(",")
+            }
         }
+        val navBarEnabled = switchNavBar.isChecked
 
         try {
             Settings.Global.putString(contentResolver, "policy_control", value)
-            
-            // 先隐藏，强制使用最新的 Context 重建
+            getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("nav_bar_enabled", navBarEnabled)
+                .apply()
+
             FloatNavBarManager.hide()
-            
-            // 尝试通过无障碍服务唤起高层级悬浮窗
-            val intent = android.content.Intent("com.hubery.byd.auto.ACTION_SHOW_NAV_BAR")
-            intent.setPackage("com.hubery.byd.auto")
-            sendBroadcast(intent)
-            
-            // 延迟一点时间如果没显示，就降级用普通 Context 显示
-            window.decorView.postDelayed({
-                if (!FloatNavBarManager.isShowing) {
-                    FloatNavBarManager.show(this)
-                }
-            }, 500)
-            
-            // 请求悬浮窗权限
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "设置成功，请授权悬浮窗权限", Toast.LENGTH_SHORT).show()
-                startActivity(android.content.Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
-            } else {
-                Toast.makeText(this, "设置成功！", Toast.LENGTH_SHORT).show()
+            if (navBarEnabled) {
+                val intent = Intent("com.hubery.byd.auto.ACTION_SHOW_NAV_BAR")
+                    .setPackage(packageName)
+                sendBroadcast(intent)
+
+                window.decorView.postDelayed({
+                    if (!FloatNavBarManager.isShowing) {
+                        FloatNavBarManager.show(this)
+                    }
+                }, 500)
             }
-            
+
+            if (
+                navBarEnabled &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                !Settings.canDrawOverlays(this)
+            ) {
+                Toast.makeText(
+                    this,
+                    R.string.immersive_overlay_permission,
+                    Toast.LENGTH_SHORT
+                ).show()
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } else {
+                Toast.makeText(
+                    this,
+                    R.string.immersive_apply_success,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         } catch (e: SecurityException) {
-            FileLogger.e("ImmersiveConfig", "SecurityException when writing policy_control", e)
-            Toast.makeText(this, "缺少权限！请在电脑或车机执行：\nadb shell pm grant com.hubery.byd.auto android.permission.WRITE_SECURE_SETTINGS", Toast.LENGTH_LONG).show()
+            FileLogger.e(TAG, "SecurityException when writing policy_control", e)
+            Toast.makeText(
+                this,
+                R.string.immersive_secure_permission_error,
+                Toast.LENGTH_LONG
+            ).show()
         } catch (e: Exception) {
-            FileLogger.e("ImmersiveConfig", "Error writing policy_control", e)
-            Toast.makeText(this, "设置失败: \${e.message}", Toast.LENGTH_SHORT).show()
+            FileLogger.e(TAG, "Error writing policy_control", e)
+            Toast.makeText(
+                this,
+                getString(R.string.immersive_apply_failed, e.message ?: "unknown"),
+                Toast.LENGTH_SHORT
+            ).show()
         }
+    }
+
+    companion object {
+        private const val TAG = "ImmersiveConfig"
     }
 }
 
-class AppListAdapter(private val items: List<AppItem>) : RecyclerView.Adapter<AppListAdapter.ViewHolder>() {
+class AppListAdapter(
+    private val items: List<AppItem>,
+    private val onSelectionChanged: () -> Unit
+) : RecyclerView.Adapter<AppListAdapter.ViewHolder>() {
+
+    private var selectionEnabled = true
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val ivIcon: ImageView = view.findViewById(R.id.iv_app_icon)
-        val tvName: TextView = view.findViewById(R.id.tv_app_name)
-        val tvPkg: TextView = view.findViewById(R.id.tv_app_pkg)
-        val switchImmersive: Switch = view.findViewById(R.id.switch_immersive)
+        val icon: ImageView = view.findViewById(R.id.iv_app_icon)
+        val name: TextView = view.findViewById(R.id.tv_app_name)
+        val packageName: TextView = view.findViewById(R.id.tv_app_pkg)
+        val immersiveSwitch: SwitchMaterial = view.findViewById(R.id.switch_immersive)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_app_list, parent, false)
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_app_list, parent, false)
         return ViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
-        holder.ivIcon.setImageDrawable(item.icon)
-        holder.tvName.text = item.name
-        holder.tvPkg.text = item.packageName
-        holder.switchImmersive.isChecked = item.isImmersive
+        holder.icon.setImageDrawable(item.icon)
+        holder.name.text = item.name
+        holder.packageName.text = item.packageName
 
-        holder.switchImmersive.setOnCheckedChangeListener { _, isChecked ->
+        holder.immersiveSwitch.setOnCheckedChangeListener(null)
+        holder.immersiveSwitch.isChecked = item.isImmersive
+        holder.immersiveSwitch.isEnabled = selectionEnabled
+        holder.immersiveSwitch.setOnCheckedChangeListener { _, isChecked ->
             item.isImmersive = isChecked
+            onSelectionChanged()
+        }
+
+        holder.itemView.isClickable = selectionEnabled
+        holder.itemView.setOnClickListener {
+            if (selectionEnabled) {
+                holder.immersiveSwitch.isChecked = !holder.immersiveSwitch.isChecked
+            }
         }
     }
 
     override fun getItemCount() = items.size
+
+    fun setSelectionEnabled(enabled: Boolean) {
+        if (selectionEnabled == enabled) return
+        selectionEnabled = enabled
+        notifyDataSetChanged()
+    }
 }

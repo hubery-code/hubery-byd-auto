@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="home_content_horizontal_padding">28dp</dimen>
+    <dimen name="home_main_cards_height">174dp</dimen>
+    <dimen name="home_summary_height">76dp</dimen>
+</resources>

@@ -1,6 +1,7 @@
 package com.hubery.byd.auto.ui
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.hubery.byd.auto.R
+import com.hubery.byd.auto.manager.BluetoothKeyManager
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.manager.NavBarRecoveryManager
 import com.hubery.byd.auto.service.BYDCoreService
@@ -25,11 +27,14 @@ class MainActivity : BaseActivity() {
     private lateinit var bluetoothStatus: TextView
     private lateinit var navStatus: TextView
     private lateinit var navToggleButton: MaterialButton
+    private lateinit var mappingSummary: TextView
+    private lateinit var bleSummary: TextView
+    private lateinit var navSummary: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FileLogger.init(this)
-        com.hubery.byd.auto.manager.BluetoothKeyManager.init(this)
+        BluetoothKeyManager.init(this)
         startService(Intent(this, BYDCoreService::class.java))
 
         setContentView(R.layout.activity_main)
@@ -38,6 +43,11 @@ class MainActivity : BaseActivity() {
         refreshHomeState()
         requestAllRuntimePermissions()
         NavBarRecoveryManager.ensureNavBarShown(this)
+        window.decorView.postDelayed({
+            if (!isFinishing && ::bleSummary.isInitialized) {
+                refreshHomeState()
+            }
+        }, 1000L)
     }
 
     private fun bindViews() {
@@ -45,6 +55,9 @@ class MainActivity : BaseActivity() {
         bluetoothStatus = findViewById(R.id.tv_bluetooth_status)
         navStatus = findViewById(R.id.tv_nav_status)
         navToggleButton = findViewById(R.id.btn_nav_toggle)
+        mappingSummary = findViewById(R.id.tv_home_mapping_summary)
+        bleSummary = findViewById(R.id.tv_home_ble_summary)
+        navSummary = findViewById(R.id.tv_home_nav_summary)
     }
 
     private fun bindActions() {
@@ -54,14 +67,17 @@ class MainActivity : BaseActivity() {
         findViewById<MaterialCardView>(R.id.card_bluetooth).setOnClickListener { bluetoothAction() }
         findViewById<MaterialButton>(R.id.btn_bluetooth_manage).setOnClickListener { bluetoothAction() }
 
+        val navSettingsAction = {
+            startActivity(Intent(this, ImmersiveConfigActivity::class.java))
+        }
         findViewById<MaterialCardView>(R.id.card_nav).setOnClickListener {
-            toggleNavigationBar()
+            navSettingsAction()
         }
         navToggleButton.setOnClickListener {
             toggleNavigationBar()
         }
-        findViewById<TextView>(R.id.btn_nav_settings).setOnClickListener {
-            startActivity(Intent(this, ImmersiveConfigActivity::class.java))
+        findViewById<MaterialButton>(R.id.btn_nav_settings).setOnClickListener {
+            navSettingsAction()
         }
     }
 
@@ -153,6 +169,15 @@ class MainActivity : BaseActivity() {
         } else {
             getString(R.string.home_permission_required)
         }
+        mappingSummary.text = getString(
+            R.string.home_summary_mapping_value,
+            BluetoothKeyManager.getMappings().size
+        )
+        bleSummary.text = if (isServiceRunning(BleDeviceService::class.java)) {
+            getString(R.string.home_summary_ble_running)
+        } else {
+            getString(R.string.home_summary_ble_starting)
+        }
 
         val navEnabled = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             .getBoolean("nav_bar_enabled", true)
@@ -162,10 +187,23 @@ class MainActivity : BaseActivity() {
                 getString(R.string.home_nav_running)
             else -> getString(R.string.home_nav_enabled)
         }
+        navSummary.text = when {
+            !navEnabled -> getString(R.string.home_summary_nav_disabled)
+            FloatNavBarManager.isShowing -> getString(R.string.home_summary_nav_running)
+            else -> getString(R.string.home_summary_nav_enabled)
+        }
         navToggleButton.text = if (navEnabled) {
-            getString(R.string.home_nav_turn_off)
+            getString(R.string.home_nav_turn_off_short)
         } else {
-            getString(R.string.home_nav_turn_on)
+            getString(R.string.home_nav_turn_on_short)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isServiceRunning(serviceClass: Class<*>): Boolean {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == serviceClass.name
         }
     }
 

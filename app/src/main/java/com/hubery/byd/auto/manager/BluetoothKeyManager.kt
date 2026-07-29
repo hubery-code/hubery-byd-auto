@@ -10,14 +10,27 @@ import com.hubery.byd.auto.util.FileLogger
 object BluetoothKeyManager {
     private const val TAG = "BluetoothKeyManager"
     private const val PREFS_NAME = "BluetoothKeyMappings"
+    const val CMD_NAVIGATE_HOME = 160
+    const val CMD_NAVIGATE_COMPANY = 161
     
     // In-memory mapping from (DeviceName_KeyCode) -> CommandId
     private val keyMappings = mutableMapOf<String, Int>()
     
     // Listening state for configuration UI
+    @Volatile
     var isListeningMode = false
+        set(value) {
+            field = value
+            if (value) {
+                hasCapturedListeningKey = false
+                lastCapturedDeviceName = null
+                lastCapturedKeyCode = -1
+            }
+        }
     var lastCapturedDeviceName: String? = null
     var lastCapturedKeyCode: Int = -1
+    @Volatile
+    private var hasCapturedListeningKey = false
     
     // Callback for UI updates
     var onKeyCapturedListener: ((String, Int) -> Unit)? = null
@@ -138,9 +151,11 @@ object BluetoothKeyManager {
         }
 
         if (isListeningMode) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN && !hasCapturedListeningKey) {
+                hasCapturedListeningKey = true
                 lastCapturedDeviceName = deviceName
                 lastCapturedKeyCode = keyCode
+                FileLogger.i(TAG, "Captured key: device=$deviceName, keyCode=$keyCode")
                 onKeyCapturedListener?.invoke(deviceName, keyCode)
             }
             return true // Always intercept to suppress native actions while listening
@@ -184,6 +199,10 @@ object BluetoothKeyManager {
         val door = BYDCoreService.doorLockDevice
 
         try {
+            if (BodyworkActionManager.execute(cmdId, BYDCoreService.bodyworkDevice)) {
+                return
+            }
+
             when (cmdId) {
                 1 -> ac?.start()
                 2 -> ac?.stop()
@@ -229,6 +248,12 @@ object BluetoothKeyManager {
                 }
                 150 -> {
                     appContext?.let { com.hubery.byd.auto.manager.FloatAcWindowManager.toggle(it) }
+                }
+                CMD_NAVIGATE_HOME -> {
+                    appContext?.let { MapNavigationManager.navigateHome(it) }
+                }
+                CMD_NAVIGATE_COMPANY -> {
+                    appContext?.let { MapNavigationManager.navigateToCompany(it) }
                 }
                 100 -> {
                     val context = appContext ?: return

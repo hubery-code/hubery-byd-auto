@@ -11,18 +11,28 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputLayout
 import com.hubery.byd.auto.R
+import com.hubery.byd.auto.manager.BodyworkActionManager
 import com.hubery.byd.auto.manager.BluetoothKeyManager
+import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_COMPANY
+import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_HOME
 import com.hubery.byd.auto.service.BleDeviceService
+import com.hubery.byd.auto.util.FileLogger
 
 class BleConfigActivity : BaseActivity() {
 
@@ -101,27 +111,27 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun startListeningForKey() {
-        BluetoothKeyManager.isListeningMode = true
+        FileLogger.i(TAG, "Opening key capture dialog")
         capturedDeviceName = null
         capturedKeyCode = null
 
-        val dialogView = TextView(this).apply {
-            text = getString(R.string.ble_capture_waiting)
-            setPadding(dp(24), dp(18), dp(24), dp(18))
-            setTextColor(Color.parseColor("#B8C9DA"))
-            textSize = 15f
-            gravity = Gravity.CENTER
-        }
+        val dialogView = layoutInflater.inflate(R.layout.dialog_key_capture, null)
+        val captureProgress = dialogView.findViewById<ProgressBar>(R.id.progress_key_capture)
+        val captureBadge = dialogView.findViewById<TextView>(R.id.tv_key_capture_badge)
+        val captureState = dialogView.findViewById<TextView>(R.id.tv_key_capture_state)
+        val captureDetails = dialogView.findViewById<TextView>(R.id.tv_key_capture_details)
 
-        listeningDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.ble_capture_dialog_title)
+        listeningDialog = MaterialAlertDialogBuilder(
+            this,
+            R.style.ThemeOverlay_Hubery_BindingDialog
+        )
             .setView(dialogView)
             .setPositiveButton(R.string.ble_capture_next) { _, _ ->
                 stopListeningForKey()
                 val deviceName = capturedDeviceName
                 val keyCode = capturedKeyCode
                 if (deviceName != null && keyCode != null) {
-                    showMappingDialog(deviceName, keyCode)
+                    showBindingEditorDialog(deviceName, keyCode)
                 } else {
                     Toast.makeText(this, R.string.ble_capture_empty, Toast.LENGTH_SHORT).show()
                 }
@@ -136,6 +146,11 @@ class BleConfigActivity : BaseActivity() {
             .setCancelable(false)
             .show()
 
+        val captureDialogWidth = resources.displayMetrics.widthPixels - dp(40)
+        listeningDialog?.window?.setLayout(
+            minOf(captureDialogWidth, dp(620)),
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
         listeningDialog
             ?.getButton(DialogInterface.BUTTON_POSITIVE)
             ?.isEnabled = false
@@ -144,8 +159,29 @@ class BleConfigActivity : BaseActivity() {
             runOnUiThread {
                 capturedDeviceName = deviceName
                 capturedKeyCode = keyCode
-                dialogView.text = getString(
+                val isExternal = isExternalDevice(deviceName)
+                FileLogger.i(
+                    TAG,
+                    "Updating captured key UI: device=$deviceName, keyCode=$keyCode, external=$isExternal"
+                )
+                captureProgress.visibility = View.GONE
+                captureBadge.visibility = View.VISIBLE
+                captureState.text = getString(
+                    if (isExternal) {
+                        R.string.ble_capture_external_detected
+                    } else {
+                        R.string.ble_capture_direction_detected
+                    }
+                )
+                captureDetails.text = getString(
                     R.string.ble_capture_result,
+                    getString(
+                        if (isExternal) {
+                            R.string.ble_mapping_external_title
+                        } else {
+                            R.string.ble_mapping_direction_device
+                        }
+                    ),
                     deviceName,
                     keyCode
                 )
@@ -154,6 +190,7 @@ class BleConfigActivity : BaseActivity() {
                     ?.isEnabled = true
             }
         }
+        BluetoothKeyManager.isListeningMode = true
     }
 
     private fun stopListeningForKey() {
@@ -161,44 +198,218 @@ class BleConfigActivity : BaseActivity() {
         BluetoothKeyManager.onKeyCapturedListener = null
     }
 
-    private fun showMappingDialog(deviceName: String, keyCode: Int) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.ble_trigger_dialog_title, keyCode))
-            .setItems(CLICK_TYPE_LABELS) { _, modeWhich ->
-                showActionSelectionDialog(deviceName, keyCode, modeWhich)
+    private fun showBindingEditorDialog(deviceName: String, keyCode: Int) {
+        FileLogger.i(TAG, "Opening binding editor: device=$deviceName, keyCode=$keyCode")
+        val dialogView = layoutInflater.inflate(R.layout.dialog_key_binding_editor, null)
+        val isExternal = isExternalDevice(deviceName)
+
+        dialogView.findViewById<TextView>(R.id.tv_binding_device_badge).text =
+            if (isExternal) "蓝" else "盘"
+        dialogView.findViewById<TextView>(R.id.tv_binding_device_name).text =
+            if (isExternal) deviceName else getString(R.string.ble_mapping_direction_device)
+        dialogView.findViewById<TextView>(R.id.tv_binding_key_code).text =
+            getString(R.string.ble_mapping_key_code, keyCode.toString())
+
+        val clickTypeGroup = dialogView.findViewById<MaterialButtonToggleGroup>(
+            R.id.group_binding_click_type
+        )
+        val categoryInput = dialogView.findViewById<TextInputLayout>(
+            R.id.input_binding_category
+        )
+        val actionInput = dialogView.findViewById<TextInputLayout>(
+            R.id.input_binding_action
+        )
+        val appInput = dialogView.findViewById<TextInputLayout>(R.id.input_binding_app)
+        val categoryDropdown = dialogView.findViewById<MaterialAutoCompleteTextView>(
+            R.id.dropdown_binding_category
+        )
+        val actionDropdown = dialogView.findViewById<MaterialAutoCompleteTextView>(
+            R.id.dropdown_binding_action
+        )
+        val appDropdown = dialogView.findViewById<MaterialAutoCompleteTextView>(
+            R.id.dropdown_binding_app
+        )
+        val categoryHint = dialogView.findViewById<TextView>(R.id.tv_binding_category_hint)
+        val bindingSummary = dialogView.findViewById<TextView>(R.id.tv_binding_summary)
+
+        var selectedClickType = CLICK_SINGLE
+        var selectedCategory = ACTION_CATEGORIES.first()
+        var selectedAction: ActionOption? = null
+        var selectedApp: AppOption? = null
+        var appOptions: List<AppOption> = emptyList()
+        var editorDialog: AlertDialog? = null
+
+        fun updateSummary() {
+            val action = selectedAction
+            if (action == null) {
+                bindingSummary.setText(R.string.ble_binding_summary_empty)
+                return
             }
+
+            val actionLabel = if (action.commandId == CMD_OPEN_APP && selectedApp != null) {
+                getString(R.string.ble_open_named_app, selectedApp?.label)
+            } else {
+                action.label
+            }
+            bindingSummary.text = getString(
+                R.string.ble_binding_summary,
+                CLICK_TYPE_LABELS[selectedClickType],
+                actionLabel
+            )
+        }
+
+        fun updateSaveState() {
+            val action = selectedAction
+            val isReady = action != null &&
+                (action.commandId != CMD_OPEN_APP || selectedApp != null)
+            editorDialog
+                ?.getButton(DialogInterface.BUTTON_POSITIVE)
+                ?.isEnabled = isReady
+            updateSummary()
+        }
+
+        fun showAppSelectorIfNeeded(action: ActionOption) {
+            if (action.commandId != CMD_OPEN_APP) {
+                selectedApp = null
+                appInput.error = null
+                appInput.visibility = View.GONE
+                return
+            }
+
+            appInput.visibility = View.VISIBLE
+            if (appOptions.isEmpty()) {
+                appOptions = loadLaunchableApps()
+                appDropdown.setAdapter(
+                    createDropdownAdapter(appOptions.map { it.label })
+                )
+            }
+            selectedApp = null
+            appDropdown.setText("", false)
+        }
+
+        fun selectCategory(category: ActionCategory) {
+            selectedCategory = category
+            selectedAction = null
+            selectedApp = null
+            actionInput.error = null
+            appInput.error = null
+            appInput.visibility = View.GONE
+            actionDropdown.setText("", false)
+            actionDropdown.setAdapter(
+                createDropdownAdapter(category.actions.map { it.label })
+            )
+            categoryHint.text = category.description
+            updateSaveState()
+        }
+
+        categoryDropdown.setAdapter(
+            createDropdownAdapter(ACTION_CATEGORIES.map { it.label })
+        )
+        categoryDropdown.setText(selectedCategory.label, false)
+        selectCategory(selectedCategory)
+
+        categoryDropdown.setOnItemClickListener { _, _, position, _ ->
+            val category = ACTION_CATEGORIES[position]
+            categoryDropdown.setText(category.label, false)
+            categoryInput.error = null
+            selectCategory(category)
+        }
+        actionDropdown.setOnItemClickListener { _, _, position, _ ->
+            val action = selectedCategory.actions[position]
+            selectedAction = action
+            actionDropdown.setText(action.label, false)
+            actionInput.error = null
+            showAppSelectorIfNeeded(action)
+            updateSaveState()
+        }
+        appDropdown.setOnItemClickListener { _, _, position, _ ->
+            selectedApp = appOptions[position]
+            appDropdown.setText(selectedApp?.label, false)
+            appInput.error = null
+            updateSaveState()
+        }
+
+        categoryDropdown.setOnClickListener { categoryDropdown.showDropDown() }
+        actionDropdown.setOnClickListener { actionDropdown.showDropDown() }
+        appDropdown.setOnClickListener { appDropdown.showDropDown() }
+
+        clickTypeGroup.check(R.id.btn_binding_single)
+        clickTypeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            selectedClickType = when (checkedId) {
+                R.id.btn_binding_double -> CLICK_DOUBLE
+                R.id.btn_binding_long -> CLICK_LONG
+                else -> CLICK_SINGLE
+            }
+            updateSaveState()
+        }
+
+        val dialog = MaterialAlertDialogBuilder(
+            this,
+            R.style.ThemeOverlay_Hubery_BindingDialog
+        )
+            .setView(dialogView)
+            .setPositiveButton(R.string.ble_binding_save, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
+            .create()
+        editorDialog = dialog
 
-    private fun showActionSelectionDialog(
-        deviceName: String,
-        keyCode: Int,
-        clickType: Int
-    ) {
-        val actionNames = ACTION_OPTIONS.keys.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.ble_action_dialog_title)
-            .setItems(actionNames) { _, actionWhich ->
-                val selectedName = actionNames[actionWhich]
-                val cmdId = ACTION_OPTIONS[selectedName] ?: return@setItems
+        dialog.setOnShowListener {
+            val maxWidth = resources.displayMetrics.widthPixels - dp(40)
+            dialog.window?.setLayout(
+                minOf(maxWidth, dp(760)),
+                WindowManager.LayoutParams.WRAP_CONTENT
+            )
+            updateSaveState()
 
-                if (cmdId == CMD_OPEN_APP) {
-                    showAppSelectionDialog(deviceName, keyCode, clickType)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val action = selectedAction
+                if (action == null) {
+                    actionInput.error = getString(R.string.ble_binding_action_required)
+                    return@setOnClickListener
+                }
+
+                if (action.commandId == CMD_OPEN_APP) {
+                    val app = selectedApp
+                    if (app == null) {
+                        appInput.error = getString(R.string.ble_binding_app_required)
+                        return@setOnClickListener
+                    }
+                    BluetoothKeyManager.saveAppMapping(
+                        this,
+                        deviceName,
+                        keyCode,
+                        selectedClickType,
+                        app.packageName
+                    )
                 } else {
                     BluetoothKeyManager.saveMapping(
                         this,
                         deviceName,
                         keyCode,
-                        clickType,
-                        cmdId
+                        selectedClickType,
+                        action.commandId
                     )
-                    Toast.makeText(this, R.string.ble_mapping_saved, Toast.LENGTH_SHORT).show()
-                    refreshMappingsList()
                 }
+
+                Toast.makeText(
+                    this,
+                    getString(
+                        R.string.ble_mapping_saved_detail,
+                        CLICK_TYPE_LABELS[selectedClickType],
+                        if (action.commandId == CMD_OPEN_APP) {
+                            getString(R.string.ble_open_named_app, selectedApp?.label)
+                        } else {
+                            action.label
+                        }
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+                refreshMappingsList()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun refreshMappingsList() {
@@ -206,6 +417,15 @@ class BleConfigActivity : BaseActivity() {
         val mappings = BluetoothKeyManager.getMappings()
             .toList()
             .sortedBy { it.first.lowercase() }
+            .map { (keyString, commandId) ->
+                val parsedKey = parseMappingKey(keyString)
+                MappingEntry(
+                    keyString = keyString,
+                    commandId = commandId,
+                    parsedKey = parsedKey,
+                    isExternal = isExternalDevice(parsedKey.deviceName)
+                )
+            }
 
         mappingCount.text = resources.getQuantityString(
             R.plurals.ble_mapping_count,
@@ -214,15 +434,114 @@ class BleConfigActivity : BaseActivity() {
         )
         mappingEmptyState.visibility = if (mappings.isEmpty()) View.VISIBLE else View.GONE
 
-        mappings.forEach { (keyString, commandId) ->
-            mappingListContainer.addView(
-                createMappingRow(keyString, commandId)
+        val directionMappings = mappings.filterNot { it.isExternal }
+        val externalMappings = mappings.filter { it.isExternal }
+
+        if (directionMappings.isNotEmpty()) {
+            addMappingSection(
+                title = getString(R.string.ble_mapping_direction_title),
+                subtitle = getString(R.string.ble_mapping_direction_subtitle),
+                entries = directionMappings,
+                isExternal = false
+            )
+        }
+        if (externalMappings.isNotEmpty()) {
+            addMappingSection(
+                title = getString(R.string.ble_mapping_external_title),
+                subtitle = getString(R.string.ble_mapping_external_subtitle),
+                entries = externalMappings,
+                isExternal = true
             )
         }
     }
 
-    private fun createMappingRow(keyString: String, commandId: Int): View {
-        val parsedKey = parseMappingKey(keyString)
+    private fun addMappingSection(
+        title: String,
+        subtitle: String,
+        entries: List<MappingEntry>,
+        isExternal: Boolean
+    ) {
+        val sectionHeader = MaterialCardView(this).apply {
+            radius = dp(12).toFloat()
+            cardElevation = 0f
+            setCardBackgroundColor(
+                Color.parseColor(if (isExternal) "#12313A" else "#1A2442")
+            )
+            strokeColor = Color.parseColor(if (isExternal) "#28606B" else "#394B83")
+            strokeWidth = dp(1)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(54)
+            ).apply {
+                topMargin = if (mappingListContainer.childCount == 0) 0 else dp(8)
+                bottomMargin = dp(9)
+            }
+        }
+
+        val headerContent = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(12), 0)
+        }
+
+        val marker = TextView(this).apply {
+            text = if (isExternal) "蓝" else "盘"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setBackgroundResource(
+                if (isExternal) R.drawable.bg_icon_nav else R.drawable.bg_mapping_key
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        }
+        headerContent.addView(marker)
+
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        }
+        labels.addView(TextView(this).apply {
+            text = title
+            setTextColor(Color.parseColor("#F1F6FB"))
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        labels.addView(TextView(this).apply {
+            text = subtitle
+            setTextColor(Color.parseColor("#8195A9"))
+            textSize = 10f
+        })
+        headerContent.addView(labels)
+
+        headerContent.addView(TextView(this).apply {
+            text = resources.getQuantityString(
+                R.plurals.ble_mapping_count,
+                entries.size,
+                entries.size
+            )
+            gravity = Gravity.CENTER
+            setTextColor(
+                Color.parseColor(if (isExternal) "#79DCE6" else "#AAB8FF")
+            )
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setBackgroundResource(R.drawable.bg_mapping_count)
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(30))
+        })
+
+        sectionHeader.addView(headerContent)
+        mappingListContainer.addView(sectionHeader)
+        entries.forEach { mappingListContainer.addView(createMappingRow(it)) }
+    }
+
+    private fun createMappingRow(entry: MappingEntry): View {
+        val parsedKey = entry.parsedKey
 
         val card = MaterialCardView(this).apply {
             radius = dp(14).toFloat()
@@ -270,7 +589,11 @@ class BleConfigActivity : BaseActivity() {
         }
 
         val deviceName = TextView(this).apply {
-            text = parsedKey.deviceName
+            text = if (entry.isExternal) {
+                parsedKey.deviceName
+            } else {
+                getString(R.string.ble_mapping_direction_device)
+            }
             setTextColor(Color.parseColor("#F4F8FC"))
             textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -312,12 +635,15 @@ class BleConfigActivity : BaseActivity() {
                     .setMessage(
                         getString(
                             R.string.ble_delete_dialog_message,
-                            parsedKey.deviceName,
+                            deviceName.text,
                             parsedKey.clickTypeLabel
                         )
                     )
                     .setPositiveButton(R.string.ble_mapping_delete) { _, _ ->
-                        BluetoothKeyManager.removeMapping(this@BleConfigActivity, keyString)
+                        BluetoothKeyManager.removeMapping(
+                            this@BleConfigActivity,
+                            entry.keyString
+                        )
                         refreshMappingsList()
                     }
                     .setNegativeButton(android.R.string.cancel, null)
@@ -333,7 +659,7 @@ class BleConfigActivity : BaseActivity() {
         val action = TextView(this).apply {
             text = getString(
                 R.string.ble_mapping_action,
-                resolveActionLabel(commandId, keyString)
+                resolveActionLabel(entry.commandId, entry.keyString)
             )
             setTextColor(Color.parseColor("#8FD7FF"))
             textSize = 12f
@@ -352,6 +678,14 @@ class BleConfigActivity : BaseActivity() {
         content.addView(action)
         card.addView(content)
         return card
+    }
+
+    private fun isExternalDevice(deviceName: String): Boolean {
+        val normalizedName = deviceName.trim().lowercase()
+        if (normalizedName == DIRECTION_DEVICE_NAME) {
+            return false
+        }
+        return EXTERNAL_DEVICE_NAME_MARKERS.any { normalizedName.contains(it) }
     }
 
     private fun parseMappingKey(keyString: String): ParsedMappingKey {
@@ -411,43 +745,24 @@ class BleConfigActivity : BaseActivity() {
         }
     }
 
-    private fun showAppSelectionDialog(
-        deviceName: String,
-        keyCode: Int,
-        clickType: Int
-    ) {
-        val appList = packageManager
+    private fun loadLaunchableApps(): List<AppOption> {
+        return packageManager
             .getInstalledPackages(PackageManager.GET_META_DATA)
             .mapNotNull { packageInfo ->
                 val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
                 if (packageManager.getLaunchIntentForPackage(packageInfo.packageName) == null) {
                     return@mapNotNull null
                 }
-                packageManager.getApplicationLabel(appInfo).toString() to packageInfo.packageName
-            }
-            .sortedBy { it.first.lowercase() }
-
-        val appNames = appList.map { it.first }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.ble_app_dialog_title)
-            .setItems(appNames) { _, which ->
-                val selectedApp = appList[which]
-                BluetoothKeyManager.saveAppMapping(
-                    this,
-                    deviceName,
-                    keyCode,
-                    clickType,
-                    selectedApp.second
+                AppOption(
+                    label = packageManager.getApplicationLabel(appInfo).toString(),
+                    packageName = packageInfo.packageName
                 )
-                Toast.makeText(
-                    this,
-                    getString(R.string.ble_app_mapping_saved, selectedApp.first),
-                    Toast.LENGTH_SHORT
-                ).show()
-                refreshMappingsList()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun createDropdownAdapter(items: List<String>): ArrayAdapter<String> {
+        return ArrayAdapter(this, R.layout.item_binding_dropdown, items)
     }
 
     private fun refreshBleServiceState() {
@@ -482,35 +797,202 @@ class BleConfigActivity : BaseActivity() {
         val clickTypeLabel: String
     )
 
+    private data class MappingEntry(
+        val keyString: String,
+        val commandId: Int,
+        val parsedKey: ParsedMappingKey,
+        val isExternal: Boolean
+    )
+
+    private data class ActionOption(
+        val label: String,
+        val commandId: Int
+    )
+
+    private data class ActionCategory(
+        val label: String,
+        val description: String,
+        val actions: List<ActionOption>
+    )
+
+    private data class AppOption(
+        val label: String,
+        val packageName: String
+    )
+
     companion object {
+        private const val TAG = "BleConfigActivity"
         private const val CLICK_SINGLE = 0
+        private const val CLICK_DOUBLE = 1
+        private const val CLICK_LONG = 2
         private const val CMD_OPEN_APP = 100
+        private const val DIRECTION_DEVICE_NAME = "simulate-keys"
 
         private val CLICK_TYPE_LABELS = arrayOf("单击", "双击", "长按")
-
-        private val ACTION_OPTIONS = linkedMapOf(
-            "开启空调" to 1,
-            "关闭空调" to 2,
-            "开启后排空调" to 3,
-            "关闭后排空调" to 4,
-            "内循环" to 5,
-            "外循环" to 6,
-            "风量 +1" to 11,
-            "风量 -1" to 12,
-            "主驾温度 +5度" to 17,
-            "主驾温度 -5度" to 18,
-            "副驾温度 +5度" to 19,
-            "副驾温度 -5度" to 20,
-            "开启通风" to 25,
-            "关闭通风" to 26,
-            "锁车" to 30,
-            "解锁" to 31,
-            "强制横屏" to 40,
-            "取消强制横屏" to 41,
-            "显示/隐藏底部导航栏" to 50,
-            "打开/关闭空调悬浮窗" to 150,
-            "分屏" to 60,
-            "打开三方应用" to CMD_OPEN_APP
+        private val EXTERNAL_DEVICE_NAME_MARKERS = listOf(
+            "consumer control",
+            "bluetooth",
+            "yupeng_android",
+            "wireless"
         )
+
+        private val ACTION_CATEGORIES = listOf(
+            ActionCategory(
+                label = "导航出行",
+                description = "高德地图回家与去公司快捷导航",
+                actions = listOf(
+                    ActionOption("导航回家", CMD_NAVIGATE_HOME),
+                    ActionOption("导航去公司", CMD_NAVIGATE_COMPANY)
+                )
+            ),
+            ActionCategory(
+                label = "车窗控制",
+                description = "四门车窗统一控制或单独打开、关闭",
+                actions = listOf(
+                    ActionOption(
+                        "全部车窗打开",
+                        BodyworkActionManager.CMD_ALL_WINDOWS_OPEN
+                    ),
+                    ActionOption(
+                        "全部车窗关闭",
+                        BodyworkActionManager.CMD_ALL_WINDOWS_CLOSE
+                    ),
+                    ActionOption(
+                        "全部车窗通风",
+                        BodyworkActionManager.CMD_ALL_WINDOWS_VENTILATE
+                    ),
+                    ActionOption(
+                        "全部车窗半开",
+                        BodyworkActionManager.CMD_ALL_WINDOWS_HALF_OPEN
+                    ),
+                    ActionOption(
+                        "全部车窗停止",
+                        BodyworkActionManager.CMD_ALL_WINDOWS_STOP
+                    ),
+                    ActionOption(
+                        "主驾车窗打开",
+                        BodyworkActionManager.CMD_DRIVER_WINDOW_OPEN
+                    ),
+                    ActionOption(
+                        "主驾车窗关闭",
+                        BodyworkActionManager.CMD_DRIVER_WINDOW_CLOSE
+                    ),
+                    ActionOption(
+                        "副驾车窗打开",
+                        BodyworkActionManager.CMD_PASSENGER_WINDOW_OPEN
+                    ),
+                    ActionOption(
+                        "副驾车窗关闭",
+                        BodyworkActionManager.CMD_PASSENGER_WINDOW_CLOSE
+                    ),
+                    ActionOption(
+                        "左后车窗打开",
+                        BodyworkActionManager.CMD_REAR_LEFT_WINDOW_OPEN
+                    ),
+                    ActionOption(
+                        "左后车窗关闭",
+                        BodyworkActionManager.CMD_REAR_LEFT_WINDOW_CLOSE
+                    ),
+                    ActionOption(
+                        "右后车窗打开",
+                        BodyworkActionManager.CMD_REAR_RIGHT_WINDOW_OPEN
+                    ),
+                    ActionOption(
+                        "右后车窗关闭",
+                        BodyworkActionManager.CMD_REAR_RIGHT_WINDOW_CLOSE
+                    )
+                )
+            ),
+            ActionCategory(
+                label = "天窗与遮阳帘",
+                description = "天窗开合、通风以及遮阳帘位置控制",
+                actions = listOf(
+                    ActionOption("天窗打开", BodyworkActionManager.CMD_MOON_ROOF_OPEN),
+                    ActionOption("天窗关闭", BodyworkActionManager.CMD_MOON_ROOF_CLOSE),
+                    ActionOption(
+                        "天窗半开",
+                        BodyworkActionManager.CMD_MOON_ROOF_HALF_OPEN
+                    ),
+                    ActionOption(
+                        "天窗通风",
+                        BodyworkActionManager.CMD_MOON_ROOF_VENTILATE
+                    ),
+                    ActionOption("天窗停止", BodyworkActionManager.CMD_MOON_ROOF_STOP),
+                    ActionOption("遮阳帘打开", BodyworkActionManager.CMD_SUNSHADE_OPEN),
+                    ActionOption("遮阳帘关闭", BodyworkActionManager.CMD_SUNSHADE_CLOSE),
+                    ActionOption(
+                        "遮阳帘半开",
+                        BodyworkActionManager.CMD_SUNSHADE_HALF_OPEN
+                    ),
+                    ActionOption("遮阳帘停止", BodyworkActionManager.CMD_SUNSHADE_STOP)
+                )
+            ),
+            ActionCategory(
+                label = "空调模式",
+                description = "空调开关、循环、除霜、压缩机与通风",
+                actions = listOf(
+                    ActionOption("开启空调", 1),
+                    ActionOption("关闭空调", 2),
+                    ActionOption("开启后排空调", 3),
+                    ActionOption("关闭后排空调", 4),
+                    ActionOption("内循环", 5),
+                    ActionOption("外循环", 6),
+                    ActionOption("开启前挡除霜", 7),
+                    ActionOption("关闭前挡除霜", 8),
+                    ActionOption("开启后挡除霜", 9),
+                    ActionOption("关闭后挡除霜", 10),
+                    ActionOption("自动空调模式", 21),
+                    ActionOption("手动空调模式", 22),
+                    ActionOption("开启压缩机", 23),
+                    ActionOption("关闭压缩机", 24),
+                    ActionOption("开启通风", 25),
+                    ActionOption("关闭通风", 26)
+                )
+            ),
+            ActionCategory(
+                label = "温度与送风",
+                description = "调节风量、出风方向与主副驾温度",
+                actions = listOf(
+                    ActionOption("风量 +1", 11),
+                    ActionOption("风量 -1", 12),
+                    ActionOption("吹面", 13),
+                    ActionOption("吹脚", 14),
+                    ActionOption("吹面和吹脚", 15),
+                    ActionOption("除霜出风", 16),
+                    ActionOption("主驾温度 +5度", 17),
+                    ActionOption("主驾温度 -5度", 18),
+                    ActionOption("副驾温度 +5度", 19),
+                    ActionOption("副驾温度 -5度", 20)
+                )
+            ),
+            ActionCategory(
+                label = "车身安全",
+                description = "车门锁止与解锁",
+                actions = listOf(
+                    ActionOption("锁车", 30),
+                    ActionOption("解锁", 31)
+                )
+            ),
+            ActionCategory(
+                label = "系统与应用",
+                description = "屏幕、导航栏、悬浮窗、分屏与应用启动",
+                actions = listOf(
+                    ActionOption("强制横屏", 40),
+                    ActionOption("取消强制横屏", 41),
+                    ActionOption("显示/隐藏底部导航栏", 50),
+                    ActionOption("打开/关闭空调悬浮窗", 150),
+                    ActionOption("分屏", 60),
+                    ActionOption("打开三方应用", CMD_OPEN_APP)
+                )
+            )
+        )
+
+        private val ACTION_OPTIONS = linkedMapOf<String, Int>().apply {
+            ACTION_CATEGORIES.forEach { category ->
+                category.actions.forEach { action ->
+                    put(action.label, action.commandId)
+                }
+            }
+        }
     }
 }

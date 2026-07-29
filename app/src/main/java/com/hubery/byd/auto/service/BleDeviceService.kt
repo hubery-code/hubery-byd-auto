@@ -16,7 +16,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import com.hubery.byd.auto.manager.BodyworkActionManager
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
+import com.hubery.byd.auto.manager.BluetoothKeyManager
+import com.hubery.byd.auto.manager.MapNavigationManager
 import com.hubery.byd.auto.util.FileLogger
 import java.nio.charset.StandardCharsets
 import java.util.ArrayList
@@ -174,6 +177,10 @@ class BleDeviceService : Service() {
             val body = BYDCoreService.bodyworkDevice
             val door = BYDCoreService.doorLockDevice
 
+            if (BodyworkActionManager.execute(cmdId, body)) {
+                return
+            }
+
             when (cmdId) {
                 1 -> ac?.start()
                 2 -> ac?.stop()
@@ -218,6 +225,12 @@ class BleDeviceService : Service() {
                 50 -> {
                     ac?.getAllStatus()
                     body?.getAllStatus()
+                }
+                BluetoothKeyManager.CMD_NAVIGATE_HOME -> {
+                    MapNavigationManager.navigateHome(applicationContext)
+                }
+                BluetoothKeyManager.CMD_NAVIGATE_COMPANY -> {
+                    MapNavigationManager.navigateToCompany(applicationContext)
                 }
                 else -> FileLogger.w(TAG, "Unknown action ID: \$cmdId")
             }

@@ -106,7 +106,15 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Hubery.Car" />
         <activity android:name=".ui.NavBarDebugActivity" android:exported="true" android:screenOrientation="landscape" />
-        <activity android:name=".ui.ImmersiveConfigActivity" android:screenOrientation="landscape" />
+        <activity
+            android:name=".ui.ImmersiveConfigActivity"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
+        <activity
+            android:name=".ui.NavBarLayoutActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
         <activity 
             android:name=".ui.LockScreenActivity" 
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"

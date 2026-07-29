@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="nav_back" type="id" />
+    <item name="nav_home" type="id" />
+    <item name="nav_recents" type="id" />
+    <item name="nav_lock_screen" type="id" />
+    <item name="nav_split" type="id" />
+    <item name="nav_ac_panel" type="id" />
+    <item name="nav_ac_vent" type="id" />
+    <item name="nav_engine_sound" type="id" />
+    <item name="nav_ac_ventilation" type="id" />
+    <item name="nav_ac_cycle_mode" type="id" />
+</resources>

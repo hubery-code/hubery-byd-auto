@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +81,12 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         try {
             windowManager = actualContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             floatView = LayoutInflater.from(actualContext).inflate(R.layout.layout_custom_nav_bar, null)
+            floatView?.let { navigationBar ->
+                NavBarViewRenderer.render(
+                    navigationBar,
+                    NavBarConfigurationStore.load(appContext)
+                )
+            }
 
             val heightPx = (60 * appContext.resources.displayMetrics.density).toInt()
 
@@ -218,6 +223,15 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             floatView = null
         } catch (e: Exception) {
             FileLogger.e("FloatNavBarManager", "Failed to remove float view", e)
+        }
+    }
+
+    fun reload(context: Context) {
+        val shouldShow = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("nav_bar_enabled", true)
+        hide()
+        if (shouldShow) {
+            show(context)
         }
     }
     

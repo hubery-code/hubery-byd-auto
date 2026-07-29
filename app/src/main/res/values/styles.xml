@@ -22,4 +22,19 @@
         <item name="strokeWidth">1dp</item>
     </style>
 
+    <style name="ThemeOverlay.Hubery.BindingDialog"
+        parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorPrimary">#7585F1</item>
+        <item name="colorSurface">#101A24</item>
+        <item name="colorOnSurface">#ECF3FA</item>
+        <item name="android:textColorPrimary">#ECF3FA</item>
+        <item name="android:textColorSecondary">#90A4B8</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Hubery.BindingDialog</item>
+    </style>
+
+    <style name="ShapeAppearance.Hubery.BindingDialog"
+        parent="ShapeAppearance.MaterialComponents.LargeComponent">
+        <item name="cornerSize">22dp</item>
+    </style>
+
 </resources>

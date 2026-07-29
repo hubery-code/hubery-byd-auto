@@ -104,6 +104,50 @@ class BYDAutoBodyworkDevice(context: Context) {
         return BYDReflectUtil.callIntMethod(mDevice, "getRainCloseWindow")
     }
 
+    /**
+     * 同时控制四门车窗。
+     *
+     * 参数顺序与 BYD SDK 保持一致：主驾、副驾、左后、右后。
+     */
+    fun setAllWindowState(
+        driverState: Int,
+        passengerState: Int,
+        rearLeftState: Int,
+        rearRightState: Int
+    ): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(
+            mDevice,
+            "setAllWindowState",
+            driverState,
+            passengerState,
+            rearLeftState,
+            rearRightState
+        )
+    }
+
+    /** 控制单个车窗 */
+    fun setWindowState(area: Int, state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setBodyWindowCtrlState", area, state)
+    }
+
+    /**
+     * 控制天窗。
+     *
+     * 使用 SDK 的语音控制命令入口；它直接下发车控指令，不会唤起语音界面。
+     */
+    fun controlMoonRoof(command: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "voiceCtlMoonRoof", command)
+    }
+
+    /** 按开合百分比控制天窗遮阳帘，254 表示停止 */
+    fun setSunshadeState(state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setSunshadeState", state)
+    }
+
     /** 获取车型名称编码 */
     fun getAutoModelName(): Int {
         if (!isAvailable) return -1
@@ -179,5 +223,33 @@ class BYDAutoBodyworkDevice(context: Context) {
         const val TRUNK = 5
         /** 发动机盖 */
         const val HOOD = 6
+
+        // ==================== 车窗区域与动作 ====================
+
+        const val WINDOW_DRIVER = 1
+        const val WINDOW_PASSENGER = 2
+        const val WINDOW_REAR_LEFT = 3
+        const val WINDOW_REAR_RIGHT = 4
+
+        /** 0 代表该车窗不参与本次批量控制 */
+        const val WINDOW_UNCHANGED = 0
+        const val WINDOW_OPEN_FULL = 1
+        const val WINDOW_CLOSE = 2
+        const val WINDOW_STOP = 3
+        const val WINDOW_OPEN_HALF = 4
+        const val WINDOW_VENTILATE = 5
+
+        // ==================== 天窗与遮阳帘动作 ====================
+
+        const val MOON_ROOF_OPEN = 1
+        const val MOON_ROOF_CLOSE = 2
+        const val MOON_ROOF_OPEN_HALF = 3
+        const val MOON_ROOF_STOP = 4
+        const val MOON_ROOF_VENTILATE = 5
+
+        const val SUNSHADE_CLOSE = 0
+        const val SUNSHADE_OPEN_HALF = 50
+        const val SUNSHADE_OPEN = 100
+        const val SUNSHADE_STOP = 254
     }
 }

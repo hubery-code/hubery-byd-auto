@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.widget.Toast
 import android.view.View
 import com.hubery.byd.auto.R
+import com.hubery.byd.auto.manager.NavBarConfigurationStore
+import com.hubery.byd.auto.manager.NavBarViewRenderer
 
 class NavBarDebugActivity : BaseActivity() {
 
@@ -15,6 +17,10 @@ class NavBarDebugActivity : BaseActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         
         setContentView(R.layout.layout_custom_nav_bar)
+        NavBarViewRenderer.render(
+            findViewById(android.R.id.content),
+            NavBarConfigurationStore.load(this)
+        )
 
         // 简单的点击提示，模拟按键反馈
         val btnBack = findViewById<View>(R.id.nav_back)
