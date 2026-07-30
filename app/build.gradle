@@ -13,6 +13,7 @@ android {
         targetSdk 34
         versionCode providers.gradleProperty("appVersionCode").getOrElse("1").toInteger()
         versionName providers.gradleProperty("appVersionName").getOrElse("1.0.0")
+        buildConfigField "String", "DIAGNOSTIC_UPLOAD_TOKEN", "\"\""
     }
 
     buildTypes {

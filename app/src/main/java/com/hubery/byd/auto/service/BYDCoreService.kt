@@ -3,16 +3,16 @@ package com.hubery.byd.auto.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import android.util.Log
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoBodyworkDevice
 import com.hubery.byd.auto.sdk.BYDAutoDoorLockDevice
 import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
+import com.hubery.byd.auto.util.FileLogger
 
 class BYDCoreService : Service() {
     override fun onCreate() {
         super.onCreate()
-        Log.d(TAG, "BYDCoreService created")
+        FileLogger.i(TAG, "Core service created")
         
         startForegroundService()
 
@@ -20,6 +20,12 @@ class BYDCoreService : Service() {
         bodyworkDevice = BYDAutoBodyworkDevice(this)
         doorLockDevice = BYDAutoDoorLockDevice(this)
         settingDevice = BYDAutoSettingDevice(this)
+        FileLogger.i(
+            TAG,
+            "Vehicle SDK wrappers created ac=${acDevice != null}" +
+                " bodywork=${bodyworkDevice != null}" +
+                " door=${doorLockDevice != null} setting=${settingDevice != null}"
+        )
         
         // 启动时自动强制系统横屏
         com.hubery.byd.auto.manager.RotationManager.forceLandscape(this)
@@ -39,7 +45,7 @@ class BYDCoreService : Service() {
                 startService(guardianIntent)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start GuardianService", e)
+            FileLogger.e(TAG, "Failed to start GuardianService", e)
         }
         
         // 触发一次性的提权流程 (GuardianService 将负责兜底)
@@ -49,9 +55,9 @@ class BYDCoreService : Service() {
     private fun startBleDeviceService() {
         try {
             startService(Intent(this, BleDeviceService::class.java))
-            Log.i(TAG, "BLE device service start requested")
+            FileLogger.i(TAG, "BLE device service start requested")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start BLE device service", e)
+            FileLogger.e(TAG, "Failed to start BLE device service", e)
         }
     }
 
@@ -77,10 +83,10 @@ class BYDCoreService : Service() {
                 } else {
                     startForeground(1111, notification)
                 }
-                Log.i(TAG, "Foreground service started successfully")
+                FileLogger.i(TAG, "Foreground service started successfully")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start foreground service", e)
+            FileLogger.e(TAG, "Failed to start foreground service", e)
         }
     }
 

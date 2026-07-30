@@ -78,6 +78,7 @@
     <uses-feature android:name="android.hardware.type.automotive" android:required="false" />
 
     <application
+        android:name=".DiagnosticApplication"
         android:label="Hubery BYD Auto"
         android:icon="@drawable/ic_launcher"
         android:theme="@style/Theme.AppCompat.Light.DarkActionBar"

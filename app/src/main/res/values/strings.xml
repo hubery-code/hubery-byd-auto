@@ -101,6 +101,16 @@
     <string name="update_downloading">正在下载</string>
     <string name="update_download_progress">%1$d%% · %2$s / %3$s</string>
     <string name="update_size_unknown">未知大小</string>
+    <string name="diagnostic_upload_title">上传诊断日志</string>
+    <string name="diagnostic_upload_description">上传崩溃、按键链路与兼容性日志</string>
+    <string name="diagnostic_upload_confirm_title">上传诊断日志？</string>
+    <string name="diagnostic_upload_confirm_message">将上传最近的应用日志、崩溃堆栈、当前进程日志、设备兼容性信息和按键绑定摘要。MAC、IP、令牌类内容会自动脱敏；不会收集联系人、定位或账号数据。</string>
+    <string name="diagnostic_upload_action">开始上传</string>
+    <string name="diagnostic_upload_collecting">正在收集并上传…</string>
+    <string name="diagnostic_upload_success">上传成功 · 编号 %1$s</string>
+    <string name="diagnostic_upload_failed">上传失败，点击重试</string>
+    <string name="diagnostic_upload_failed_detail">诊断日志上传失败：%1$s</string>
+    <string name="diagnostic_upload_last">上次上传 · %1$s</string>
     <string name="update_download_failed">下载失败：%1$s</string>
     <string name="update_unknown_error">未知错误</string>
     <string name="update_retry_download">重新下载</string>

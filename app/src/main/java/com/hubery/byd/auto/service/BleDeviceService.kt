@@ -126,10 +126,18 @@ class BleDeviceService : Service() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                FileLogger.d(TAG, "Device connected: \${device.address}")
+                FileLogger.d(
+                    TAG,
+                    "Device connected address=${device.address} status=$status" +
+                        " connectedCount=${mConnectedDevices.size + 1}"
+                )
                 mConnectedDevices.add(device)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                FileLogger.d(TAG, "Device disconnected: \${device.address}")
+                FileLogger.d(
+                    TAG,
+                    "Device disconnected address=${device.address} status=$status" +
+                        " connectedCount=${maxOf(0, mConnectedDevices.size - 1)}"
+                )
                 mConnectedDevices.remove(device)
             }
         }
@@ -149,7 +157,11 @@ class BleDeviceService : Service() {
 
             if (value != null && value.isNotEmpty()) {
                 val cmdStr = String(value, StandardCharsets.UTF_8).trim()
-                FileLogger.d(TAG, "Received BLE CMD: [\$cmdStr] from \${device.address}")
+                FileLogger.d(
+                    TAG,
+                    "Received BLE command=[$cmdStr] address=${device.address}" +
+                        " requestId=$requestId responseNeeded=$responseNeeded"
+                )
                 mMainHandler.post { executeCommands(cmdStr) }
             }
         }
@@ -171,7 +183,7 @@ class BleDeviceService : Service() {
             val cmdId = parts[0].trim().toInt()
             val param = if (parts.size > 1) parts[1].trim().toInt() else 0
 
-            FileLogger.d(TAG, "Execute: cmdId=\$cmdId param=\$param")
+            FileLogger.d(TAG, "Execute BLE command cmdId=$cmdId param=$param")
 
             val ac = BYDCoreService.acDevice
             val body = BYDCoreService.bodyworkDevice
@@ -232,12 +244,12 @@ class BleDeviceService : Service() {
                 BluetoothKeyManager.CMD_NAVIGATE_COMPANY -> {
                     MapNavigationManager.navigateToCompany(applicationContext)
                 }
-                else -> FileLogger.w(TAG, "Unknown action ID: \$cmdId")
+                else -> FileLogger.w(TAG, "Unknown BLE action ID: $cmdId")
             }
         } catch (e: NumberFormatException) {
-            FileLogger.e(TAG, "Invalid command format: \$cmd")
+            FileLogger.e(TAG, "Invalid BLE command format: $cmd", e)
         } catch (e: Exception) {
-            FileLogger.e(TAG, "Error executing command: \$cmd", e)
+            FileLogger.e(TAG, "Error executing BLE command: $cmd", e)
         }
     }
 

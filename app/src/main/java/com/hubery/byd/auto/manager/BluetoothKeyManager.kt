@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import com.hubery.byd.auto.service.BYDCoreService
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.util.FileLogger
+import java.util.concurrent.ConcurrentHashMap
 
 object BluetoothKeyManager {
     private const val TAG = "BluetoothKeyManager"
@@ -14,12 +15,15 @@ object BluetoothKeyManager {
     const val CMD_NAVIGATE_COMPANY = 161
     
     // In-memory mapping from (DeviceName_KeyCode) -> CommandId
-    private val keyMappings = mutableMapOf<String, Int>()
+    private val keyMappings = ConcurrentHashMap<String, Int>()
     
     // Listening state for configuration UI
     @Volatile
     var isListeningMode = false
         set(value) {
+            if (field != value) {
+                FileLogger.i(TAG, "Listening mode changed old=$field new=$value")
+            }
             field = value
             if (value) {
                 hasCapturedListeningKey = false
@@ -57,29 +61,51 @@ object BluetoothKeyManager {
     fun init(context: Context) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        keyMappings.clear()
         prefs.all.forEach { (key, value) ->
             if (value is Int) {
                 keyMappings[key] = value
+            } else if (!key.endsWith("_pkg")) {
+                FileLogger.w(
+                    TAG,
+                    "Ignored incompatible mapping preference key=$key" +
+                        " type=${value?.javaClass?.name ?: "null"}"
+                )
             }
         }
-        FileLogger.i(TAG, "Loaded ${keyMappings.size} Bluetooth key mappings")
+        FileLogger.i(
+            TAG,
+            "Loaded ${keyMappings.size} key mappings" +
+                " prefsEntries=${prefs.all.size} context=${context.javaClass.simpleName}"
+        )
     }
 
     fun saveMapping(context: Context, deviceName: String, keyCode: Int, clickType: Int, cmdId: Int) {
         val mappingKey = "${deviceName}_${keyCode}_${clickType}"
+        FileLogger.i(
+            TAG,
+            "Save mapping started key=$mappingKey cmdId=$cmdId" +
+                " existing=${keyMappings.containsKey(mappingKey)}"
+        )
         keyMappings[mappingKey] = cmdId
         
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putInt(mappingKey, cmdId).apply()
-        FileLogger.i(TAG, "Saved mapping: $mappingKey -> CMD: $cmdId")
+        FileLogger.i(
+            TAG,
+            "Save mapping completed key=$mappingKey cmdId=$cmdId" +
+                " inMemoryCount=${keyMappings.size}"
+        )
     }
     
     fun saveAppMapping(context: Context, deviceName: String, keyCode: Int, clickType: Int, packageName: String) {
         val mappingKey = "${deviceName}_${keyCode}_${clickType}"
+        FileLogger.i(TAG, "Save app mapping started key=$mappingKey package=$packageName")
         saveMapping(context, deviceName, keyCode, clickType, 100)
         
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString("${mappingKey}_pkg", packageName).apply()
+        FileLogger.i(TAG, "Save app mapping completed key=$mappingKey package=$packageName")
     }
     
     fun getMappedPackage(context: Context, mappingKey: String): String {
@@ -156,12 +182,22 @@ object BluetoothKeyManager {
                 lastCapturedDeviceName = deviceName
                 lastCapturedKeyCode = keyCode
                 FileLogger.i(TAG, "Captured key: device=$deviceName, keyCode=$keyCode")
-                onKeyCapturedListener?.invoke(deviceName, keyCode)
+                try {
+                    onKeyCapturedListener?.invoke(deviceName, keyCode)
+                    FileLogger.i(TAG, "Captured key callback completed keyCode=$keyCode")
+                } catch (error: Exception) {
+                    FileLogger.e(TAG, "Captured key callback failed keyCode=$keyCode", error)
+                }
             }
             return true // Always intercept to suppress native actions while listening
         }
 
         if (!isListeningMode) {
+            FileLogger.d(
+                TAG,
+                "Mapped key event device=$deviceName keyCode=$keyCode" +
+                    " action=${event.action} repeat=${event.repeatCount}"
+            )
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (!isKeyDown) {
                     isKeyDown = true

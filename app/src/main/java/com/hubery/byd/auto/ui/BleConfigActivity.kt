@@ -45,9 +45,15 @@ class BleConfigActivity : BaseActivity() {
     private var listeningDialog: AlertDialog? = null
     private var capturedDeviceName: String? = null
     private var capturedKeyCode: Int? = null
+    private var bindingSessionId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FileLogger.i(
+            TAG,
+            "Binding page create sdk=${Build.VERSION.SDK_INT}" +
+                " model=${Build.MODEL} savedState=${savedInstanceState != null}"
+        )
         setContentView(R.layout.activity_ble_config)
         bindViews()
         bindActions()
@@ -111,7 +117,8 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun startListeningForKey() {
-        FileLogger.i(TAG, "Opening key capture dialog")
+        bindingSessionId = System.currentTimeMillis().toString(36)
+        logBindingStep("capture_open_requested")
         capturedDeviceName = null
         capturedKeyCode = null
 
@@ -127,6 +134,10 @@ class BleConfigActivity : BaseActivity() {
         )
             .setView(dialogView)
             .setPositiveButton(R.string.ble_capture_next) { _, _ ->
+                logBindingStep(
+                    "capture_next_clicked",
+                    "captured=${capturedDeviceName != null && capturedKeyCode != null}"
+                )
                 stopListeningForKey()
                 val deviceName = capturedDeviceName
                 val keyCode = capturedKeyCode
@@ -137,14 +148,20 @@ class BleConfigActivity : BaseActivity() {
                 }
             }
             .setNegativeButton(android.R.string.cancel) { _, _ ->
+                logBindingStep("capture_cancelled")
                 stopListeningForKey()
             }
             .setOnDismissListener {
+                logBindingStep("capture_dialog_dismissed")
                 stopListeningForKey()
                 listeningDialog = null
             }
             .setCancelable(false)
             .show()
+        logBindingStep(
+            "capture_dialog_shown",
+            "screen=${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels}"
+        )
 
         val captureDialogWidth = resources.displayMetrics.widthPixels - dp(40)
         listeningDialog?.window?.setLayout(
@@ -162,7 +179,8 @@ class BleConfigActivity : BaseActivity() {
                 val isExternal = isExternalDevice(deviceName)
                 FileLogger.i(
                     TAG,
-                    "Updating captured key UI: device=$deviceName, keyCode=$keyCode, external=$isExternal"
+                    "bindingSession=${bindingSessionId.orEmpty()} step=capture_ui_update" +
+                        " device=$deviceName keyCode=$keyCode external=$isExternal"
                 )
                 captureProgress.visibility = View.GONE
                 captureBadge.visibility = View.VISIBLE
@@ -194,14 +212,24 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun stopListeningForKey() {
+        if (BluetoothKeyManager.isListeningMode) {
+            logBindingStep("capture_listener_stopping")
+        }
         BluetoothKeyManager.isListeningMode = false
         BluetoothKeyManager.onKeyCapturedListener = null
     }
 
     private fun showBindingEditorDialog(deviceName: String, keyCode: Int) {
-        FileLogger.i(TAG, "Opening binding editor: device=$deviceName, keyCode=$keyCode")
+        logBindingStep(
+            "editor_open_requested",
+            "device=$deviceName keyCode=$keyCode"
+        )
         val dialogView = layoutInflater.inflate(R.layout.dialog_key_binding_editor, null)
         val isExternal = isExternalDevice(deviceName)
+        logBindingStep(
+            "editor_layout_inflated",
+            "external=$isExternal categories=${ACTION_CATEGORIES.size}"
+        )
 
         dialogView.findViewById<TextView>(R.id.tv_binding_device_badge).text =
             if (isExternal) "蓝" else "盘"
@@ -279,6 +307,7 @@ class BleConfigActivity : BaseActivity() {
             appInput.visibility = View.VISIBLE
             if (appOptions.isEmpty()) {
                 appOptions = loadLaunchableApps()
+                logBindingStep("editor_apps_loaded", "count=${appOptions.size}")
                 appDropdown.setAdapter(
                     createDropdownAdapter(appOptions.map { it.label })
                 )
@@ -309,23 +338,61 @@ class BleConfigActivity : BaseActivity() {
         selectCategory(selectedCategory)
 
         categoryDropdown.setOnItemClickListener { _, _, position, _ ->
-            val category = ACTION_CATEGORIES[position]
+            val category = ACTION_CATEGORIES.getOrNull(position)
+            if (category == null) {
+                logBindingStep(
+                    "editor_invalid_category_position",
+                    "position=$position size=${ACTION_CATEGORIES.size}",
+                    warning = true
+                )
+                return@setOnItemClickListener
+            }
             categoryDropdown.setText(category.label, false)
             categoryInput.error = null
+            logBindingStep(
+                "editor_category_selected",
+                "position=$position category=${category.label}"
+            )
             selectCategory(category)
         }
         actionDropdown.setOnItemClickListener { _, _, position, _ ->
-            val action = selectedCategory.actions[position]
+            val action = selectedCategory.actions.getOrNull(position)
+            if (action == null) {
+                logBindingStep(
+                    "editor_invalid_action_position",
+                    "position=$position size=${selectedCategory.actions.size}" +
+                        " category=${selectedCategory.label}",
+                    warning = true
+                )
+                return@setOnItemClickListener
+            }
             selectedAction = action
             actionDropdown.setText(action.label, false)
             actionInput.error = null
+            logBindingStep(
+                "editor_action_selected",
+                "position=$position action=${action.label} cmdId=${action.commandId}"
+            )
             showAppSelectorIfNeeded(action)
             updateSaveState()
         }
         appDropdown.setOnItemClickListener { _, _, position, _ ->
-            selectedApp = appOptions[position]
+            val app = appOptions.getOrNull(position)
+            if (app == null) {
+                logBindingStep(
+                    "editor_invalid_app_position",
+                    "position=$position size=${appOptions.size}",
+                    warning = true
+                )
+                return@setOnItemClickListener
+            }
+            selectedApp = app
             appDropdown.setText(selectedApp?.label, false)
             appInput.error = null
+            logBindingStep(
+                "editor_app_selected",
+                "position=$position package=${app.packageName}"
+            )
             updateSaveState()
         }
 
@@ -341,6 +408,10 @@ class BleConfigActivity : BaseActivity() {
                 R.id.btn_binding_long -> CLICK_LONG
                 else -> CLICK_SINGLE
             }
+            logBindingStep(
+                "editor_click_type_selected",
+                "clickType=$selectedClickType"
+            )
             updateSaveState()
         }
 
@@ -355,6 +426,7 @@ class BleConfigActivity : BaseActivity() {
         editorDialog = dialog
 
         dialog.setOnShowListener {
+            logBindingStep("editor_dialog_shown")
             val maxWidth = resources.displayMetrics.widthPixels - dp(40)
             dialog.window?.setLayout(
                 minOf(maxWidth, dp(760)),
@@ -365,13 +437,20 @@ class BleConfigActivity : BaseActivity() {
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val action = selectedAction
                 if (action == null) {
+                    logBindingStep("editor_save_blocked", "reason=action_missing", true)
                     actionInput.error = getString(R.string.ble_binding_action_required)
                     return@setOnClickListener
                 }
 
+                logBindingStep(
+                    "editor_save_started",
+                    "device=$deviceName keyCode=$keyCode clickType=$selectedClickType" +
+                        " action=${action.label} cmdId=${action.commandId}"
+                )
                 if (action.commandId == CMD_OPEN_APP) {
                     val app = selectedApp
                     if (app == null) {
+                        logBindingStep("editor_save_blocked", "reason=app_missing", true)
                         appInput.error = getString(R.string.ble_binding_app_required)
                         return@setOnClickListener
                     }
@@ -391,6 +470,10 @@ class BleConfigActivity : BaseActivity() {
                         action.commandId
                     )
                 }
+                logBindingStep(
+                    "editor_save_completed",
+                    "mappingCount=${BluetoothKeyManager.getMappings().size}"
+                )
 
                 Toast.makeText(
                     this,
@@ -407,9 +490,14 @@ class BleConfigActivity : BaseActivity() {
                 ).show()
                 dialog.dismiss()
                 refreshMappingsList()
+                bindingSessionId = null
             }
         }
+        dialog.setOnDismissListener {
+            logBindingStep("editor_dialog_dismissed")
+        }
         dialog.show()
+        logBindingStep("editor_show_invoked")
     }
 
     private fun refreshMappingsList() {
@@ -746,19 +834,59 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun loadLaunchableApps(): List<AppOption> {
-        return packageManager
-            .getInstalledPackages(PackageManager.GET_META_DATA)
-            .mapNotNull { packageInfo ->
-                val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
-                if (packageManager.getLaunchIntentForPackage(packageInfo.packageName) == null) {
-                    return@mapNotNull null
+        return try {
+            packageManager
+                .getInstalledPackages(PackageManager.GET_META_DATA)
+                .mapNotNull { packageInfo ->
+                    try {
+                        val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
+                        if (
+                            packageManager.getLaunchIntentForPackage(
+                                packageInfo.packageName
+                            ) == null
+                        ) {
+                            return@mapNotNull null
+                        }
+                        AppOption(
+                            label = packageManager.getApplicationLabel(appInfo).toString(),
+                            packageName = packageInfo.packageName
+                        )
+                    } catch (error: RuntimeException) {
+                        FileLogger.w(
+                            TAG,
+                            "Skip launchable app package=${packageInfo.packageName}" +
+                                " error=${error.javaClass.simpleName}:${error.message}"
+                        )
+                        null
+                    }
                 }
-                AppOption(
-                    label = packageManager.getApplicationLabel(appInfo).toString(),
-                    packageName = packageInfo.packageName
-                )
+                .sortedBy { it.label.lowercase() }
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "Failed to load launchable apps", error)
+            emptyList()
+        }
+    }
+
+    private fun logBindingStep(
+        step: String,
+        details: String = "",
+        warning: Boolean = false
+    ) {
+        val message = buildString {
+            append("bindingSession=")
+            append(bindingSessionId ?: "none")
+            append(" step=")
+            append(step)
+            if (details.isNotBlank()) {
+                append(' ')
+                append(details)
             }
-            .sortedBy { it.label.lowercase() }
+        }
+        if (warning) {
+            FileLogger.w(TAG, message)
+        } else {
+            FileLogger.i(TAG, message)
+        }
     }
 
     private fun createDropdownAdapter(items: List<String>): ArrayAdapter<String> {

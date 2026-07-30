@@ -18,14 +18,19 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.hubery.byd.auto.R
+import com.hubery.byd.auto.manager.DiagnosticReportManager
+import com.hubery.byd.auto.manager.DiagnosticUploadResult
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.util.FileLogger
+import kotlinx.coroutines.launch
 
 data class AppItem(
     val name: String,
@@ -44,6 +49,7 @@ class ImmersiveConfigActivity : BaseActivity() {
     private lateinit var permissionDetail: TextView
     private lateinit var appCount: TextView
     private lateinit var listHint: TextView
+    private lateinit var diagnosticUploadStatus: TextView
     private lateinit var adapter: AppListAdapter
     private val appList = mutableListOf<AppItem>()
 
@@ -67,6 +73,8 @@ class ImmersiveConfigActivity : BaseActivity() {
         permissionDetail = findViewById(R.id.tv_permission_detail)
         appCount = findViewById(R.id.tv_app_count)
         listHint = findViewById(R.id.tv_list_hint)
+        diagnosticUploadStatus = findViewById(R.id.tv_diagnostic_upload_status)
+        renderLastDiagnosticUpload()
     }
 
     private fun bindActions() {
@@ -76,6 +84,9 @@ class ImmersiveConfigActivity : BaseActivity() {
         }
         findViewById<MaterialCardView>(R.id.card_check_update).setOnClickListener {
             startActivity(Intent(this, UpdateActivity::class.java))
+        }
+        findViewById<MaterialCardView>(R.id.card_upload_diagnostics).setOnClickListener {
+            confirmDiagnosticUpload()
         }
 
         switchNavBar.isChecked = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -87,6 +98,77 @@ class ImmersiveConfigActivity : BaseActivity() {
 
         btnApply.setOnClickListener {
             applyImmersiveSettings()
+        }
+    }
+
+    private fun confirmDiagnosticUpload() {
+        MaterialAlertDialogBuilder(
+            this,
+            R.style.ThemeOverlay_Hubery_BindingDialog
+        )
+            .setTitle(R.string.diagnostic_upload_confirm_title)
+            .setMessage(R.string.diagnostic_upload_confirm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.diagnostic_upload_action) { _, _ ->
+                uploadDiagnostics()
+            }
+            .show()
+    }
+
+    private fun uploadDiagnostics() {
+        val uploadCard = findViewById<MaterialCardView>(R.id.card_upload_diagnostics)
+        uploadCard.isEnabled = false
+        uploadCard.alpha = 0.62f
+        diagnosticUploadStatus.setText(R.string.diagnostic_upload_collecting)
+        FileLogger.i(TAG, "Manual diagnostic upload requested")
+
+        lifecycleScope.launch {
+            when (
+                val result = DiagnosticReportManager.createAndUpload(
+                    this@ImmersiveConfigActivity,
+                    reason = "manual_settings"
+                )
+            ) {
+                is DiagnosticUploadResult.Success -> {
+                    getSharedPreferences(DIAGNOSTIC_PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_LAST_REPORT_ID, result.reportId)
+                        .apply()
+                    diagnosticUploadStatus.text = getString(
+                        R.string.diagnostic_upload_success,
+                        result.reportId.take(8)
+                    )
+                    Toast.makeText(
+                        this@ImmersiveConfigActivity,
+                        diagnosticUploadStatus.text,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                is DiagnosticUploadResult.Failed -> {
+                    diagnosticUploadStatus.setText(R.string.diagnostic_upload_failed)
+                    Toast.makeText(
+                        this@ImmersiveConfigActivity,
+                        getString(
+                            R.string.diagnostic_upload_failed_detail,
+                            result.message
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            uploadCard.isEnabled = true
+            uploadCard.alpha = 1f
+        }
+    }
+
+    private fun renderLastDiagnosticUpload() {
+        val reportId = getSharedPreferences(DIAGNOSTIC_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_REPORT_ID, null)
+        if (!reportId.isNullOrBlank()) {
+            diagnosticUploadStatus.text = getString(
+                R.string.diagnostic_upload_last,
+                reportId.take(8)
+            )
         }
     }
 
@@ -269,6 +351,8 @@ class ImmersiveConfigActivity : BaseActivity() {
 
     companion object {
         private const val TAG = "ImmersiveConfig"
+        private const val DIAGNOSTIC_PREFS = "diagnostics"
+        private const val KEY_LAST_REPORT_ID = "last_report_id"
     }
 }
 
