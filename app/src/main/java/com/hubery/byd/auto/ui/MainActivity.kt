@@ -43,6 +43,7 @@ class MainActivity : BaseActivity() {
         refreshHomeState()
         requestAllRuntimePermissions()
         NavBarRecoveryManager.ensureNavBarShown(this)
+        UpdatePromptController.scheduleStartupCheck(this)
         window.decorView.postDelayed({
             if (!isFinishing && ::bleSummary.isInitialized) {
                 refreshHomeState()

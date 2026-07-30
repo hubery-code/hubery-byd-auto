@@ -82,6 +82,7 @@
         android:icon="@drawable/ic_launcher"
         android:theme="@style/Theme.AppCompat.Light.DarkActionBar"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:extractNativeLibs="true">
 
         <activity
@@ -115,6 +116,11 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Hubery.Car" />
+        <activity
+            android:name=".ui.UpdateActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
         <activity 
             android:name=".ui.LockScreenActivity" 
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
@@ -138,6 +144,16 @@
         <service android:name=".service.BYDCoreService" android:exported="true" android:foregroundServiceType="specialUse" />
         <service android:name=".service.BYDGuardianService" android:exported="true" android:foregroundServiceType="specialUse" />
         <service android:name=".service.BleDeviceService" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
 
         <receiver
             android:name=".receiver.CoreBootReceiver"

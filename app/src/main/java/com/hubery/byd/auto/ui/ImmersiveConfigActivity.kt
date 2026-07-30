@@ -74,6 +74,9 @@ class ImmersiveConfigActivity : BaseActivity() {
         findViewById<MaterialCardView>(R.id.card_customize_nav).setOnClickListener {
             startActivity(Intent(this, NavBarLayoutActivity::class.java))
         }
+        findViewById<MaterialCardView>(R.id.card_check_update).setOnClickListener {
+            startActivity(Intent(this, UpdateActivity::class.java))
+        }
 
         switchNavBar.isChecked = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             .getBoolean("nav_bar_enabled", true)
