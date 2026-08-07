@@ -17,6 +17,7 @@
         android:paddingBottom="8dp">
 
         <TextView
+            android:id="@+id/tv_binding_editor_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ble_binding_editor_title"
@@ -25,6 +26,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/tv_binding_editor_subtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"

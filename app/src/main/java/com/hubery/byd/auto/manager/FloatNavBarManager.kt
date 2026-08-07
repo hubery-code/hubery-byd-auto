@@ -82,10 +82,12 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             windowManager = actualContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             floatView = LayoutInflater.from(actualContext).inflate(R.layout.layout_custom_nav_bar, null)
             floatView?.let { navigationBar ->
+                val configuration = NavBarConfigurationStore.load(appContext)
                 NavBarViewRenderer.render(
                     navigationBar,
-                    NavBarConfigurationStore.load(appContext)
+                    configuration
                 )
+                setupAppButtons(navigationBar, configuration, appContext)
             }
 
             val heightPx = (60 * appContext.resources.displayMetrics.density).toInt()
@@ -232,6 +234,54 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         hide()
         if (shouldShow) {
             show(context)
+        }
+    }
+
+    private fun setupAppButtons(
+        navigationBar: View,
+        configuration: NavBarConfiguration,
+        context: Context
+    ) {
+        configuration.allItems().forEach { itemId ->
+            val packageName = NavBarCatalog.appPackageName(itemId) ?: return@forEach
+            navigationBar.findViewWithTag<View>(itemId)?.setOnClickListener {
+                launchApp(context, packageName)
+            }
+        }
+    }
+
+    private fun launchApp(context: Context, packageName: String) {
+        try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent == null) {
+                FileLogger.w(
+                    "FloatNavBarManager",
+                    "No launch intent for navigation app shortcut package=$packageName"
+                )
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.nav_editor_app_unavailable,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
+            FileLogger.i(
+                "FloatNavBarManager",
+                "Navigation app shortcut launched package=$packageName"
+            )
+        } catch (error: Exception) {
+            FileLogger.e(
+                "FloatNavBarManager",
+                "Failed to launch navigation app shortcut package=$packageName",
+                error
+            )
+            android.widget.Toast.makeText(
+                context,
+                R.string.nav_editor_app_unavailable,
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
         }
     }
     

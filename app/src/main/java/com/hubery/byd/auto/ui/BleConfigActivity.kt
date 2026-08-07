@@ -219,10 +219,15 @@ class BleConfigActivity : BaseActivity() {
         BluetoothKeyManager.onKeyCapturedListener = null
     }
 
-    private fun showBindingEditorDialog(deviceName: String, keyCode: Int) {
+    private fun showBindingEditorDialog(
+        deviceName: String,
+        keyCode: Int,
+        existingMapping: MappingEntry? = null
+    ) {
+        val isEditing = existingMapping != null
         logBindingStep(
             "editor_open_requested",
-            "device=$deviceName keyCode=$keyCode"
+            "device=$deviceName keyCode=$keyCode editing=$isEditing"
         )
         val dialogView = layoutInflater.inflate(R.layout.dialog_key_binding_editor, null)
         val isExternal = isExternalDevice(deviceName)
@@ -231,6 +236,12 @@ class BleConfigActivity : BaseActivity() {
             "external=$isExternal categories=${ACTION_CATEGORIES.size}"
         )
 
+        if (isEditing) {
+            dialogView.findViewById<TextView>(R.id.tv_binding_editor_title)
+                .setText(R.string.ble_binding_editor_edit_title)
+            dialogView.findViewById<TextView>(R.id.tv_binding_editor_subtitle)
+                .setText(R.string.ble_binding_editor_edit_subtitle)
+        }
         dialogView.findViewById<TextView>(R.id.tv_binding_device_badge).text =
             if (isExternal) "蓝" else "盘"
         dialogView.findViewById<TextView>(R.id.tv_binding_device_name).text =
@@ -260,8 +271,22 @@ class BleConfigActivity : BaseActivity() {
         val categoryHint = dialogView.findViewById<TextView>(R.id.tv_binding_category_hint)
         val bindingSummary = dialogView.findViewById<TextView>(R.id.tv_binding_summary)
 
-        var selectedClickType = CLICK_SINGLE
-        var selectedCategory = ACTION_CATEGORIES.first()
+        val initialCategory = existingMapping?.let { mapping ->
+            ACTION_CATEGORIES.firstOrNull { category ->
+                category.actions.any { it.commandId == mapping.commandId }
+            }
+        }
+        val initialAction = existingMapping?.let { mapping ->
+            initialCategory?.actions?.firstOrNull {
+                it.commandId == mapping.commandId
+            }
+        }
+        val initialPackageName = existingMapping
+            ?.takeIf { it.commandId == CMD_OPEN_APP }
+            ?.let { BluetoothKeyManager.getMappedPackage(this, it.keyString) }
+
+        var selectedClickType = existingMapping?.parsedKey?.clickType ?: CLICK_SINGLE
+        var selectedCategory = initialCategory ?: ACTION_CATEGORIES.first()
         var selectedAction: ActionOption? = null
         var selectedApp: AppOption? = null
         var appOptions: List<AppOption> = emptyList()
@@ -296,7 +321,10 @@ class BleConfigActivity : BaseActivity() {
             updateSummary()
         }
 
-        fun showAppSelectorIfNeeded(action: ActionOption) {
+        fun showAppSelectorIfNeeded(
+            action: ActionOption,
+            preferredPackageName: String? = null
+        ) {
             if (action.commandId != CMD_OPEN_APP) {
                 selectedApp = null
                 appInput.error = null
@@ -308,26 +336,41 @@ class BleConfigActivity : BaseActivity() {
             if (appOptions.isEmpty()) {
                 appOptions = loadLaunchableApps()
                 logBindingStep("editor_apps_loaded", "count=${appOptions.size}")
-                appDropdown.setAdapter(
-                    createDropdownAdapter(appOptions.map { it.label })
-                )
             }
-            selectedApp = null
-            appDropdown.setText("", false)
+            selectedApp = preferredPackageName
+                ?.takeIf { it.isNotBlank() }
+                ?.let { packageName ->
+                    appOptions.firstOrNull { it.packageName == packageName }
+                        ?: resolveAppOption(packageName).also { missingApp ->
+                            appOptions = (appOptions + missingApp)
+                                .sortedBy { it.label.lowercase() }
+                        }
+                }
+            appDropdown.setAdapter(
+                createDropdownAdapter(appOptions.map { it.label })
+            )
+            appDropdown.setText(selectedApp?.label.orEmpty(), false)
         }
 
-        fun selectCategory(category: ActionCategory) {
+        fun selectCategory(
+            category: ActionCategory,
+            preferredAction: ActionOption? = null,
+            preferredPackageName: String? = null
+        ) {
             selectedCategory = category
-            selectedAction = null
+            selectedAction = preferredAction
             selectedApp = null
             actionInput.error = null
             appInput.error = null
             appInput.visibility = View.GONE
-            actionDropdown.setText("", false)
+            actionDropdown.setText(preferredAction?.label.orEmpty(), false)
             actionDropdown.setAdapter(
                 createDropdownAdapter(category.actions.map { it.label })
             )
             categoryHint.text = category.description
+            if (preferredAction != null) {
+                showAppSelectorIfNeeded(preferredAction, preferredPackageName)
+            }
             updateSaveState()
         }
 
@@ -335,7 +378,7 @@ class BleConfigActivity : BaseActivity() {
             createDropdownAdapter(ACTION_CATEGORIES.map { it.label })
         )
         categoryDropdown.setText(selectedCategory.label, false)
-        selectCategory(selectedCategory)
+        selectCategory(selectedCategory, initialAction, initialPackageName)
 
         categoryDropdown.setOnItemClickListener { _, _, position, _ ->
             val category = ACTION_CATEGORIES.getOrNull(position)
@@ -400,7 +443,22 @@ class BleConfigActivity : BaseActivity() {
         actionDropdown.setOnClickListener { actionDropdown.showDropDown() }
         appDropdown.setOnClickListener { appDropdown.showDropDown() }
 
-        clickTypeGroup.check(R.id.btn_binding_single)
+        clickTypeGroup.check(
+            when (selectedClickType) {
+                CLICK_DOUBLE -> R.id.btn_binding_double
+                CLICK_LONG -> R.id.btn_binding_long
+                else -> R.id.btn_binding_single
+            }
+        )
+        if (isEditing) {
+            listOf(
+                R.id.btn_binding_single,
+                R.id.btn_binding_double,
+                R.id.btn_binding_long
+            ).forEach { buttonId ->
+                dialogView.findViewById<MaterialButton>(buttonId).isEnabled = false
+            }
+        }
         clickTypeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             selectedClickType = when (checkedId) {
@@ -420,7 +478,10 @@ class BleConfigActivity : BaseActivity() {
             R.style.ThemeOverlay_Hubery_BindingDialog
         )
             .setView(dialogView)
-            .setPositiveButton(R.string.ble_binding_save, null)
+            .setPositiveButton(
+                if (isEditing) R.string.ble_binding_update else R.string.ble_binding_save,
+                null
+            )
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         editorDialog = dialog
@@ -478,7 +539,11 @@ class BleConfigActivity : BaseActivity() {
                 Toast.makeText(
                     this,
                     getString(
-                        R.string.ble_mapping_saved_detail,
+                        if (isEditing) {
+                            R.string.ble_mapping_updated_detail
+                        } else {
+                            R.string.ble_mapping_saved_detail
+                        },
                         CLICK_TYPE_LABELS[selectedClickType],
                         if (action.commandId == CMD_OPEN_APP) {
                             getString(R.string.ble_open_named_app, selectedApp?.label)
@@ -495,6 +560,7 @@ class BleConfigActivity : BaseActivity() {
         }
         dialog.setOnDismissListener {
             logBindingStep("editor_dialog_dismissed")
+            bindingSessionId = null
         }
         dialog.show()
         logBindingStep("editor_show_invoked")
@@ -710,6 +776,20 @@ class BleConfigActivity : BaseActivity() {
         }
         topRow.addView(clickType)
 
+        val editButton = TextView(this).apply {
+            text = getString(R.string.ble_mapping_edit)
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#79DCE6"))
+            textSize = 12f
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { editMapping(entry) }
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(36)).apply {
+                marginStart = dp(5)
+            }
+        }
+        topRow.addView(editButton)
+
         val deleteButton = TextView(this).apply {
             text = getString(R.string.ble_mapping_delete)
             gravity = Gravity.CENTER
@@ -765,7 +845,34 @@ class BleConfigActivity : BaseActivity() {
         }
         content.addView(action)
         card.addView(content)
+        card.isClickable = true
+        card.isFocusable = true
+        card.setOnClickListener { editMapping(entry) }
         return card
+    }
+
+    private fun editMapping(entry: MappingEntry) {
+        val keyCode = entry.parsedKey.keyCode.toIntOrNull()
+        if (keyCode == null) {
+            FileLogger.w(
+                TAG,
+                "Cannot edit malformed mapping key=${entry.keyString}"
+            )
+            Toast.makeText(
+                this,
+                R.string.ble_mapping_edit_unavailable,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        bindingSessionId = System.currentTimeMillis().toString(36)
+        logBindingStep("existing_mapping_edit_requested", "key=${entry.keyString}")
+        showBindingEditorDialog(
+            deviceName = entry.parsedKey.deviceName,
+            keyCode = keyCode,
+            existingMapping = entry
+        )
     }
 
     private fun isExternalDevice(deviceName: String): Boolean {
@@ -803,6 +910,7 @@ class BleConfigActivity : BaseActivity() {
         return ParsedMappingKey(
             deviceName = deviceName,
             keyCode = keyCode,
+            clickType = clickType,
             clickTypeLabel = CLICK_TYPE_LABELS.getOrElse(clickType) {
                 CLICK_TYPE_LABELS[CLICK_SINGLE]
             }
@@ -867,6 +975,16 @@ class BleConfigActivity : BaseActivity() {
         }
     }
 
+    private fun resolveAppOption(packageName: String): AppOption {
+        val label = try {
+            val appInfo = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+        return AppOption(label = label, packageName = packageName)
+    }
+
     private fun logBindingStep(
         step: String,
         details: String = "",
@@ -922,6 +1040,7 @@ class BleConfigActivity : BaseActivity() {
     private data class ParsedMappingKey(
         val deviceName: String,
         val keyCode: String,
+        val clickType: Int,
         val clickTypeLabel: String
     )
 

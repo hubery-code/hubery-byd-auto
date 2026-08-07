@@ -51,7 +51,7 @@ object BluetoothKeyManager {
     private val clickTimeoutRunnable = Runnable {
         handleTimeout()
     }
-    
+
     private val longPressRunnable = Runnable {
         handleLongPress()
     }
@@ -82,30 +82,44 @@ object BluetoothKeyManager {
 
     fun saveMapping(context: Context, deviceName: String, keyCode: Int, clickType: Int, cmdId: Int) {
         val mappingKey = "${deviceName}_${keyCode}_${clickType}"
+        persistMapping(context, mappingKey, cmdId, packageName = null)
+    }
+
+    fun saveAppMapping(context: Context, deviceName: String, keyCode: Int, clickType: Int, packageName: String) {
+        val mappingKey = "${deviceName}_${keyCode}_${clickType}"
+        persistMapping(context, mappingKey, 100, packageName)
+    }
+
+    private fun persistMapping(
+        context: Context,
+        mappingKey: String,
+        cmdId: Int,
+        packageName: String?
+    ) {
         FileLogger.i(
             TAG,
             "Save mapping started key=$mappingKey cmdId=$cmdId" +
-                " existing=${keyMappings.containsKey(mappingKey)}"
+                " existing=${keyMappings.containsKey(mappingKey)}" +
+                " appMapping=${packageName != null}"
         )
         keyMappings[mappingKey] = cmdId
-        
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putInt(mappingKey, cmdId).apply()
+
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(mappingKey, cmdId)
+            .apply {
+                if (packageName == null) {
+                    remove("${mappingKey}_pkg")
+                } else {
+                    putString("${mappingKey}_pkg", packageName)
+                }
+            }
+            .apply()
         FileLogger.i(
             TAG,
             "Save mapping completed key=$mappingKey cmdId=$cmdId" +
                 " inMemoryCount=${keyMappings.size}"
         )
-    }
-    
-    fun saveAppMapping(context: Context, deviceName: String, keyCode: Int, clickType: Int, packageName: String) {
-        val mappingKey = "${deviceName}_${keyCode}_${clickType}"
-        FileLogger.i(TAG, "Save app mapping started key=$mappingKey package=$packageName")
-        saveMapping(context, deviceName, keyCode, clickType, 100)
-        
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString("${mappingKey}_pkg", packageName).apply()
-        FileLogger.i(TAG, "Save app mapping completed key=$mappingKey package=$packageName")
     }
     
     fun getMappedPackage(context: Context, mappingKey: String): String {

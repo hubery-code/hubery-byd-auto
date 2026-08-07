@@ -47,7 +47,7 @@ object NavBarViewRenderer {
             NavBarItemKind.FAN_CONTROL -> LayoutInflater.from(parent.context)
                 .inflate(R.layout.item_nav_bar_fan, parent, false)
         }
-        view.contentDescription = parent.context.getString(definition.labelRes)
+        view.contentDescription = NavBarCatalog.displayLabel(parent.context, definition)
         view.tag = definition.id
 
         val marginStart = if (parent.childCount == 0) {
@@ -73,9 +73,20 @@ object NavBarViewRenderer {
         definition: NavBarItemDefinition
     ): ImageView {
         return ImageView(context).apply {
-            id = definition.viewId
+            if (definition.viewId != View.NO_ID) {
+                id = definition.viewId
+            }
             setBackgroundResource(R.drawable.nav_common_selector)
-            setImageResource(definition.iconRes)
+            val packageName = definition.appPackageName
+            if (packageName == null) {
+                setImageResource(definition.iconRes)
+            } else {
+                try {
+                    setImageDrawable(context.packageManager.getApplicationIcon(packageName))
+                } catch (_: Exception) {
+                    setImageResource(definition.iconRes)
+                }
+            }
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             val padding = dp(context, 8)
             setPadding(padding, padding, padding, padding)

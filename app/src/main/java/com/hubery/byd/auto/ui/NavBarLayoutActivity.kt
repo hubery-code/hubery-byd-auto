@@ -1,6 +1,7 @@
 package com.hubery.byd.auto.ui
 
 import android.content.ClipData
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.DragEvent
@@ -13,7 +14,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.manager.NavBarCatalog
@@ -23,6 +26,9 @@ import com.hubery.byd.auto.manager.NavBarItemCategory
 import com.hubery.byd.auto.manager.NavBarItemDefinition
 import com.hubery.byd.auto.manager.NavBarZone
 import com.hubery.byd.auto.util.FileLogger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class NavBarLayoutActivity : BaseActivity() {
 
@@ -33,6 +39,7 @@ class NavBarLayoutActivity : BaseActivity() {
 
     private val zoneContainers = mutableMapOf<NavBarZone, LinearLayout>()
     private val workingItems = mutableMapOf<NavBarZone, MutableList<String>>()
+    private var isLoadingApps = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -194,12 +201,16 @@ class NavBarLayoutActivity : BaseActivity() {
     private fun createActiveItem(definition: NavBarItemDefinition): View {
         val view = layoutInflater.inflate(R.layout.item_nav_editor_active, null)
         view.tag = definition.id
-        view.findViewById<ImageView>(R.id.iv_nav_item_icon).setImageResource(definition.iconRes)
-        view.findViewById<TextView>(R.id.tv_nav_item_label).setText(definition.labelRes)
+        setDefinitionIcon(
+            view.findViewById(R.id.iv_nav_item_icon),
+            definition
+        )
+        val displayLabel = NavBarCatalog.displayLabel(this, definition)
+        view.findViewById<TextView>(R.id.tv_nav_item_label).text = displayLabel
         view.findViewById<TextView>(R.id.btn_nav_item_remove).apply {
             contentDescription = getString(
                 R.string.nav_editor_remove,
-                getString(definition.labelRes)
+                displayLabel
             )
             setOnClickListener { removeItem(definition.id) }
         }
@@ -241,6 +252,9 @@ class NavBarLayoutActivity : BaseActivity() {
                 .forEach { definition ->
                     row.addView(createLibraryItem(definition, definition.id in added))
                 }
+            if (category == NavBarItemCategory.APPLICATION) {
+                row.addView(createAppPickerItem())
+            }
 
             val scroll = HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
@@ -285,6 +299,116 @@ class NavBarLayoutActivity : BaseActivity() {
             marginEnd = dp(8)
         }
         return view
+    }
+
+    private fun createAppPickerItem(): View {
+        val view = layoutInflater.inflate(R.layout.item_nav_editor_library, null)
+        view.findViewById<ImageView>(R.id.iv_nav_library_icon)
+            .setImageResource(R.drawable.nav_common_menu_w_icon)
+        view.findViewById<TextView>(R.id.tv_nav_library_label)
+            .setText(R.string.nav_editor_add_app)
+        view.findViewById<TextView>(R.id.tv_nav_library_status).text = "+"
+        view.setOnClickListener { showAppPicker() }
+        view.layoutParams = LinearLayout.LayoutParams(dp(180), dp(58)).apply {
+            marginEnd = dp(8)
+        }
+        return view
+    }
+
+    private fun showAppPicker() {
+        if (isLoadingApps) return
+        isLoadingApps = true
+        Toast.makeText(this, R.string.nav_editor_loading_apps, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val apps = withContext(Dispatchers.IO) { loadLaunchableApps() }
+            isLoadingApps = false
+            if (isFinishing || isDestroyed) return@launch
+
+            val addedItems = currentConfiguration().allItems().toSet()
+            val availableApps = apps.filter {
+                NavBarCatalog.appItemId(it.packageName) !in addedItems
+            }
+            if (availableApps.isEmpty()) {
+                Toast.makeText(
+                    this@NavBarLayoutActivity,
+                    R.string.nav_editor_no_apps_available,
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+
+            val labels = availableApps.map { "${it.label}\n${it.packageName}" }.toTypedArray()
+            MaterialAlertDialogBuilder(
+                this@NavBarLayoutActivity,
+                R.style.ThemeOverlay_Hubery_BindingDialog
+            )
+                .setTitle(R.string.nav_editor_choose_app)
+                .setItems(labels) { dialog, which ->
+                    availableApps.getOrNull(which)?.let { addAppShortcut(it) }
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun addAppShortcut(app: AppOption) {
+        val itemId = NavBarCatalog.appItemId(app.packageName)
+        if (findCurrentZone(itemId) != null) {
+            Toast.makeText(this, R.string.nav_editor_already_added, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val definition = NavBarCatalog.find(itemId) ?: return
+        if (!hasRoomFor(definition)) {
+            Toast.makeText(this, R.string.nav_editor_capacity_full, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        workingItems.getValue(definition.defaultZone).add(itemId)
+        renderEditor()
+        Toast.makeText(
+            this,
+            getString(R.string.nav_editor_app_added, app.label),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun loadLaunchableApps(): List<AppOption> {
+        return try {
+            packageManager
+                .getInstalledPackages(PackageManager.GET_META_DATA)
+                .mapNotNull { packageInfo ->
+                    val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
+                    if (packageManager.getLaunchIntentForPackage(packageInfo.packageName) == null) {
+                        return@mapNotNull null
+                    }
+                    AppOption(
+                        label = packageManager.getApplicationLabel(appInfo).toString(),
+                        packageName = packageInfo.packageName
+                    )
+                }
+                .distinctBy { it.packageName }
+                .sortedBy { it.label.lowercase() }
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "Failed to load apps for navigation shortcut", error)
+            emptyList()
+        }
+    }
+
+    private fun setDefinitionIcon(
+        imageView: ImageView,
+        definition: NavBarItemDefinition
+    ) {
+        val packageName = definition.appPackageName
+        if (packageName == null) {
+            imageView.setImageResource(definition.iconRes)
+            return
+        }
+        try {
+            imageView.setImageDrawable(packageManager.getApplicationIcon(packageName))
+        } catch (_: Exception) {
+            imageView.setImageResource(definition.iconRes)
+        }
     }
 
     private fun addItem(definition: NavBarItemDefinition) {
@@ -379,6 +503,11 @@ class NavBarLayoutActivity : BaseActivity() {
     }
 
     private data class NavItemDragPayload(val itemId: String)
+
+    private data class AppOption(
+        val label: String,
+        val packageName: String
+    )
 
     companion object {
         private const val TAG = "NavBarLayoutActivity"

@@ -1,6 +1,8 @@
 package com.hubery.byd.auto.manager
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import androidx.annotation.StringRes
@@ -14,7 +16,8 @@ enum class NavBarZone {
 
 enum class NavBarItemCategory(@StringRes val labelRes: Int) {
     SYSTEM(R.string.nav_editor_category_system),
-    VEHICLE(R.string.nav_editor_category_vehicle)
+    VEHICLE(R.string.nav_editor_category_vehicle),
+    APPLICATION(R.string.nav_editor_category_application)
 }
 
 enum class NavBarItemKind {
@@ -33,7 +36,8 @@ data class NavBarItemDefinition(
     val widthUnits: Int = 1,
     val kind: NavBarItemKind = NavBarItemKind.ICON,
     val spacingBeforeDp: Int = 12,
-    val separatorBefore: Boolean = false
+    val separatorBefore: Boolean = false,
+    val appPackageName: String? = null
 )
 
 data class NavBarConfiguration(
@@ -51,6 +55,8 @@ data class NavBarConfiguration(
 }
 
 object NavBarCatalog {
+    private const val APP_ITEM_PREFIX = "app:"
+
     const val ITEM_BACK = "back"
     const val ITEM_HOME = "home"
     const val ITEM_RECENTS = "recents"
@@ -187,7 +193,39 @@ object NavBarCatalog {
         right = listOf(ITEM_LOCK_SCREEN, ITEM_SPLIT_SCREEN)
     )
 
-    fun find(id: String): NavBarItemDefinition? = itemMap[id]
+    fun find(id: String): NavBarItemDefinition? {
+        return itemMap[id] ?: appPackageName(id)?.let { packageName ->
+            NavBarItemDefinition(
+                id = id,
+                labelRes = R.string.nav_item_app,
+                iconRes = R.drawable.nav_common_menu_w_icon,
+                viewId = View.NO_ID,
+                category = NavBarItemCategory.APPLICATION,
+                defaultZone = NavBarZone.RIGHT,
+                appPackageName = packageName
+            )
+        }
+    }
+
+    fun appItemId(packageName: String): String = "$APP_ITEM_PREFIX$packageName"
+
+    fun appPackageName(itemId: String): String? {
+        if (!itemId.startsWith(APP_ITEM_PREFIX)) return null
+        return itemId.removePrefix(APP_ITEM_PREFIX).takeIf { it.isNotBlank() }
+    }
+
+    fun displayLabel(context: Context, definition: NavBarItemDefinition): String {
+        val packageName = definition.appPackageName
+            ?: return context.getString(definition.labelRes)
+        return try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            context.packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        } catch (_: RuntimeException) {
+            packageName
+        }
+    }
 
     fun widthUnits(ids: Collection<String>): Int {
         return ids.sumOf { itemMap[it]?.widthUnits ?: 0 }

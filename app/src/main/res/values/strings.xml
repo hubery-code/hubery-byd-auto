@@ -140,6 +140,13 @@
     <string name="nav_editor_library_hint">点击添加，或长按后直接拖到上方导航栏</string>
     <string name="nav_editor_category_system">系统导航</string>
     <string name="nav_editor_category_vehicle">车辆与空调</string>
+    <string name="nav_editor_category_application">应用快捷方式</string>
+    <string name="nav_editor_add_app">添加指定应用</string>
+    <string name="nav_editor_loading_apps">正在读取可启动应用…</string>
+    <string name="nav_editor_choose_app">选择要添加的应用</string>
+    <string name="nav_editor_no_apps_available">没有其他可添加的应用</string>
+    <string name="nav_editor_app_added">已添加“%1$s”到右侧</string>
+    <string name="nav_editor_app_unavailable">应用已卸载或暂时无法启动</string>
     <string name="nav_editor_capacity">已使用 %1$d / %2$d 格</string>
     <string name="nav_editor_capacity_full">导航栏空间不足，请先移除其他功能</string>
     <string name="nav_editor_required_navigation">返回和主页不能同时移除</string>
@@ -170,6 +177,7 @@
     <string name="nav_item_fan">风量调节</string>
     <string name="nav_item_fan_down">降低风量</string>
     <string name="nav_item_fan_up">提高风量</string>
+    <string name="nav_item_app">应用快捷方式</string>
 
     <string name="ble_back">返回主页</string>
     <string name="ble_page_title">方向盘与外接蓝牙设备</string>
@@ -194,6 +202,8 @@
     <string name="ble_mapping_saved_detail">已绑定：%1$s · %2$s</string>
     <string name="ble_binding_editor_title">设置按键动作</string>
     <string name="ble_binding_editor_subtitle">触发方式与执行动作在此一次完成</string>
+    <string name="ble_binding_editor_edit_title">修改按键动作</string>
+    <string name="ble_binding_editor_edit_subtitle">保留当前按键与触发方式，重新选择执行动作</string>
     <string name="ble_binding_detected">识别完成</string>
     <string name="ble_binding_trigger_label">触发方式</string>
     <string name="ble_binding_click_single">单击</string>
@@ -207,6 +217,7 @@
     <string name="ble_binding_summary_empty">选择一个动作后，可在这里确认绑定内容</string>
     <string name="ble_binding_summary">将执行：%1$s · %2$s</string>
     <string name="ble_binding_save">保存绑定</string>
+    <string name="ble_binding_update">保存修改</string>
     <string name="ble_service_title">外接蓝牙设备</string>
     <string name="ble_service_stopped">● 服务正在随核心服务启动</string>
     <string name="ble_service_running">● 服务运行中，等待外接设备连接</string>
@@ -223,6 +234,9 @@
     <string name="ble_mapping_direction_device">车机方向盘</string>
     <string name="ble_mapping_key_code">KeyCode %1$s</string>
     <string name="ble_mapping_delete">删除</string>
+    <string name="ble_mapping_edit">修改</string>
+    <string name="ble_mapping_updated_detail">已修改：%1$s · %2$s</string>
+    <string name="ble_mapping_edit_unavailable">该按键数据异常，暂时无法修改</string>
     <string name="ble_mapping_action">执行：%1$s</string>
     <string name="ble_delete_dialog_title">删除按键绑定？</string>
     <string name="ble_delete_dialog_message">将删除“%1$s”的%2$s绑定。</string>
