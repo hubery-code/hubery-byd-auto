@@ -1,5 +1,6 @@
 package com.hubery.byd.auto.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -20,6 +21,7 @@ import com.hubery.byd.auto.manager.SilentInstallResult
 import com.hubery.byd.auto.manager.SystemInstallResult
 import com.hubery.byd.auto.manager.UpdateCheckResult
 import com.hubery.byd.auto.manager.UpdateInstallManager
+import com.hubery.byd.auto.util.FileLogger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
@@ -305,12 +307,45 @@ class UpdateActivity : BaseActivity() {
             .setMessage(R.string.update_install_permission_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.update_open_settings) { _, _ ->
-                pendingPermissionInstall = true
-                unknownSourcesLauncher.launch(
-                    UpdateInstallManager.unknownSourcesSettingsIntent(this)
-                )
+                launchUnknownSourcesSettings()
             }
             .show()
+    }
+
+    private fun launchUnknownSourcesSettings() {
+        val settingsIntent = UpdateInstallManager.unknownSourcesSettingsIntent(this)
+        if (settingsIntent == null) {
+            handleSettingsLaunchFailure(null)
+            return
+        }
+
+        try {
+            pendingPermissionInstall = true
+            FileLogger.i(TAG, "Opening install permission settings: ${settingsIntent.action}")
+            unknownSourcesLauncher.launch(settingsIntent)
+        } catch (e: ActivityNotFoundException) {
+            handleSettingsLaunchFailure(e)
+        } catch (e: Exception) {
+            handleSettingsLaunchFailure(e)
+        }
+    }
+
+    private fun handleSettingsLaunchFailure(error: Exception?) {
+        pendingPermissionInstall = false
+        if (error == null) {
+            FileLogger.w(TAG, "No install permission settings activity is available")
+        } else {
+            FileLogger.e(TAG, "Failed to open install permission settings", error)
+        }
+        progressText.visibility = View.VISIBLE
+        progressText.setText(R.string.update_install_permission_unavailable)
+        primaryButton.isEnabled = true
+        primaryButton.setText(R.string.update_install_action)
+        Toast.makeText(
+            this,
+            R.string.update_install_permission_unavailable,
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun setBusy(message: String) {
@@ -328,6 +363,7 @@ class UpdateActivity : BaseActivity() {
     }
 
     companion object {
+        private const val TAG = "UpdateActivity"
         private const val STATE_DOWNLOADED_PATH = "downloaded_path"
 
         fun createIntent(

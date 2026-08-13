@@ -124,6 +124,7 @@
     <string name="update_install_permission_title">允许安装应用</string>
     <string name="update_install_permission_message">系统需要授权 Hubery Auto 安装下载的 APK。请在下一页开启“允许来自此来源”，返回后会继续安装。</string>
     <string name="update_open_settings">前往授权</string>
+    <string name="update_install_permission_unavailable">当前系统没有可用的安装授权页面，应用不会退出。请上传诊断日志以便继续排查。</string>
 
     <string name="nav_editor_back">返回导航栏设置</string>
     <string name="nav_editor_title">导航栏布局编辑</string>
