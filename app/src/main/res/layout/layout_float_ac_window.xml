@@ -1,56 +1,308 @@
 <?xml version='1.0' encoding='utf-8'?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/cl_ac_conditioner_box" android:background="@android:color/transparent" android:layout_width="fill_parent" android:layout_height="fill_parent">
-    <androidx.constraintlayout.widget.ConstraintLayout android:id="@+id/cl_root_layout" android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_marginBottom="8dp" android:layout_marginStart="8dp" android:layout_marginEnd="8dp" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintHeight_percent="0.6">
-        <ImageView android:layout_width="fill_parent" android:layout_height="fill_parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" android:src="@drawable/air_black_bg" android:id="@+id/binding_2" android:scaleType="centerCrop" android:background="@drawable/shape_black_1e_bg_8" android:clipToOutline="true" />
-        <LinearLayout android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" app:layout_constraintBottom_toTopOf="@id/ll_left_seat_layout" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent">
-            <ImageView android:padding="4dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_3" />
-            <Space android:layout_width="fill_parent" android:layout_height="8dp" />
-            <ImageView android:padding="4dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_4" />
-            <Space android:layout_width="fill_parent" android:layout_height="8dp" />
-            <ImageView android:padding="4dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_5" />
+
+    <!-- 点击面板外区域关闭：铺满全屏的透明遮罩 -->
+    <View
+        android:id="@+id/v_scrim"
+        android:layout_width="fill_parent"
+        android:layout_height="fill_parent"
+        android:background="#66000000" />
+
+    <!--
+      面板主体：底部居中的深色卡片。
+      改为三行结构，避免原先把温度/座椅/净化/功能全部挤在同一行导致控件重叠。
+    -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/cl_root_layout"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/shape_ac_panel_bg"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <!-- ==================== 第一行：主驾温度 / 风量 / 副驾温度 ==================== -->
+        <LinearLayout
+            android:id="@+id/ll_row_top"
+            android:layout_width="fill_parent"
+            android:layout_height="72dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <!-- 主驾温度 -->
+            <LinearLayout
+                android:id="@+id/ll_left_temperature_layout"
+                android:layout_width="wrap_content"
+                android:layout_height="72dp"
+                android:background="@drawable/shape_ac_value_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+                <ImageView
+                    android:id="@+id/binding_7"
+                    android:layout_width="36dp"
+                    android:layout_height="56dp"
+                    android:padding="4dp"
+                    android:src="@drawable/free_item_ac_temperature_w_icon" />
+
+                <TextView
+                    android:id="@+id/binding_8"
+                    android:layout_width="72dp"
+                    android:layout_height="fill_parent"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:lines="1"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/binding_9"
+                    android:layout_width="36dp"
+                    android:layout_height="56dp"
+                    android:padding="4dp"
+                    android:src="@drawable/free_item_ac_temperature_w_icon" />
+            </LinearLayout>
+
+            <!-- 风量滑条：占据中间剩余空间 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="fill_parent"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp">
+
+                <ImageView
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:padding="4dp"
+                    android:src="@drawable/free_item_ac_wind_level_w_icon" />
+
+                <SeekBar
+                    android:id="@+id/sb_wind_level"
+                    android:layout_width="0dp"
+                    android:layout_height="32dp"
+                    android:layout_weight="1"
+                    android:max="7"
+                    android:min="1"
+                    android:progressDrawable="@drawable/seekbar_ac_progress"
+                    android:splitTrack="false"
+                    android:thumb="@drawable/seekbar_ac_thumb" />
+            </LinearLayout>
+
+            <!-- 副驾温度 -->
+            <LinearLayout
+                android:id="@+id/ll_right_temperature_layout"
+                android:layout_width="wrap_content"
+                android:layout_height="72dp"
+                android:background="@drawable/shape_ac_value_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+                <ImageView
+                    android:id="@+id/binding_24"
+                    android:layout_width="36dp"
+                    android:layout_height="56dp"
+                    android:padding="4dp"
+                    android:src="@drawable/free_item_ac_temperature_w_icon" />
+
+                <TextView
+                    android:id="@+id/binding_25"
+                    android:layout_width="72dp"
+                    android:layout_height="fill_parent"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:lines="1"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="26sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/binding_26"
+                    android:layout_width="36dp"
+                    android:layout_height="56dp"
+                    android:padding="4dp"
+                    android:src="@drawable/free_item_ac_temperature_w_icon" />
+            </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:orientation="horizontal" android:id="@+id/ll_left_temperature_layout" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginStart="10dp" app:layout_constraintBottom_toBottomOf="@id/ll_ac_root_layout" app:layout_constraintStart_toStartOf="parent">
-            <ImageView android:padding="4dp" android:layout_width="56dp" android:layout_height="56dp" android:src="@drawable/free_item_ac_temperature_w_icon" android:id="@+id/binding_7" />
-            <TextView android:textSize="32sp" android:gravity="center" android:background="@drawable/nav_common_selector" android:paddingBottom="1dp" android:layout_width="88dp" android:layout_height="fill_parent" android:lines="1" android:id="@+id/binding_8" />
-            <ImageView android:padding="4dp" android:layout_width="56dp" android:layout_height="56dp" android:src="@drawable/free_item_ac_temperature_w_icon" android:id="@+id/binding_9" />
+
+        <!-- ==================== 第二行：功能按钮 ==================== -->
+        <LinearLayout
+            android:id="@+id/ll_ac_root_layout"
+            android:layout_width="fill_parent"
+            android:layout_height="64dp"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintTop_toBottomOf="@id/ll_row_top">
+
+            <ImageView
+                android:id="@+id/binding_13"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/nav_ac_power_w_icon" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/binding_14"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="自动"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/binding_15"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="A/C"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/binding_16"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="分控"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <ImageView
+                android:id="@+id/binding_17"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/nav_common_ac_front_defrost_w_icon" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <ImageView
+                android:id="@+id/binding_18"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/nav_common_ac_rear_defrost_w_icon" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <ImageView
+                android:id="@+id/binding_19"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:padding="14dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/nav_common_ac_wind_mode_0_w_icon" />
+
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/binding_20"
+                android:layout_width="0dp"
+                android:layout_height="60dp"
+                android:layout_weight="1"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="通风"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
         </LinearLayout>
-        <LinearLayout android:orientation="horizontal" android:id="@+id/ll_left_seat_layout" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginBottom="8dp" app:layout_constraintBottom_toTopOf="@id/ll_left_temperature_layout" app:layout_constraintStart_toStartOf="@id/ll_left_temperature_layout">
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_10" />
-            <Space android:layout_width="8dp" android:layout_height="wrap_content" />
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_11" />
+
+        <!-- ==================== 第三行：座椅 / 净化 ==================== -->
+        <LinearLayout
+            android:id="@+id/ll_row_bottom"
+            android:layout_width="fill_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintTop_toBottomOf="@id/ll_ac_root_layout">
+
+            <!--
+              座椅加热/通风按钮（原 binding_10/11/21/22）已移除：
+              这些控件在整个工程中没有任何代码引用，既无图标也无点击处理，
+              在面板上只会显示为四个空白方块。
+            -->
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <!-- 净化 -->
+            <Button
+                android:id="@+id/binding_27"
+                android:layout_width="88dp"
+                android:layout_height="52dp"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="快速净化"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+
+            <Space
+                android:layout_width="8dp"
+                android:layout_height="wrap_content" />
+
+            <Button
+                android:id="@+id/binding_28"
+                android:layout_width="88dp"
+                android:layout_height="52dp"
+                android:background="@drawable/selector_ac_button_bg"
+                android:text="自动净化"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
         </LinearLayout>
-        <SeekBar android:id="@+id/sb_wind_level" android:layout_width="0.0dip" android:layout_height="24dp" android:layout_marginBottom="14dp" android:max="7" android:min="1" app:layout_constraintBottom_toTopOf="@id/ll_ac_root_layout" app:layout_constraintEnd_toEndOf="@id/ll_ac_root_layout" app:layout_constraintStart_toStartOf="@id/ll_ac_root_layout" app:layout_constraintWidth_percent="0.24" />
-        <LinearLayout android:orientation="horizontal" android:id="@+id/ll_ac_root_layout" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginBottom="8dp" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent">
-            <ImageView android:padding="4dp" android:layout_width="64dp" android:layout_height="56dp" android:scaleType="centerInside" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" android:src="@drawable/free_item_ac_ac_w_icon" android:id="@+id/binding_13" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="56dp" android:text="自动" android:id="@+id/binding_14" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="56dp" android:text="A/C" android:id="@+id/binding_15" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="56dp" android:text="分控" android:id="@+id/binding_16" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:src="@drawable/nav_common_ac_front_defrost_w_icon" android:id="@+id/binding_17" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:scaleType="centerInside" android:src="@drawable/nav_common_ac_rear_defrost_w_icon" android:id="@+id/binding_18" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <ImageView android:background="@drawable/shape_black_4d_bg_8" android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:scaleType="centerInside" android:src="@drawable/nav_common_ac_wind_mode_0_w_icon" android:id="@+id/binding_19" />
-            <Space android:layout_width="16dp" android:layout_height="wrap_content" />
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="56dp" android:text="通风" android:id="@+id/binding_20" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-        </LinearLayout>
-        <LinearLayout android:orientation="horizontal" android:id="@+id/ll_right_seat_layout" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginBottom="8dp" app:layout_constraintBottom_toTopOf="@id/ll_right_temperature_layout" app:layout_constraintEnd_toEndOf="@id/ll_right_temperature_layout">
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:id="@+id/binding_21" />
-            <Space android:layout_width="8dp" android:layout_height="wrap_content" />
-            <ImageView android:padding="3dp" android:layout_width="64dp" android:layout_height="56dp" android:layout_marginBottom="8dp" android:id="@+id/binding_22" />
-        </LinearLayout>
-        <LinearLayout android:orientation="horizontal" android:id="@+id/ll_right_temperature_layout" android:layout_width="wrap_content" android:layout_height="56dp" android:layout_marginEnd="10dp" app:layout_constraintBottom_toBottomOf="@id/ll_ac_root_layout" app:layout_constraintEnd_toEndOf="parent">
-            <ImageView android:padding="4dp" android:layout_width="56dp" android:layout_height="56dp" android:src="@drawable/free_item_ac_temperature_w_icon" android:id="@+id/binding_24" />
-            <TextView android:textSize="32sp" android:gravity="center" android:background="@drawable/nav_common_selector" android:paddingBottom="1dp" android:layout_width="88dp" android:layout_height="fill_parent" android:lines="1" android:id="@+id/binding_25" />
-            <ImageView android:padding="4dp" android:layout_width="56dp" android:layout_height="56dp" android:src="@drawable/free_item_ac_temperature_w_icon" android:id="@+id/binding_26" />
-        </LinearLayout>
-        <LinearLayout android:orientation="vertical" android:layout_width="64dp" android:layout_height="wrap_content" android:layout_marginEnd="10dp" app:layout_constraintBottom_toTopOf="@id/ll_right_seat_layout" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent">
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="72dp" android:text="快速\n净化" android:id="@+id/binding_27" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-            <Space android:layout_width="fill_parent" android:layout_height="8dp" />
-            <Button android:textSize="18sp" android:layout_width="64dp" android:layout_height="72dp" android:text="自动\n净化" android:id="@+id/binding_28" android:textColor="#FFFFFF" android:background="@android:color/transparent" />
-        </LinearLayout>
+
     </androidx.constraintlayout.widget.ConstraintLayout>
+
 </androidx.constraintlayout.widget.ConstraintLayout>
