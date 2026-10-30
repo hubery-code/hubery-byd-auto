@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.hubery.byd.auto.manager.FloatNavBarManager
+import com.hubery.byd.auto.manager.PanoramaKeyManager
 import com.hubery.byd.auto.util.FileLogger
 
 class NavBarAccessibilityService : AccessibilityService() {
@@ -74,6 +76,7 @@ class NavBarAccessibilityService : AccessibilityService() {
         registerReceiver(actionReceiver, filter)
 
         isRunning = true
+        PanoramaKeyManager.onServiceConnected(this)
 
         // 直接检查 prefs 并显示导航栏，不再延迟
         val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -85,14 +88,22 @@ class NavBarAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        // 360 全景显示时，方向键优先交给全景应用控制视角；
+        // 全景退出后这里会返回 false，继续走下面的原有按键映射。
+        if (PanoramaKeyManager.handleKeyEvent(this, event)) {
+            return true
+        }
         if (com.hubery.byd.auto.manager.BluetoothKeyManager.onKeyEvent(event)) {
             return true
         }
         return super.onKeyEvent(event)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event ?: return
+        PanoramaKeyManager.onAccessibilityEvent(event)
+    }
 
     override fun onInterrupt() {
         FileLogger.i(TAG, "onInterrupt called")

@@ -1,0 +1,194 @@
+package com.hubery.byd.auto.manager
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityWindowInfo
+import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+import com.hubery.byd.auto.util.FileLogger
+
+/**
+ * 360 全景影像显示期间，把方向盘方向键转发给原车全景应用。
+ *
+ * 原车全景应用（com.byd.avc）在 AutoVideoService 中注册了
+ * android.intent.action.AUTO_VIDEO_BUTTON 广播，并读取
+ * android.intent.extra.KEY_EVENT。它的内部视角键值为：
+ *   3001 前视、3002 后视、3003 左视、3004 右视。
+ *
+ * 方向盘方向键在 simulate-keys.kl 中对应
+ * AUTO_VIDEO_PAN_REAR/FRONT/LEFT/RIGHT，也就是 295/296/297/298。
+ * 部分系统版本也会把方向键作为标准 DPAD 上报，这里一并兼容。
+ *
+ * 只有在全景窗口处于活动状态时才接管这四个键；退出全景后完全交回
+ * BluetoothKeyManager 的原有按键映射。
+ */
+object PanoramaKeyManager {
+    private const val TAG = "PanoramaKeyManager"
+    private const val PANORAMA_PACKAGE = "com.byd.avc"
+    private const val ACTION_AUTO_VIDEO_BUTTON = "android.intent.action.AUTO_VIDEO_BUTTON"
+    private const val EXTRA_KEY_EVENT = "android.intent.extra.KEY_EVENT"
+
+    // BYD KeyEvent: KEYCODE_AUTO_VIDEO_PAN_REAR/FRONT/LEFT/RIGHT
+    private const val KEYCODE_PAN_REAR = 295
+    private const val KEYCODE_PAN_FRONT = 296
+    private const val KEYCODE_PAN_LEFT = 297
+    private const val KEYCODE_PAN_RIGHT = 298
+
+    // 原车全景应用内部使用的视角切换键值。
+    private const val UI_KEY_FRONT = 3001
+    private const val UI_KEY_REAR = 3002
+    private const val UI_KEY_LEFT = 3003
+    private const val UI_KEY_RIGHT = 3004
+
+    private const val FOREGROUND_FALLBACK_MS = 500L
+
+    private val keyToUiKey = mapOf(
+        KEYCODE_PAN_FRONT to UI_KEY_FRONT,
+        KEYCODE_PAN_REAR to UI_KEY_REAR,
+        KEYCODE_PAN_LEFT to UI_KEY_LEFT,
+        KEYCODE_PAN_RIGHT to UI_KEY_RIGHT,
+        KeyEvent.KEYCODE_DPAD_UP to UI_KEY_FRONT,
+        KeyEvent.KEYCODE_DPAD_DOWN to UI_KEY_REAR,
+        KeyEvent.KEYCODE_DPAD_LEFT to UI_KEY_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT to UI_KEY_RIGHT
+    )
+
+    // 已按下、但还没收到抬起的按键。用于全景在按键过程中退出时，
+    // 继续吞掉对应的抬起事件，避免抬起事件落到别的应用上。
+    private val pressedKeys = mutableSetOf<Int>()
+
+    @Volatile
+    private var lastPanoramaEventAt = 0L
+
+    /**
+     * 由 AccessibilityService 在系统窗口变化时调用。
+     */
+    fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            return
+        }
+        if (event.packageName?.toString() == PANORAMA_PACKAGE) {
+            lastPanoramaEventAt = SystemClock.elapsedRealtime()
+            FileLogger.d(TAG, "360 panorama window is in foreground")
+        }
+    }
+
+    /**
+     * AccessibilityService 重新连接时调用，避免服务重启后错过窗口事件。
+     */
+    fun onServiceConnected(service: AccessibilityService) {
+        pressedKeys.clear()
+        if (hasPanoramaWindow(service)) {
+            lastPanoramaEventAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    /**
+     * @return true 表示该按键已被本管理器消费，不应再交给
+     * BluetoothKeyManager 或系统处理。
+     */
+    fun handleKeyEvent(service: AccessibilityService, event: KeyEvent): Boolean {
+        // 正在配置按键映射时不要抢键，否则用户无法录制方向键。
+        if (BluetoothKeyManager.isListeningMode) {
+            return false
+        }
+
+        val uiKey = keyToUiKey[event.keyCode] ?: return false
+        val panoramaVisible = isPanoramaVisible(service)
+        if (!panoramaVisible && event.keyCode !in pressedKeys) {
+            return false
+        }
+
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                pressedKeys.add(event.keyCode)
+                if (event.repeatCount == 0 && panoramaVisible) {
+                    sendPanoramaKey(service, event.keyCode, uiKey)
+                }
+                return true
+            }
+
+            KeyEvent.ACTION_UP -> {
+                pressedKeys.remove(event.keyCode)
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun isPanoramaVisible(service: AccessibilityService): Boolean {
+        val windows = try {
+            service.windows
+        } catch (error: Exception) {
+            FileLogger.w(TAG, "Cannot inspect accessibility windows: ${error.message}")
+            null
+        }
+        if (!windows.isNullOrEmpty()) {
+            val visible = windows.any { it.isPanoramaWindow() }
+            if (visible) {
+                lastPanoramaEventAt = SystemClock.elapsedRealtime()
+            }
+            // 窗口列表可用时，以列表为准。这样全景退出后立刻恢复原有按键，
+            // 不会被最近一次窗口事件误判成仍在全景里。
+            return visible
+        }
+        // 刚连接/极少数窗口列表暂时为空时，用活动窗口和最近一次
+        // 窗口事件兜底。
+        val activePackage = try {
+            service.rootInActiveWindow?.packageName?.toString()
+        } catch (error: Exception) {
+            null
+        }
+        if (activePackage == PANORAMA_PACKAGE) {
+            lastPanoramaEventAt = SystemClock.elapsedRealtime()
+            return true
+        }
+        return SystemClock.elapsedRealtime() - lastPanoramaEventAt < FOREGROUND_FALLBACK_MS
+    }
+
+    private fun hasPanoramaWindow(service: AccessibilityService): Boolean {
+        return try {
+            service.windows.any { it.isPanoramaWindow() }
+        } catch (error: Exception) {
+            FileLogger.w(TAG, "Cannot inspect accessibility windows: ${error.message}")
+            false
+        }
+    }
+
+    private fun AccessibilityWindowInfo.isPanoramaWindow(): Boolean {
+        return try {
+            // 只认 Activity 窗口，避免全景应用常驻的雷达/APA 悬浮窗
+            // 在未打开全景时也把方向键吃掉。
+            type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                root?.packageName?.toString() == PANORAMA_PACKAGE
+        } catch (error: Exception) {
+            false
+        }
+    }
+
+    private fun sendPanoramaKey(
+        service: AccessibilityService,
+        sourceKeyCode: Int,
+        panoramaUiKeyCode: Int
+    ) {
+        try {
+            val intent = Intent(ACTION_AUTO_VIDEO_BUTTON).apply {
+                setPackage(PANORAMA_PACKAGE)
+                putExtra(EXTRA_KEY_EVENT, panoramaUiKeyCode)
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            }
+            service.sendBroadcast(intent)
+            FileLogger.d(
+                TAG,
+                "Forwarded panorama key source=$sourceKeyCode target=$panoramaUiKeyCode"
+            )
+        } catch (error: Exception) {
+            FileLogger.e(
+                TAG,
+                "Failed to forward panorama key source=$sourceKeyCode target=$panoramaUiKeyCode",
+                error
+            )
+        }
+    }
+}
