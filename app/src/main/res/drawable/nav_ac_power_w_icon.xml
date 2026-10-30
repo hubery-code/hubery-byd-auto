@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 空调总开关：电源符号（关闭态）。坐标全部位于 105.83 视口内，确保各设备都能正常渲染。 -->
+<vector android:height="400.0dip" android:width="400.0dip" android:viewportWidth="105.83" android:viewportHeight="105.83"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 电源环：顶部留缺口 -->
+    <path
+        android:pathData="M35.5,38 A21,21 0 1 0,70.3 38"
+        android:strokeColor="#FFE8EEF5"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- 电源竖线 -->
+    <path
+        android:pathData="M52.9,26 L52.9,55"
+        android:strokeColor="#FFE8EEF5"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+</vector>

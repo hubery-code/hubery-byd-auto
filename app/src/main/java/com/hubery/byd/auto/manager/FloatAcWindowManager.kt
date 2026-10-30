@@ -15,6 +15,10 @@ import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.util.FileLogger
 
 object FloatAcWindowManager {
+    // 面板统一配色：激活态用柔和的蓝，未激活用中性白
+    private const val COLOR_ACCENT_ON = 0xFF3EA6FF.toInt()
+    private const val COLOR_ACCENT_OFF = 0xFFE8EEF5.toInt()
+
     private var windowManager: WindowManager? = null
     private var floatView: View? = null
     var isShowing = false
@@ -62,8 +66,7 @@ object FloatAcWindowManager {
                 type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 format = PixelFormat.TRANSLUCENT
                 flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 width = WindowManager.LayoutParams.MATCH_PARENT
                 height = WindowManager.LayoutParams.MATCH_PARENT
                 gravity = Gravity.CENTER
@@ -199,10 +202,10 @@ object FloatAcWindowManager {
             val current = VehicleStateManager.getInstance().acStartState
             if (current == BYDAutoAcDevice.AC_POWER_ON) {
                 acDevice?.stop()
-                btnPower?.setImageResource(R.drawable.free_item_ac_ac_w_icon)
+                btnPower?.setImageResource(R.drawable.nav_ac_power_w_icon)
             } else {
                 acDevice?.start()
-                btnPower?.setImageResource(R.drawable.free_item_ac_ac_s_icon)
+                btnPower?.setImageResource(R.drawable.nav_ac_power_on_s_icon)
             }
             lastCommandTime = System.currentTimeMillis()
         }
@@ -212,7 +215,7 @@ object FloatAcWindowManager {
             val current = acDevice?.getAcCompressorMode() ?: 0
             val next = if (current == BYDAutoAcDevice.AC_COMPRESSOR_ON) BYDAutoAcDevice.AC_COMPRESSOR_OFF else BYDAutoAcDevice.AC_COMPRESSOR_ON
             acDevice?.setAcCompressorMode(next)
-            btnAc?.setTextColor(if (next == BYDAutoAcDevice.AC_COMPRESSOR_ON) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
+            btnAc?.setTextColor(if (next == BYDAutoAcDevice.AC_COMPRESSOR_ON) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
             lastCommandTime = System.currentTimeMillis()
         }
 
@@ -221,14 +224,14 @@ object FloatAcWindowManager {
             val current = acDevice?.getAcControlMode() ?: 0
             val next = if (current == BYDAutoAcDevice.AC_CTRLMODE_AUTO) BYDAutoAcDevice.AC_CTRLMODE_MANUAL else BYDAutoAcDevice.AC_CTRLMODE_AUTO
             acDevice?.setAcControlMode(next)
-            btnAuto?.setTextColor(if (next == BYDAutoAcDevice.AC_CTRLMODE_AUTO) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
+            btnAuto?.setTextColor(if (next == BYDAutoAcDevice.AC_CTRLMODE_AUTO) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
             lastCommandTime = System.currentTimeMillis()
         }
         
         // Dual (分控)
         btnDual?.setOnClickListener {
             acDevice?.setAcTemperatureControlMode(1)
-            btnDual?.setTextColor(0xFF00AAFF.toInt())
+            btnDual?.setTextColor(COLOR_ACCENT_ON)
             lastCommandTime = System.currentTimeMillis()
         }
         
@@ -237,7 +240,7 @@ object FloatAcWindowManager {
             val current = VehicleStateManager.getInstance().acCycleMode
             val next = if (current == BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP) BYDAutoAcDevice.AC_CYCLEMODE_INLOOP else BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP
             acDevice?.setAcCycleMode(next)
-            btnVentilation?.setTextColor(if (next == BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
+            btnVentilation?.setTextColor(if (next == BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
             lastCommandTime = System.currentTimeMillis()
         }
 
@@ -312,13 +315,13 @@ object FloatAcWindowManager {
             sbWindLevel?.progress = if (fan > 0) fan else 1
 
             // Color the power icon
-            btnPower?.setImageResource(if (power == BYDAutoAcDevice.AC_POWER_ON) R.drawable.free_item_ac_ac_s_icon else R.drawable.free_item_ac_ac_w_icon)
+            btnPower?.setImageResource(if (power == BYDAutoAcDevice.AC_POWER_ON) R.drawable.nav_ac_power_on_s_icon else R.drawable.nav_ac_power_w_icon)
             
-            btnAc?.setTextColor(if (acComp == BYDAutoAcDevice.AC_COMPRESSOR_ON) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
-            btnAuto?.setTextColor(if (autoMode == BYDAutoAcDevice.AC_CTRLMODE_AUTO) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
+            btnAc?.setTextColor(if (acComp == BYDAutoAcDevice.AC_COMPRESSOR_ON) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
+            btnAuto?.setTextColor(if (autoMode == BYDAutoAcDevice.AC_CTRLMODE_AUTO) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
             
             // Cycle Mode: 0 = Outer (通风), 1 = Inner (内循环)
-            btnVentilation?.setTextColor(if (cycleMode == BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP) 0xFF00AAFF.toInt() else 0xFFFFFFFF.toInt())
+            btnVentilation?.setTextColor(if (cycleMode == BYDAutoAcDevice.AC_CYCLEMODE_OUTLOOP) COLOR_ACCENT_ON else COLOR_ACCENT_OFF)
             
             val windRes = when (windMode) {
                 1 -> R.drawable.nav_common_ac_wind_mode_1_w_icon
