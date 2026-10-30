@@ -29,6 +29,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
     private var btnAcToggle: ImageView? = null
     private var btnVentilationToggle: ImageView? = null
+    private var btnHeatingToggle: ImageView? = null
     private var btnEngineSound: ImageView? = null
     private var btnTempDown: ImageView? = null
     private var btnTempUp: ImageView? = null
@@ -177,6 +178,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
             // AC Controls
             btnVentilationToggle = floatView?.findViewById(R.id.nav_ac_vent)
+            btnHeatingToggle = floatView?.findViewById(R.id.nav_ac_heat)
             btnEngineSound = floatView?.findViewById(R.id.nav_engine_sound)
             btnTempDown = floatView?.findViewById(R.id.nav_ac_temp_down)
             btnTempUp = floatView?.findViewById(R.id.nav_ac_temp_up)
@@ -315,6 +317,36 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             VehicleStateManager.getInstance().seatVentDriver = targetState
             updateVentilationIcon(targetState)
         }
+
+        btnHeatingToggle?.setOnClickListener {
+            FileLogger.i("FloatNavBarManager", "Seat Heating Toggle clicked")
+            val context = floatView?.context ?: return@setOnClickListener
+            val setting = com.hubery.byd.auto.sdk.BYDAutoSettingDevice(context)
+
+            // 读取乐观状态，防止硬件回调延迟导致连续点击状态错乱
+            val stateManager = VehicleStateManager.getInstance()
+            var currentState = stateManager.seatHeatDriver
+            if (currentState == -1) {
+                // 如果是首次，从硬件读取
+                currentState = setting.getSeatHeatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER)
+            }
+
+            FileLogger.i("FloatNavBarManager", "Current Seat Heat State: $currentState")
+
+            // Hardware states: 1 = OFF, 2 = Level 1, 3 = Level 2
+            val targetState = when (currentState) {
+                1 -> 2
+                2 -> 3
+                3 -> 1
+                else -> 1
+            }
+
+            val ret = setting.setSeatHeatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER, targetState)
+            FileLogger.i("FloatNavBarManager", "Set Seat Heat State: target=$targetState ret=$ret")
+
+            VehicleStateManager.getInstance().seatHeatDriver = targetState
+            updateHeatingIcon(targetState)
+        }
         
         btnEngineSound?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "Engine Sound Toggle clicked")
@@ -438,6 +470,15 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         }
         (btnVentilationToggle as? android.widget.ImageView)?.setImageResource(resId)
     }
+
+    private fun updateHeatingIcon(state: Int) {
+        val resId = when (state) {
+            2 -> R.drawable.nav_seat_heat_1
+            3 -> R.drawable.nav_seat_heat_2
+            else -> R.drawable.nav_seat_heat_0
+        }
+        btnHeatingToggle?.setImageResource(resId)
+    }
     
     private fun updateAcUi(state: VehicleStateManager) {
         val context = floatView?.context
@@ -465,6 +506,17 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 val seatState = setting.getSeatVentilatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER)
                 state.seatVentDriver = seatState
                 updateVentilationIcon(seatState)
+
+                // 座椅加热：SDK 的 getSeatHeatingState 反编译实现读的是固定属性 0，
+                // 读回值不可靠（实测恒为 1），不能用来覆盖用户操作后的乐观状态，
+                // 否则每秒同步都会把图标刷回“关闭”，档位也无法递进。
+                if (state.seatHeatDriver == -1) {
+                    val heatState = setting.getSeatHeatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER)
+                    if (heatState in 1..3) {
+                        state.seatHeatDriver = heatState
+                    }
+                }
+                updateHeatingIcon(state.seatHeatDriver)
 
                 val engineState = engine.getEngineVoiceSimulatorState()
                 btnEngineSound?.setImageResource(if (engineState == com.hubery.byd.auto.sdk.BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON) R.drawable.default_quick_panels_engine_voice_w_icon else R.drawable.nav_engine_sound_off)

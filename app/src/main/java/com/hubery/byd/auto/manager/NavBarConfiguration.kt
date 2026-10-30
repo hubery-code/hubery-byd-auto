@@ -62,6 +62,7 @@ object NavBarCatalog {
     const val ITEM_RECENTS = "recents"
     const val ITEM_AC_PANEL = "ac_panel"
     const val ITEM_SEAT_VENTILATION = "seat_ventilation"
+    const val ITEM_SEAT_HEATING = "seat_heating"
     const val ITEM_ENGINE_SOUND = "engine_sound"
     const val ITEM_AC_VENTILATION = "ac_ventilation"
     const val ITEM_AC_CYCLE = "ac_cycle"
@@ -70,7 +71,9 @@ object NavBarCatalog {
     const val ITEM_LOCK_SCREEN = "lock_screen"
     const val ITEM_SPLIT_SCREEN = "split_screen"
 
-    const val MAX_WIDTH_UNITS = 18
+    // 车机 1920x1080@240dpi 下单行最多可容纳约 20 个图标单位（含温度/风量各占 3 单位）。
+    // 从 18 放宽到 20，保证已有满布局仍能追加新条目，避免 sanitize() 回退默认布局。
+    const val MAX_WIDTH_UNITS = 20
 
     val items = listOf(
         NavBarItemDefinition(
@@ -130,6 +133,14 @@ object NavBarCatalog {
             defaultZone = NavBarZone.CENTER
         ),
         NavBarItemDefinition(
+            id = ITEM_SEAT_HEATING,
+            labelRes = R.string.nav_item_seat_heating,
+            iconRes = R.drawable.nav_common_left_seat_warm_w_icon,
+            viewId = R.id.nav_ac_heat,
+            category = NavBarItemCategory.VEHICLE,
+            defaultZone = NavBarZone.CENTER
+        ),
+        NavBarItemDefinition(
             id = ITEM_ENGINE_SOUND,
             labelRes = R.string.nav_item_engine_sound,
             iconRes = R.drawable.default_quick_panels_engine_voice_w_icon,
@@ -184,6 +195,7 @@ object NavBarCatalog {
         center = listOf(
             ITEM_AC_PANEL,
             ITEM_SEAT_VENTILATION,
+            ITEM_SEAT_HEATING,
             ITEM_ENGINE_SOUND,
             ITEM_AC_VENTILATION,
             ITEM_AC_CYCLE,

@@ -42,6 +42,7 @@ class VehicleStateManager private constructor() {
     @Volatile var acDefrostRear: Int = -1
     @Volatile var acVentilationState: Int = -1
     @Volatile var seatVentDriver: Int = -1
+    @Volatile var seatHeatDriver: Int = -1
     @Volatile var doorLockMain: Int = -1
     @Volatile var doorLockPassenger: Int = -1
     @Volatile var vin: String = ""

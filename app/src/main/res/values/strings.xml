@@ -169,6 +169,7 @@
     <string name="nav_item_split_screen">分屏</string>
     <string name="nav_item_ac_panel">空调面板</string>
     <string name="nav_item_seat_ventilation">座椅通风</string>
+    <string name="nav_item_seat_heating">主驾座椅加热</string>
     <string name="nav_item_engine_sound">引擎模拟音</string>
     <string name="nav_item_ac_ventilation">空调通风</string>
     <string name="nav_item_ac_cycle">内外循环</string>

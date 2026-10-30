@@ -7,6 +7,7 @@
     <item name="nav_split" type="id" />
     <item name="nav_ac_panel" type="id" />
     <item name="nav_ac_vent" type="id" />
+    <item name="nav_ac_heat" type="id" />
     <item name="nav_engine_sound" type="id" />
     <item name="nav_ac_ventilation" type="id" />
     <item name="nav_ac_cycle_mode" type="id" />

@@ -29,6 +29,7 @@ class NavBarDebugActivity : BaseActivity() {
         val btnSplit = findViewById<View>(R.id.nav_split)
         val btnLock = findViewById<View>(R.id.nav_lock_screen)
         val btnVentToggle = findViewById<View>(R.id.nav_ac_vent)
+        val btnHeatToggle = findViewById<View>(R.id.nav_ac_heat)
         val btnEngineSound = findViewById<View>(R.id.nav_engine_sound)
         val btnTempDown = findViewById<View>(R.id.nav_ac_temp_down)
         val btnTempUp = findViewById<View>(R.id.nav_ac_temp_up)
@@ -43,6 +44,7 @@ class NavBarDebugActivity : BaseActivity() {
                 R.id.nav_split -> "分屏"
                 R.id.nav_lock_screen -> "息屏"
                 R.id.nav_ac_vent -> "座椅通风"
+                R.id.nav_ac_heat -> "主驾座椅加热"
                 R.id.nav_engine_sound -> "模拟音开关"
                 R.id.nav_ac_temp_down -> "温度-"
                 R.id.nav_ac_temp_up -> "温度+"
@@ -59,6 +61,7 @@ class NavBarDebugActivity : BaseActivity() {
         btnSplit?.setOnClickListener(clickListener)
         btnLock?.setOnClickListener(clickListener)
         btnVentToggle?.setOnClickListener(clickListener)
+        btnHeatToggle?.setOnClickListener(clickListener)
         btnEngineSound?.setOnClickListener(clickListener)
         btnTempDown?.setOnClickListener(clickListener)
         btnTempUp?.setOnClickListener(clickListener)
