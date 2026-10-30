@@ -12,6 +12,8 @@ import com.hubery.byd.auto.util.FileLogger
  */
 object NavBarRecoveryManager {
     private const val TAG = "NavBarRecoveryManager"
+    private const val KEY_LAST_FORCE_TOGGLE_AT = "last_force_toggle_at"
+    private const val FORCE_TOGGLE_COOLDOWN_MS = 60_000L
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRecovering = false
 
@@ -42,30 +44,14 @@ object NavBarRecoveryManager {
 
         isRecovering = true
 
-        val justForceStopped = prefs.getBoolean("just_force_stopped", false)
-        if (justForceStopped) {
+        // 历史版本会写入 just_force_stopped 标记后自杀重启。该路径已移除，
+        // 这里只负责清理遗留标记，避免老用户升级后仍走特殊分支。
+        if (prefs.getBoolean("just_force_stopped", false)) {
             prefs.edit().putBoolean("just_force_stopped", false).apply()
-            FileLogger.i(TAG, "App was just force-stopped, system should naturally bind soon. Waiting up to 2.0s gracefully...")
-            waitForNaturalBind(appContext, 0)
-            return
         }
 
         FileLogger.i(TAG, "Service not running, starting auto-grant then waiting for bind (up to 1.5s)...")
         startGrantAndWait(appContext, forceToggle = false)
-    }
-
-    private fun waitForNaturalBind(context: Context, attempt: Int) {
-        if (NavBarAccessibilityService.isRunning) {
-            FileLogger.i(TAG, "Service naturally bound after force-stop!")
-            isRecovering = false
-            return
-        }
-        if (attempt >= 6) { // ~1.8s
-            FileLogger.w(TAG, "Natural bind failed after force-stop, falling back to full grant process")
-            startGrantAndWait(context, forceToggle = false)
-            return
-        }
-        mainHandler.postDelayed({ waitForNaturalBind(context, attempt + 1) }, 300)
     }
 
     private fun startGrantAndWait(context: Context, forceToggle: Boolean) {
@@ -102,23 +88,45 @@ object NavBarRecoveryManager {
         }
 
         if (attempt >= 5) { // 1.5秒超时
-            FileLogger.w(TAG, "Service failed to bind after 1.5s, skipping redundant retries. Initiating ULTIMATE WEAPON: am force-stop revival!")
-            try {
-                val adbCmd = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(context.applicationContext)
-                adbCmd.exec("settings put secure accessibility_enabled 1")
-                // 写入刚执行 force_stop 的标记，重启后不再做冗余提权
-                context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit().putBoolean("just_force_stopped", true).commit()
-                // 彻底杀掉当前进程，并由 ADB 立即拉起前台服务，迫使系统重新分配无障碍句柄！
-                adbCmd.exec("am force-stop com.hubery.byd.auto; am start-foreground-service -n com.hubery.byd.auto/.service.BYDCoreService")
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "Ultimate weapon failed", e)
-                showNavBarFallback(context)
+            // 服务条目可能只是“幽灵残留”：设置在，但系统没有真正绑定。
+            // 正确做法是 force-toggle（先移除再写回）逼系统重新绑定，
+            // 而不是执行 am force-stop 自杀——那会直接杀掉本进程，
+            // 后续的拉起命令根本没有机会执行，用户看到的就是“App 自动崩溃”。
+            if (!wasForceToggled && !isInForceToggleCooldown(context)) {
+                FileLogger.w(
+                    TAG,
+                    "Service not bound (stale entry in settings?), retrying with force toggle"
+                )
+                markForceToggleAttempt(context)
+                startGrantAndWait(context, forceToggle = true)
+                return
             }
+            FileLogger.w(TAG, "Service still not bound, using overlay fallback")
+            showNavBarFallback(context)
             isRecovering = false
             return
         }
 
         mainHandler.postDelayed({ waitForServiceBind(context, attempt + 1, wasForceToggled) }, 300)
+    }
+
+    /**
+     * force-toggle 会重写 enabled_accessibility_services，连带触发系统重新绑定所有
+     * 无障碍服务。若服务本身处于 Binding 卡死状态，反复 toggle 只会让状态更糟
+     * （实测会出现每 5 秒一轮的死循环）。这里做冷却：短时间内最多尝试一次。
+     */
+    private fun isInForceToggleCooldown(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val last = prefs.getLong(KEY_LAST_FORCE_TOGGLE_AT, 0L)
+        if (last == 0L) return false
+        return System.currentTimeMillis() - last < FORCE_TOGGLE_COOLDOWN_MS
+    }
+
+    private fun markForceToggleAttempt(context: Context) {
+        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_FORCE_TOGGLE_AT, System.currentTimeMillis())
+            .apply()
     }
 
     private fun showNavBarFallback(context: Context) {

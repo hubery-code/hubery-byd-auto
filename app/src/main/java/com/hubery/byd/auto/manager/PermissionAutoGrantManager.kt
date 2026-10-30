@@ -115,15 +115,31 @@ object PermissionAutoGrantManager {
                     adbCmd.exec("settings put secure accessibility_enabled 0")
                     Thread.sleep(200)
                     adbCmd.exec("settings put secure accessibility_enabled 1")
-                    serviceInSettings = true
                     FileLogger.i(TAG, "Service added/re-added to settings")
                 } else {
                     // 已在设置里且不需要 forceToggle，确保 accessibility_enabled=1 即可
                     adbCmd.exec("settings put secure accessibility_enabled 0")
                     Thread.sleep(200)
                     adbCmd.exec("settings put secure accessibility_enabled 1")
-                    serviceInSettings = true
                     FileLogger.i(TAG, "Service already in settings, ensured accessibility_enabled=1")
+                }
+
+                // 关键：以回读到的真实结果为准，而不是假设命令成功。
+                // adbCmd.exec 失败时返回空串/null 且不抛异常，之前无条件置 true
+                // 会让调用方误判为已生效，进而走进 force-stop 自杀分支。
+                val verifiedServices = Settings.Secure.getString(
+                    appContext.contentResolver,
+                    "enabled_accessibility_services"
+                ) ?: ""
+                serviceInSettings = verifiedServices.contains(ACCESSIBILITY_SERVICE_LONG) ||
+                    verifiedServices.contains(ACCESSIBILITY_SERVICE_SHORT)
+                if (!serviceInSettings) {
+                    FileLogger.e(
+                        TAG,
+                        "Accessibility service NOT present after grant, actual=$verifiedServices"
+                    )
+                } else {
+                    FileLogger.i(TAG, "Accessibility service verified in settings")
                 }
 
                 FileLogger.i(TAG, "Auto-grant completed.")

@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import com.hubery.byd.auto.manager.NavBarRecoveryManager
+import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.adb.LocalAdbClient
 
 class BYDGuardianService : Service() {
@@ -14,6 +15,9 @@ class BYDGuardianService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentRetryCount = 0
     private var guardianRunnable: java.lang.Runnable? = null
+
+    // force-toggle 失败后的退避时长：避免对处于 Binding 卡死状态的服务持续搅动设置
+    private var forceToggleBackoffMs = MIN_BACKOFF_MS
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +34,16 @@ class BYDGuardianService : Service() {
         
         // 延迟一段时间后开始周期性检查（避免开机刚开始阶段与常规的 recovery 冲突）
         mainHandler.postDelayed(guardianRunnable!!, 10000L)
+    }
+
+    /**
+     * 在退避窗口内暂停周期性自检，到点后重新开始。
+     */
+    private fun scheduleNextCheck(delayMs: Long) {
+        val runnable = guardianRunnable ?: return
+        mainHandler.removeCallbacks(runnable)
+        mainHandler.postDelayed(runnable, delayMs)
+        Log.i(TAG, "Guardian check paused for ${delayMs}ms to let accessibility settle")
     }
 
     private fun startForegroundService() {
@@ -71,18 +85,39 @@ class BYDGuardianService : Service() {
         if (!NavBarAccessibilityService.isRunning && isAdbReady) {
             currentRetryCount++
             Log.w(TAG, "Accessibility not running! Retry count: $currentRetryCount")
-            
+
             if (currentRetryCount >= 3) {
-                Log.e(TAG, "Accessibility failed 3 times. Initiating ULTIMATE WEAPON: am force-stop revival!")
+                // 原先这里执行 "am force-stop com.hubery.byd.auto; am start-foreground-service ..."，
+                // 但 force-stop 会连当前进程一起杀掉，后面的拉起命令永远执行不到，
+                // 表现为 App 每 3 秒自检三次后必定“自动崩溃”并被系统延迟重启（日志中可见
+                // "Scheduling restart of crashed service ... in 11000ms"）。
+                // 改为：force-toggle 无障碍服务，并挂回退悬浮窗，不再自杀。
+                Log.e(TAG, "Accessibility failed 3 times, recovering via force toggle (no self-kill)")
                 try {
-                    adbCmd.exec("settings put secure accessibility_enabled 0")
-                    Thread.sleep(200)
-                    adbCmd.exec("settings put secure accessibility_enabled 1")
-                    // 彻底杀掉当前进程，并由 ADB 立即拉起前台核心服务
-                    adbCmd.exec("am force-stop com.hubery.byd.auto; am start-foreground-service -n com.hubery.byd.auto/.service.BYDCoreService")
+                    // 先移除再写回，逼系统重新分配无障碍句柄
+                    PermissionAutoGrantManager.startAutoGrantProcess(
+                        this.applicationContext,
+                        forceToggle = true,
+                        callback = object : PermissionAutoGrantManager.Callback {
+                            override fun onGrantFinished(accessibilityServiceInSettings: Boolean) {
+                                Log.i(TAG, "Force-toggle grant finished, inSettings=$accessibilityServiceInSettings")
+                                if (!NavBarAccessibilityService.isRunning) {
+                                    NavBarRecoveryManager.ensureNavBarShown(applicationContext)
+                                }
+                            }
+                        }
+                    )
                 } catch (e: Exception) {
-                    Log.e(TAG, "Ultimate weapon failed", e)
+                    Log.e(TAG, "Accessibility recovery failed", e)
                 }
+                // 不要立刻把计数清零再从头累积，否则等于每 9 秒就 force-toggle 一轮，
+                // 会让处于 Binding 卡死状态的服务永远起不来。改为退避后再试。
+                currentRetryCount = 0
+                forceToggleBackoffMs = minOf(
+                    (forceToggleBackoffMs * 2).coerceAtLeast(MIN_BACKOFF_MS),
+                    MAX_BACKOFF_MS
+                )
+                scheduleNextCheck(forceToggleBackoffMs)
             } else {
                 Log.d(TAG, "Attempting normal accessibility toggle via ADB...")
                 try {
@@ -116,5 +151,7 @@ class BYDGuardianService : Service() {
 
     companion object {
         private const val TAG = "BYDGuardianService"
+        private const val MIN_BACKOFF_MS = 30_000L
+        private const val MAX_BACKOFF_MS = 300_000L
     }
 }
