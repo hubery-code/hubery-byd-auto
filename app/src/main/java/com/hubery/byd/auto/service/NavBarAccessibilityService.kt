@@ -116,6 +116,7 @@ class NavBarAccessibilityService : AccessibilityService() {
         try {
             unregisterReceiver(actionReceiver)
         } catch (_: Exception) {}
+        PanoramaKeyManager.onServiceDestroyed()
         isRunning = false
         if (instance == this) {
             instance = null

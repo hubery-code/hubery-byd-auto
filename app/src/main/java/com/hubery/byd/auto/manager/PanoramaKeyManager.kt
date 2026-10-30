@@ -1,7 +1,11 @@
 package com.hubery.byd.auto.manager
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -29,6 +33,14 @@ object PanoramaKeyManager {
     private const val ACTION_AUTO_VIDEO_BUTTON = "android.intent.action.AUTO_VIDEO_BUTTON"
     private const val EXTRA_KEY_EVENT = "android.intent.extra.KEY_EVENT"
 
+    // 方向盘上/下键实际走音量键，系统会在无障碍之前消费掉，
+    // 只能监听音量变化后把音量恢复并转发全景视角。
+    private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+    private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+    private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+    private const val EXTRA_PREV_VOLUME_STREAM_VALUE =
+        "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+
     // BYD KeyEvent: KEYCODE_AUTO_VIDEO_PAN_REAR/FRONT/LEFT/RIGHT
     private const val KEYCODE_PAN_REAR = 295
     private const val KEYCODE_PAN_FRONT = 296
@@ -43,6 +55,9 @@ object PanoramaKeyManager {
 
     private const val FOREGROUND_FALLBACK_MS = 500L
 
+    // 车辆影像的窗口标题就是应用名，作为 root 节点不可用时的兜底。
+    private val panoramaWindowTitles = setOf("车辆影像", "Vehicle Image")
+
     private val keyToUiKey = mapOf(
         KEYCODE_PAN_FRONT to UI_KEY_FRONT,
         KEYCODE_PAN_REAR to UI_KEY_REAR,
@@ -51,7 +66,12 @@ object PanoramaKeyManager {
         KeyEvent.KEYCODE_DPAD_UP to UI_KEY_FRONT,
         KeyEvent.KEYCODE_DPAD_DOWN to UI_KEY_REAR,
         KeyEvent.KEYCODE_DPAD_LEFT to UI_KEY_LEFT,
-        KeyEvent.KEYCODE_DPAD_RIGHT to UI_KEY_RIGHT
+        KeyEvent.KEYCODE_DPAD_RIGHT to UI_KEY_RIGHT,
+        // 这台车的方向盘方向键实际上报为音量/切歌键。
+        KeyEvent.KEYCODE_VOLUME_UP to UI_KEY_FRONT,
+        KeyEvent.KEYCODE_VOLUME_DOWN to UI_KEY_REAR,
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS to UI_KEY_LEFT,
+        KeyEvent.KEYCODE_MEDIA_NEXT to UI_KEY_RIGHT
     )
 
     // 已按下、但还没收到抬起的按键。用于全景在按键过程中退出时，
@@ -60,6 +80,18 @@ object PanoramaKeyManager {
 
     @Volatile
     private var lastPanoramaEventAt = 0L
+
+    @Volatile
+    private var panoramaAppLabel: String? = null
+
+    private var volumeReceiver: BroadcastReceiver? = null
+    private var volumeReceiverService: AccessibilityService? = null
+
+    @Volatile
+    private var ignoreVolumeChangeUntil = 0L
+
+    @Volatile
+    private var lastVolumeKeyAt = 0L
 
     /**
      * 由 AccessibilityService 在系统窗口变化时调用。
@@ -79,8 +111,89 @@ object PanoramaKeyManager {
      */
     fun onServiceConnected(service: AccessibilityService) {
         pressedKeys.clear()
+        registerVolumeReceiver(service)
         if (hasPanoramaWindow(service)) {
             lastPanoramaEventAt = SystemClock.elapsedRealtime()
+            FileLogger.d(TAG, "360 panorama window detected on service connect")
+        }
+    }
+
+    fun onServiceDestroyed() {
+        unregisterVolumeReceiver()
+    }
+
+    private fun registerVolumeReceiver(service: AccessibilityService) {
+        if (volumeReceiver != null) {
+            return
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != ACTION_VOLUME_CHANGED) {
+                    return
+                }
+                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                val newVolume = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                val previousVolume = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+                FileLogger.d(
+                    TAG,
+                    "Volume changed stream=$streamType previous=$previousVolume new=$newVolume"
+                )
+                if (streamType != AudioManager.STREAM_MUSIC ||
+                    newVolume < 0 ||
+                    previousVolume < 0 ||
+                    newVolume == previousVolume
+                ) {
+                    return
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (now < ignoreVolumeChangeUntil) {
+                    return
+                }
+                if (!isPanoramaVisible(service)) {
+                    return
+                }
+                if (now - lastVolumeKeyAt < 120L) {
+                    return
+                }
+                lastVolumeKeyAt = now
+                val uiKey = if (newVolume > previousVolume) UI_KEY_FRONT else UI_KEY_REAR
+                sendPanoramaKey(service, streamType, uiKey)
+                restoreVolume(service, streamType, previousVolume)
+            }
+        }
+        try {
+            service.registerReceiver(receiver, IntentFilter(ACTION_VOLUME_CHANGED))
+            volumeReceiver = receiver
+            volumeReceiverService = service
+            FileLogger.i(TAG, "Volume key bridge registered")
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "Failed to register volume key bridge", error)
+        }
+    }
+
+    private fun unregisterVolumeReceiver() {
+        val receiver = volumeReceiver ?: return
+        try {
+            volumeReceiverService?.unregisterReceiver(receiver)
+        } catch (error: Exception) {
+            FileLogger.w(TAG, "Failed to unregister volume key bridge: ${error.message}")
+        }
+        volumeReceiver = null
+        volumeReceiverService = null
+    }
+
+    private fun restoreVolume(
+        service: AccessibilityService,
+        streamType: Int,
+        previousVolume: Int
+    ) {
+        try {
+            val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            ignoreVolumeChangeUntil = SystemClock.elapsedRealtime() + 200L
+            audioManager.setStreamVolume(streamType, previousVolume, 0)
+            FileLogger.d(TAG, "Restored stream=$streamType volume=$previousVolume")
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "Failed to restore volume stream=$streamType", error)
         }
     }
 
@@ -97,6 +210,12 @@ object PanoramaKeyManager {
         val uiKey = keyToUiKey[event.keyCode] ?: return false
         val panoramaVisible = isPanoramaVisible(service)
         if (!panoramaVisible && event.keyCode !in pressedKeys) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                FileLogger.d(
+                    TAG,
+                    "Panorama key ignored because 360 is not visible: key=${event.keyCode}"
+                )
+            }
             return false
         }
 
@@ -125,7 +244,8 @@ object PanoramaKeyManager {
             null
         }
         if (!windows.isNullOrEmpty()) {
-            val visible = windows.any { it.isPanoramaWindow() }
+            val label = getPanoramaAppLabel(service)
+            val visible = windows.any { it.isPanoramaWindow(label) }
             if (visible) {
                 lastPanoramaEventAt = SystemClock.elapsedRealtime()
             }
@@ -149,21 +269,45 @@ object PanoramaKeyManager {
 
     private fun hasPanoramaWindow(service: AccessibilityService): Boolean {
         return try {
-            service.windows.any { it.isPanoramaWindow() }
+            val label = getPanoramaAppLabel(service)
+            service.windows.any { it.isPanoramaWindow(label) }
         } catch (error: Exception) {
             FileLogger.w(TAG, "Cannot inspect accessibility windows: ${error.message}")
             false
         }
     }
 
-    private fun AccessibilityWindowInfo.isPanoramaWindow(): Boolean {
+    private fun AccessibilityWindowInfo.isPanoramaWindow(label: String?): Boolean {
         return try {
-            // 只认 Activity 窗口，避免全景应用常驻的雷达/APA 悬浮窗
-            // 在未打开全景时也把方向键吃掉。
-            type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                root?.packageName?.toString() == PANORAMA_PACKAGE
+            if (type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                // 只认 Activity 窗口，避免全景应用常驻的雷达/APA 悬浮窗
+                // 在未打开全景时也把方向键吃掉。
+                return false
+            }
+            if (root?.packageName?.toString() == PANORAMA_PACKAGE) {
+                return true
+            }
+            // 车辆影像的 SurfaceView 窗口可能没有可访问的 root 节点，
+            // 此时用窗口标题（应用名）识别。
+            val windowTitle = title?.toString() ?: return false
+            windowTitle == label || windowTitle in panoramaWindowTitles
         } catch (error: Exception) {
             false
+        }
+    }
+
+    private fun getPanoramaAppLabel(service: AccessibilityService): String? {
+        panoramaAppLabel?.let { return it }
+        return try {
+            val packageManager = service.packageManager
+            val label = packageManager.getApplicationLabel(
+                packageManager.getApplicationInfo(PANORAMA_PACKAGE, 0)
+            ).toString()
+            panoramaAppLabel = label
+            label
+        } catch (error: Exception) {
+            FileLogger.w(TAG, "Cannot resolve panorama app label: ${error.message}")
+            null
         }
     }
 
