@@ -1,11 +1,11 @@
 package com.hubery.byd.auto.manager
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityWindowInfo
 import android.content.Intent
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.hubery.byd.auto.util.FileLogger
 
 /**
