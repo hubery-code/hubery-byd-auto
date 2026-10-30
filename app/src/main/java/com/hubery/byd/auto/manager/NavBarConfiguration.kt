@@ -119,7 +119,8 @@ object NavBarCatalog {
         NavBarItemDefinition(
             id = ITEM_AC_PANEL,
             labelRes = R.string.nav_item_ac_panel,
-            iconRes = R.drawable.free_item_ac_dy_panel_w_icon,
+            // 用"面板展开"图标，避免原风扇+电源图形被误认为空调开关
+            iconRes = R.drawable.nav_ac_panel_expand_w_icon,
             viewId = R.id.nav_ac_panel,
             category = NavBarItemCategory.VEHICLE,
             defaultZone = NavBarZone.CENTER
