@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -23,9 +22,11 @@ import com.hubery.byd.auto.util.FileLogger
 @SuppressLint("StaticFieldLeak")
 object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
+    private const val ACCESSIBILITY_OVERLAY_TYPE = 2032
+
     private var windowManager: WindowManager? = null
     private var floatView: View? = null
-    private var hasRefreshedForAccService = false
+    private var currentWindowType = 0
 
     private var btnAcToggle: ImageView? = null
     private var btnVentilationToggle: ImageView? = null
@@ -59,18 +60,34 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         val accService = com.hubery.byd.auto.service.NavBarAccessibilityService.instance
         val actualContext = accService ?: context
         val isAccService = accService != null || actualContext is android.accessibilityservice.AccessibilityService
-        
+
+        // 普通 APPLICATION_OVERLAY 的层级低于系统 NavigationBar，
+        // 放在底部只会和系统导航栏图标重叠。没有无障碍服务时宁可不显示，
+        // 等 onServiceConnected 后再创建 TYPE_ACCESSIBILITY_OVERLAY。
+        if (!isAccService) {
+            FileLogger.w(
+                "FloatNavBarManager",
+                "Accessibility service not ready; skip nav bar to avoid system nav bar overlap"
+            )
+            return
+        }
+
         if (isShowing) {
-            if (isAccService && !hasRefreshedForAccService) {
-                FileLogger.i("FloatNavBarManager", "Accessibility Service connected, refreshing overlay to bring to front")
-                hide()
-            } else {
+            // 只有无障碍悬浮层才能真正盖住系统 NavigationBar。
+            // 如果当前还是普通 APPLICATION_OVERLAY（层级低于系统栏），
+            // 必须重新创建，否则会出现两套导航栏图标重叠。
+            val needsAccessibilityRefresh =
+                isAccService && currentWindowType != ACCESSIBILITY_OVERLAY_TYPE
+            if (!needsAccessibilityRefresh) {
                 return
             }
+            FileLogger.i(
+                "FloatNavBarManager",
+                "Refreshing nav bar overlay type=$currentWindowType -> $ACCESSIBILITY_OVERLAY_TYPE"
+            )
+            hide()
         }
-        
-        hasRefreshedForAccService = isAccService
-        
+
         val appContext = actualContext.applicationContext
 
         acDevice = BYDAutoAcDevice(appContext)
@@ -93,15 +110,8 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
             val heightPx = (60 * appContext.resources.displayMetrics.density).toInt()
 
-            var type = if (isAccService) {
-                2032 // WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY (能压住大部分系统栏)
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                } else {
-                    2002
-                }
-            }
+            // 能压住系统 NavigationBar 的窗口类型；前面已确保 only accessibility context.
+            val type = ACCESSIBILITY_OVERLAY_TYPE
 
             val layoutParams = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -190,23 +200,26 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             
             setupAcButtons()
 
+            val manager = windowManager
+            if (manager == null) {
+                FileLogger.e("FloatNavBarManager", "WindowManager unavailable, skip nav bar")
+                return
+            }
             try {
-                windowManager?.addView(floatView, layoutParams)
+                manager.addView(floatView, layoutParams)
             } catch (e: Exception) {
-                if (type == 2032 || type == 2010) {
-                    FileLogger.w("FloatNavBarManager", "Type $type rejected, falling back to TYPE_APPLICATION_OVERLAY")
-                    layoutParams.type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    } else {
-                        2002
-                    }
-                    windowManager?.addView(floatView, layoutParams)
-                } else {
-                    throw e
-                }
+                // 不再降级成 TYPE_APPLICATION_OVERLAY：它压不住系统导航栏，
+                // 会重新引入两套导航栏重叠的问题。
+                FileLogger.e(
+                    "FloatNavBarManager",
+                    "Failed to add accessibility overlay; skip nav bar instead of overlapping system bar",
+                    e
+                )
+                return
             }
 
             isShowing = true
+            currentWindowType = layoutParams.type
             
             updateAcUi(VehicleStateManager.getInstance())
             handler.postDelayed(syncRunnable, 1000)
@@ -222,7 +235,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         try {
             windowManager?.removeView(floatView)
             isShowing = false
-            hasRefreshedForAccService = false
+            currentWindowType = 0
             handler.removeCallbacks(syncRunnable)
             floatView = null
         } catch (e: Exception) {

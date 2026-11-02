@@ -134,11 +134,15 @@ object NavBarRecoveryManager {
         if (!prefs.getBoolean("nav_bar_enabled", true)) return
         if (FloatNavBarManager.isShowing) return
 
-        if (android.provider.Settings.canDrawOverlays(context)) {
-            FileLogger.i(TAG, "Showing nav bar via overlay fallback (no accessibility service)")
-            FloatNavBarManager.show(context)
-        } else {
-            FileLogger.e(TAG, "Cannot show nav bar: no overlay permission and no accessibility service")
-        }
+        // 不再用普通 APPLICATION_OVERLAY 兜底。
+        // 它的层级低于系统 NavigationBar0，即使加在屏幕底部也会被系统
+        // 导航栏压住，用户看到的是两套导航图标叠在一起。这里宁可不显示，
+        // 等无障碍服务绑定成功后由 onServiceConnected 创建
+        // TYPE_ACCESSIBILITY_OVERLAY 导航栏（层级高于系统栏）。
+        FileLogger.w(
+            TAG,
+            "Skip overlay fallback to avoid overlapping system nav bar; " +
+                "waiting for accessibility service bind"
+        )
     }
 }
