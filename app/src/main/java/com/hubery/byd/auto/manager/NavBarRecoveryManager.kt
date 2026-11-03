@@ -16,11 +16,15 @@ object NavBarRecoveryManager {
     private const val KEY_LAST_FORCE_TOGGLE_AT = "last_force_toggle_at"
     private const val KEY_RESTART_BUDGET_KEY = "bind_restart_key"
     private const val KEY_RESTART_BUDGET_USED = "bind_restart_used"
+    private const val KEY_BIND_GIVE_UP_UNTIL = "bind_give_up_until"
     private const val FORCE_TOGGLE_COOLDOWN_MS = 60_000L
 
     /** 自愈重启的预算窗口：同一时间片内最多重启次数。 */
     private const val RESTART_BUDGET_WINDOW_MS = 12 * 60 * 60 * 1000L
     private const val RESTART_BUDGET_MAX = 2
+
+    /** 预算耗尽后的静默期，期间不再 force-toggle 空转。 */
+    private const val BIND_GIVE_UP_MS = 10 * 60 * 1000L
 
     /** force-toggle 之后等待系统完成绑定的时间。 */
     private const val BIND_STUCK_WAIT_MS = 10_000L
@@ -112,27 +116,64 @@ object NavBarRecoveryManager {
             // 走到这说明 force-toggle 也救不回来：系统侧
             // AccessibilityManagerService 卡在 "Binding services"，
             // 复用的还是带着僵尸 ServiceConnection 的旧进程，永远等不到
-            // onServiceConnected。唯一的出路是让系统重新拉起一个干净进程
-            // （前台服务 START_STICKY + 无障碍开关会让 AMS 自动重新 bind），
-            // 这与用户手动"杀掉 App 再打开"等价。带预算防循环。
+            // onServiceConnected。实测（2026-11-03 车机日志）进程内自杀
+            // 重启两次也绑不上；唯一有效的是用户手动"停止 App 再打开"，
+            // 即 am force-stop（彻底解绑+置 stopped 态）后再启动。
+            // 本地 ADB 的 shell 会话独立于我们进程，force-stop 不会
+            // 中断它，两条命令顺序执行即可完整复刻手动操作。带预算防循环。
             if (hasRestartBudget(context)) {
                 FileLogger.e(
                     TAG,
-                    "Accessibility bind stuck after force-toggle; restarting process to force a clean rebind"
+                    "Accessibility bind stuck after force-toggle; force-stop + relaunch via local ADB"
                 )
                 consumeRestartBudget(context)
                 isRecovering = false
-                scheduleProcessRestart()
+                scheduleForceStopRelaunch(context)
                 return
             }
 
             FileLogger.e(TAG, "Restart budget exhausted; giving up bind recovery for now")
+            markBindGiveUp(context)
             showNavBarFallback(context)
             isRecovering = false
             return
         }
 
         mainHandler.postDelayed({ waitForServiceBind(context, attempt + 1, wasForceToggled) }, 300)
+    }
+
+    /**
+     * 通过本地 ADB 执行 "am force-stop" + "am start"。
+     * shell 会话由 adbd 托管，不随我们进程死亡而中断，因此 force-stop
+     * 之后仍能执行拉起命令——这正是当年"自杀式 force-stop"失败、
+     * 而用户手动操作能成功的关键差别。
+     */
+    private fun scheduleForceStopRelaunch(context: Context) {
+        mainHandler.postDelayed({
+            FileLogger.i(TAG, "Issuing force-stop + relaunch via local ADB")
+            try {
+                val adbCmd = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(context.applicationContext)
+                val connected = adbCmd.generateConnection()
+                FileLogger.i(TAG, "Local ADB connection for relaunch: $connected")
+                if (connected) {
+                    adbCmd.exec(
+                        "am force-stop com.hubery.byd.auto; " +
+                            "sleep 1; " +
+                            "am start-foreground-service -n com.hubery.byd.auto/.service.BYDCoreService; " +
+                            "am start -n com.hubery.byd.auto/.ui.MainActivity"
+                    )
+                } else {
+                    // 本地 ADB 连不上就退回进程内自杀，聊胜于无
+                    FileLogger.w(TAG, "Local ADB unavailable, falling back to in-process restart")
+                    Process.killProcess(Process.myPid())
+                    System.exit(0)
+                }
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Force-stop relaunch failed; falling back to in-process restart", e)
+                Process.killProcess(Process.myPid())
+                System.exit(0)
+            }
+        }, 500L)
     }
 
     /**
@@ -156,6 +197,11 @@ object NavBarRecoveryManager {
 
     private fun hasRestartBudget(context: Context): Boolean {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        // 静默期内不烧预算也不 force-toggle，避免 Guardian 空转
+        val giveUpUntil = prefs.getLong(KEY_BIND_GIVE_UP_UNTIL, 0L)
+        if (System.currentTimeMillis() < giveUpUntil) {
+            return false
+        }
         val key = prefs.getLong(KEY_RESTART_BUDGET_KEY, 0L)
         val now = System.currentTimeMillis()
         // 换了时间片就重置预算
@@ -169,24 +215,17 @@ object NavBarRecoveryManager {
         return prefs.getInt(KEY_RESTART_BUDGET_USED, 0) < RESTART_BUDGET_MAX
     }
 
+    private fun markBindGiveUp(context: Context) {
+        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_BIND_GIVE_UP_UNTIL, System.currentTimeMillis() + BIND_GIVE_UP_MS)
+            .apply()
+    }
+
     private fun consumeRestartBudget(context: Context) {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         val used = prefs.getInt(KEY_RESTART_BUDGET_USED, 0)
         prefs.edit().putInt(KEY_RESTART_BUDGET_USED, used + 1).apply()
-    }
-
-    /**
-     * 直接杀掉当前进程。前台服务是 START_STICKY + specialUse，
-     * 系统会自动重启进程并重新拉起服务；无障碍开关仍然是开的，
-     * AccessibilityManagerService 会随之重新 bind 我们的 accessibility service，
-     * 等价于用户手动"杀掉 App 再打开"。
-     */
-    private fun scheduleProcessRestart() {
-        mainHandler.postDelayed({
-            FileLogger.i(TAG, "Killing current process now; system should relaunch and rebind accessibility")
-            Process.killProcess(Process.myPid())
-            System.exit(0)
-        }, 500L)
     }
 
     private fun showNavBarFallback(context: Context) {
