@@ -3,6 +3,7 @@ package com.hubery.byd.auto.manager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import com.hubery.byd.auto.service.NavBarAccessibilityService
 import com.hubery.byd.auto.util.FileLogger
 
@@ -13,7 +14,17 @@ import com.hubery.byd.auto.util.FileLogger
 object NavBarRecoveryManager {
     private const val TAG = "NavBarRecoveryManager"
     private const val KEY_LAST_FORCE_TOGGLE_AT = "last_force_toggle_at"
+    private const val KEY_RESTART_BUDGET_KEY = "bind_restart_key"
+    private const val KEY_RESTART_BUDGET_USED = "bind_restart_used"
     private const val FORCE_TOGGLE_COOLDOWN_MS = 60_000L
+
+    /** 自愈重启的预算窗口：同一时间片内最多重启次数。 */
+    private const val RESTART_BUDGET_WINDOW_MS = 12 * 60 * 60 * 1000L
+    private const val RESTART_BUDGET_MAX = 2
+
+    /** force-toggle 之后等待系统完成绑定的时间。 */
+    private const val BIND_STUCK_WAIT_MS = 10_000L
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isRecovering = false
 
@@ -88,10 +99,6 @@ object NavBarRecoveryManager {
         }
 
         if (attempt >= 5) { // 1.5秒超时
-            // 服务条目可能只是“幽灵残留”：设置在，但系统没有真正绑定。
-            // 正确做法是 force-toggle（先移除再写回）逼系统重新绑定，
-            // 而不是执行 am force-stop 自杀——那会直接杀掉本进程，
-            // 后续的拉起命令根本没有机会执行，用户看到的就是“App 自动崩溃”。
             if (!wasForceToggled && !isInForceToggleCooldown(context)) {
                 FileLogger.w(
                     TAG,
@@ -101,7 +108,25 @@ object NavBarRecoveryManager {
                 startGrantAndWait(context, forceToggle = true)
                 return
             }
-            FileLogger.w(TAG, "Service still not bound, using overlay fallback")
+
+            // 走到这说明 force-toggle 也救不回来：系统侧
+            // AccessibilityManagerService 卡在 "Binding services"，
+            // 复用的还是带着僵尸 ServiceConnection 的旧进程，永远等不到
+            // onServiceConnected。唯一的出路是让系统重新拉起一个干净进程
+            // （前台服务 START_STICKY + 无障碍开关会让 AMS 自动重新 bind），
+            // 这与用户手动"杀掉 App 再打开"等价。带预算防循环。
+            if (hasRestartBudget(context)) {
+                FileLogger.e(
+                    TAG,
+                    "Accessibility bind stuck after force-toggle; restarting process to force a clean rebind"
+                )
+                consumeRestartBudget(context)
+                isRecovering = false
+                scheduleProcessRestart()
+                return
+            }
+
+            FileLogger.e(TAG, "Restart budget exhausted; giving up bind recovery for now")
             showNavBarFallback(context)
             isRecovering = false
             return
@@ -127,6 +152,41 @@ object NavBarRecoveryManager {
             .edit()
             .putLong(KEY_LAST_FORCE_TOGGLE_AT, System.currentTimeMillis())
             .apply()
+    }
+
+    private fun hasRestartBudget(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val key = prefs.getLong(KEY_RESTART_BUDGET_KEY, 0L)
+        val now = System.currentTimeMillis()
+        // 换了时间片就重置预算
+        if (now - key > RESTART_BUDGET_WINDOW_MS) {
+            prefs.edit()
+                .putLong(KEY_RESTART_BUDGET_KEY, now)
+                .putInt(KEY_RESTART_BUDGET_USED, 0)
+                .apply()
+            return true
+        }
+        return prefs.getInt(KEY_RESTART_BUDGET_USED, 0) < RESTART_BUDGET_MAX
+    }
+
+    private fun consumeRestartBudget(context: Context) {
+        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val used = prefs.getInt(KEY_RESTART_BUDGET_USED, 0)
+        prefs.edit().putInt(KEY_RESTART_BUDGET_USED, used + 1).apply()
+    }
+
+    /**
+     * 直接杀掉当前进程。前台服务是 START_STICKY + specialUse，
+     * 系统会自动重启进程并重新拉起服务；无障碍开关仍然是开的，
+     * AccessibilityManagerService 会随之重新 bind 我们的 accessibility service，
+     * 等价于用户手动"杀掉 App 再打开"。
+     */
+    private fun scheduleProcessRestart() {
+        mainHandler.postDelayed({
+            FileLogger.i(TAG, "Killing current process now; system should relaunch and rebind accessibility")
+            Process.killProcess(Process.myPid())
+            System.exit(0)
+        }, 500L)
     }
 
     private fun showNavBarFallback(context: Context) {

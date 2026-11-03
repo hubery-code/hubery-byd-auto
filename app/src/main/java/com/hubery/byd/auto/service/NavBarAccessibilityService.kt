@@ -110,6 +110,16 @@ class NavBarAccessibilityService : AccessibilityService() {
         isRunning = false
     }
 
+    override fun onUnbind(intent: Intent?): Boolean {
+        FileLogger.i(TAG, "onUnbind called")
+        return super.onUnbind(intent)
+    }
+
+    override fun onRebind(intent: Intent?) {
+        FileLogger.i(TAG, "onRebind called")
+        super.onRebind(intent)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         FileLogger.i(TAG, "onDestroy called")
