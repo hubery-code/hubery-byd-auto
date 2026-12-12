@@ -3,7 +3,6 @@ package com.hubery.byd.auto.manager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import com.hubery.byd.auto.service.NavBarAccessibilityService
 import com.hubery.byd.auto.util.FileLogger
 
@@ -116,17 +115,16 @@ object NavBarRecoveryManager {
             // 走到这说明 force-toggle 也救不回来：系统侧
             // AccessibilityManagerService 卡在 "Binding services"，
             // 复用的还是带着僵尸 ServiceConnection 的旧进程，永远等不到
-            // onServiceConnected。实测（2026-11-03 车机日志）进程内自杀
-            // 重启两次也绑不上；唯一有效的是用户手动"停止 App 再打开"，
+            // onServiceConnected。唯一有效的是用户手动"停止 App 再打开"，
             // 即 am force-stop（彻底解绑+置 stopped 态）后再启动。
-            // 本地 ADB 的 shell 会话独立于我们进程，force-stop 不会
-            // 中断它，两条命令顺序执行即可完整复刻手动操作。带预算防循环。
+            // 注意：不能把 force-stop 和重启命令交给 App 内的 ADB 客户端
+            // 顺序执行，因为 force-stop 会连同客户端进程一起杀掉。必须用
+            // nohup + setsid 启动独立 shell，让脚本自己完成停止和重启。
             if (hasRestartBudget(context)) {
                 FileLogger.e(
                     TAG,
-                    "Accessibility bind stuck after force-toggle; force-stop + relaunch via local ADB"
+                    "Accessibility bind stuck after force-toggle; scheduling detached relaunch"
                 )
-                consumeRestartBudget(context)
                 isRecovering = false
                 scheduleForceStopRelaunch(context)
                 return
@@ -143,37 +141,61 @@ object NavBarRecoveryManager {
     }
 
     /**
-     * 通过本地 ADB 执行 "am force-stop" + "am start"。
-     * shell 会话由 adbd 托管，不随我们进程死亡而中断，因此 force-stop
-     * 之后仍能执行拉起命令——这正是当年"自杀式 force-stop"失败、
-     * 而用户手动操作能成功的关键差别。
+     * 通过本地 ADB 启动一个独立 shell，由脚本完成 force-stop 和重启。
+     * 不能直接在 App 进程内执行整条命令，否则 force-stop 会杀掉 ADB
+     * 客户端进程，后面的 am start 没有机会执行。
      */
     private fun scheduleForceStopRelaunch(context: Context) {
         mainHandler.postDelayed({
-            FileLogger.i(TAG, "Issuing force-stop + relaunch via local ADB")
+            FileLogger.i(TAG, "Scheduling detached force-stop + relaunch via local ADB")
             try {
                 val adbCmd = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(context.applicationContext)
                 val connected = adbCmd.generateConnection()
                 FileLogger.i(TAG, "Local ADB connection for relaunch: $connected")
                 if (connected) {
-                    adbCmd.exec(
-                        "am force-stop com.hubery.byd.auto; " +
-                            "sleep 1; " +
-                            "am start-foreground-service -n com.hubery.byd.auto/.service.BYDCoreService; " +
-                            "am start -n com.hubery.byd.auto/.ui.MainActivity"
+                    val output = adbCmd.exec(
+                        NavBarRecoveryShell.buildDetachedRelaunchCommand(),
+                        5_000
                     )
+                    if (NavBarRecoveryShell.isScheduleConfirmed(output)) {
+                        consumeRestartBudget(context)
+                        FileLogger.i(
+                            TAG,
+                            "Detached relaunch scheduled; system shell will stop and restart the app"
+                        )
+                    } else {
+                        FileLogger.e(
+                            TAG,
+                            "Detached relaunch was not confirmed; keeping app process alive"
+                        )
+                        scheduleRelaunchRetry(context)
+                    }
                 } else {
-                    // 本地 ADB 连不上就退回进程内自杀，聊胜于无
-                    FileLogger.w(TAG, "Local ADB unavailable, falling back to in-process restart")
-                    Process.killProcess(Process.myPid())
-                    System.exit(0)
+                    // 本地 ADB 不可用时不能自杀，否则会留下 stopped 状态，
+                    // 只能等用户手动点图标。保留进程，交给 Guardian 后续重试。
+                    FileLogger.w(
+                        TAG,
+                        "Local ADB unavailable; keeping app process alive for later retry"
+                    )
+                    scheduleRelaunchRetry(context)
                 }
             } catch (e: Exception) {
-                FileLogger.e(TAG, "Force-stop relaunch failed; falling back to in-process restart", e)
-                Process.killProcess(Process.myPid())
-                System.exit(0)
+                FileLogger.e(
+                    TAG,
+                    "Failed to schedule detached relaunch; keeping app process alive",
+                    e
+                )
+                scheduleRelaunchRetry(context)
             }
         }, 500L)
+    }
+
+    private fun scheduleRelaunchRetry(context: Context) {
+        mainHandler.postDelayed({
+            if (!NavBarAccessibilityService.isRunning) {
+                ensureNavBarShown(context)
+            }
+        }, 30_000L)
     }
 
     /**

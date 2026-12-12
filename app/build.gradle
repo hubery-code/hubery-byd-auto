@@ -44,6 +44,12 @@ android {
     buildFeatures {
         buildConfig true
     }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            output.outputFileName = "hubery-byd-auto-${variant.versionName}-${variant.versionCode}-${variant.name}.apk"
+        }
+    }
 }
 
 dependencies {

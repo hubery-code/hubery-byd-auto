@@ -11,14 +11,25 @@
 | minSdk | 26 |
 | Gradle / AGP | 8.5 / 8.2.0 |
 | 当前版本 | 1.5.0 (6) |
-| Debug APK | `app/build/outputs/apk/debug/app-debug.apk` |
+| Debug APK | `app/build/outputs/apk/debug/hubery-byd-auto-1.5.0-6-debug.apk` |
+
+APK 命名规则：`hubery-byd-auto-<versionName>-<versionCode>-<buildType>.apk`，版本值读取自 `gradle.properties`。
 
 ## 构建与测试
 
 ```powershell
 .\gradlew.bat testDebugUnitTest
 .\gradlew.bat assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/hubery-byd-auto-1.5.0-6-debug.apk
+```
+
+## 车机安装
+
+优先使用 `adb install -r`。如果车机 ADB 直连安装中断或失败，先拷贝到 `/data/local/tmp`，再在车机本地执行安装：
+
+```powershell
+adb push app/build/outputs/apk/debug/hubery-byd-auto-1.5.0-6-debug.apk /data/local/tmp/hubery-byd-auto.apk
+adb shell pm install -r /data/local/tmp/hubery-byd-auto.apk
 ```
 
 ## 文档入口
