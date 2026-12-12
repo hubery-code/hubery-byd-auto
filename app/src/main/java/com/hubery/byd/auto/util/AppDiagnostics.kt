@@ -179,6 +179,9 @@ object AppDiagnostics {
             )
             appendLine("binding.mappingCount=${BluetoothKeyManager.getMappings().size}")
             appendLine(bluetoothSummary)
+            VehicleSystemInfo.capture().toDiagnosticLines().forEach { line ->
+                appendLine(line)
+            }
             append(permissions)
         }
     }

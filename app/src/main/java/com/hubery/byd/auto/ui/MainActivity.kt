@@ -41,8 +41,18 @@ class MainActivity : BaseActivity() {
         bindViews()
         bindActions()
         refreshHomeState()
-        requestAllRuntimePermissions()
         NavBarRecoveryManager.ensureNavBarShown(this)
+        if (isBydCarEnvironment()) {
+            // 车机环境下优先等待本地 ADB 完成静默授权，再检查是否仍有缺失权限需要弹窗兜底
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    requestAllRuntimePermissions()
+                    refreshHomeState()
+                }
+            }, 2500L)
+        } else {
+            requestAllRuntimePermissions()
+        }
         UpdatePromptController.scheduleStartupCheck(this)
         window.decorView.postDelayed({
             if (!isFinishing && ::bleSummary.isInitialized) {
@@ -96,6 +106,13 @@ class MainActivity : BaseActivity() {
             Toast.makeText(this, "自定义导航栏已关闭", Toast.LENGTH_SHORT).show()
         }
         refreshHomeState()
+    }
+
+    private fun isBydCarEnvironment(): Boolean {
+        if (isCarMode()) return true
+        val identity = listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL)
+            .joinToString(" ")
+        return identity.contains("byd", ignoreCase = true)
     }
 
     private fun requestAllRuntimePermissions() {

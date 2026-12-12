@@ -1,6 +1,8 @@
 package com.hubery.byd.auto.manager
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import com.hubery.byd.auto.util.FileLogger
 import com.hubery.byd.auto.adb.LocalAdbClient
@@ -24,6 +26,7 @@ object PermissionAutoGrantManager {
     private const val PACKAGE_NAME = "com.hubery.byd.auto"
 
     private val running = AtomicBoolean(false)
+    private val backgroundHardened = AtomicBoolean(false)
 
     interface Callback {
         fun onGrantFinished(accessibilityServiceInSettings: Boolean)
@@ -34,10 +37,16 @@ object PermissionAutoGrantManager {
      * @param context Context
      * @param forceToggle 如果服务已经在设置里但无法绑定，设为 true 会强制"清除再写入"来重启服务
      * @param callback 可选回调，在提权完成后主线程通知
+     * @param forceReapplyAll 为 true 时强制重新执行全部 AppOps 与 Doze 白名单命令
      */
     @JvmStatic
     @JvmOverloads
-    fun startAutoGrantProcess(context: Context, forceToggle: Boolean = false, callback: Callback? = null) {
+    fun startAutoGrantProcess(
+        context: Context,
+        forceToggle: Boolean = false,
+        callback: Callback? = null,
+        forceReapplyAll: Boolean = false
+    ) {
         if (!running.compareAndSet(false, true)) {
             FileLogger.i(TAG, "Auto-grant already in progress, skipping.")
             return
@@ -68,20 +77,42 @@ object PermissionAutoGrantManager {
                     return@launch
                 }
 
-                // 1. Grant WRITE_SECURE_SETTINGS
-                if (appContext.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    adbCmd.exec("pm grant $PACKAGE_NAME android.permission.WRITE_SECURE_SETTINGS")
-                    FileLogger.i(TAG, "WRITE_SECURE_SETTINGS granted via ADB")
-                } else {
-                    FileLogger.i(TAG, "WRITE_SECURE_SETTINGS already granted")
+                // 1. 静默授予运行时与安全设置权限
+                val runtimeGrants = PermissionAutoGrantShell.buildRuntimePermissionGrantEntries(
+                    PACKAGE_NAME,
+                    Build.VERSION.SDK_INT
+                )
+                for ((permission, command) in runtimeGrants) {
+                    if (forceReapplyAll ||
+                        appContext.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        val output = adbCmd.exec(command)
+                        FileLogger.i(
+                            TAG,
+                            "Executed grant [$permission] via ADB -> ${output?.trim().orEmpty()}"
+                        )
+                    }
                 }
 
-                // 2. Grant OVERLAY
-                if (!android.provider.Settings.canDrawOverlays(appContext)) {
-                    adbCmd.exec("appops set $PACKAGE_NAME SYSTEM_ALERT_WINDOW allow")
-                    FileLogger.i(TAG, "SYSTEM_ALERT_WINDOW granted via ADB")
+                // 2. 授予悬浮窗、未知来源安装、后台保活 AppOps 与 Doze 白名单
+                val shouldApplyHardening = forceReapplyAll ||
+                    !Settings.canDrawOverlays(appContext) ||
+                    backgroundHardened.compareAndSet(false, true)
+                if (shouldApplyHardening) {
+                    val opsCommands = PermissionAutoGrantShell.buildAppOpsAndWhitelistCommands(
+                        PACKAGE_NAME,
+                        Build.VERSION.SDK_INT
+                    )
+                    for (command in opsCommands) {
+                        val output = adbCmd.exec(command)
+                        FileLogger.i(
+                            TAG,
+                            "Executed hardening [$command] -> ${output?.trim().orEmpty()}"
+                        )
+                    }
+                    backgroundHardened.set(true)
                 } else {
-                    FileLogger.i(TAG, "SYSTEM_ALERT_WINDOW already granted")
+                    FileLogger.d(TAG, "AppOps and background whitelist already applied")
                 }
 
                 // 3. 确保无障碍服务在设置里

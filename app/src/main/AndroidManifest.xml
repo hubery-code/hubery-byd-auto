@@ -114,6 +114,11 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Hubery.Car" />
         <activity
+            android:name=".ui.CarToolsActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
+        <activity
             android:name=".ui.NavBarLayoutActivity"
             android:exported="false"
             android:screenOrientation="landscape"

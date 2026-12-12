@@ -25,20 +25,31 @@ public class LocalAdbClient {
     private static ExecutorService cachedExecutor = Executors.newCachedThreadPool();
     private static List<Process> processes = new ArrayList();
     private static List<AdbStream> streams = new ArrayList();
-    private static String mServer = "localhost:" + getAdbPort();
+    private static volatile String mServer = "127.0.0.1:5555";
     
     private static int getAdbPort() {
         try {
             Class<?> clazz = Class.forName("android.os.SystemProperties");
-            String port = (String) clazz.getMethod("get", String.class, String.class).invoke(null, "service.adb.tcp.port", "5555");
+            String port = (String) clazz.getMethod("get", String.class, String.class).invoke(null, "service.adb.tcp.port", "");
             if (port == null || port.trim().isEmpty() || port.equals("-1")) {
                 port = (String) clazz.getMethod("get", String.class, String.class).invoke(null, "persist.adb.tcp.port", "5555");
             }
             if (port != null && !port.trim().isEmpty() && !port.equals("-1")) {
-                return Integer.parseInt(port);
+                int parsed = Integer.parseInt(port.trim());
+                if (parsed > 0 && parsed <= 65535) {
+                    return parsed;
+                }
             }
         } catch (Exception e) {}
         return 5555;
+    }
+
+    public int getResolvedPort() {
+        return getAdbPort();
+    }
+
+    public boolean isConnected() {
+        return connection != null && connection.isFine();
     }
     
     private static Context mContext = null;
@@ -401,8 +412,9 @@ public class LocalAdbClient {
             }
         }
         try {
-            String[] strArrSplit = mServer.split(":");
-            Socket socket = new Socket(strArrSplit[0], Integer.parseInt(strArrSplit[1]));
+            int port = getAdbPort();
+            mServer = "127.0.0.1:" + port;
+            Socket socket = new Socket("127.0.0.1", port);
             socket.setReuseAddress(true);
             try {
                 AdbConnection adbConnectionCreate = AdbConnection.create(socket, adbCryptoGenerateAdbKeyPair);

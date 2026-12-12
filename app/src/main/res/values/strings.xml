@@ -252,4 +252,52 @@
     <plurals name="ble_mapping_count">
         <item quantity="other">%1$d 项</item>
     </plurals>
+
+    <string name="immersive_real_sleep_title">优先真息屏锁屏</string>
+    <string name="immersive_real_sleep_description">锁屏时优先通过本地 ADB 发送休眠键息屏，不可用时自动回退黑屏页面。</string>
+    <string name="immersive_car_tools_title">车机系统工具</string>
+    <string name="immersive_car_tools_description">查看 BL 锁/槽位/DiLink 版本、一键授全权与应用冻结</string>
+
+    <string name="car_tools_back">返回设置</string>
+    <string name="car_tools_title">车机系统工具</string>
+    <string name="car_tools_subtitle">本地 ADB 底层诊断、免 Root 权限保活与应用管理</string>
+    <string name="car_tools_adb_checking">● 正在检测本地 ADB</string>
+    <string name="car_tools_adb_connected">● 本地 ADB 已连接 (:%1$d)</string>
+    <string name="car_tools_adb_disconnected">● 本地 ADB 未连接</string>
+    <string name="car_tools_system_label">底层诊断</string>
+    <string name="car_tools_system_title">车机固件与解锁状态</string>
+    <string name="car_tools_system_loading">正在读取底层属性…</string>
+    <string name="car_tools_permissions_label">免 Root 权限与保活</string>
+    <string name="car_tools_permissions_title">全权限与后台白名单</string>
+    <string name="car_tools_permissions_checking">正在检测核心权限状态…</string>
+    <string name="car_tools_grant_all">一键静默授全权 + 后台白名单</string>
+    <string name="car_tools_grant_running">正在通过本地 ADB 授予权限…</string>
+    <string name="car_tools_grant_done">权限与后台白名单已刷新</string>
+    <string name="car_tools_open_dev_settings">打开开发者选项</string>
+    <string name="car_tools_dev_settings_unavailable">当前系统无法打开开发者选项，请前往系统设置手动开启</string>
+    <string name="car_tools_maint_label">系统维护</string>
+    <string name="car_tools_maint_title">重启与引导控制</string>
+    <string name="car_tools_maint_hint">仅在系统异常或有明确刷机需求时使用。</string>
+    <string name="car_tools_reboot">重启车机</string>
+    <string name="car_tools_reboot_bootloader">进入 Bootloader（Fastboot）</string>
+    <string name="car_tools_reboot_confirm_title">确认重启车机？</string>
+    <string name="car_tools_reboot_confirm_msg">将通过本地 ADB 立即重启车机中控系统，请确保车辆处于安全驻车状态。</string>
+    <string name="car_tools_bootloader_confirm_title">确认进入 Bootloader？</string>
+    <string name="car_tools_bootloader_confirm_msg">车机将重启进入 Fastboot 引导模式。请确认已连接调试数据线且车辆处于安全状态，否则等待超时或强制重启后恢复。</string>
+    <string name="car_tools_freeze_title">应用冻结与精简</string>
+    <string name="car_tools_freeze_description">通过本地 ADB 停用非核心预装或冗余应用，已排除关键系统与车辆控制组件。</string>
+    <string name="car_tools_filter_all">全部</string>
+    <string name="car_tools_filter_disabled">已冻结</string>
+    <string name="car_tools_app_count_loading">正在读取…</string>
+    <string name="car_tools_app_count">%1$d 个（已冻结 %2$d）</string>
+    <string name="car_tools_freeze_hint_ready">点击右侧按钮可冻结或恢复应用；核心系统组件已受保护。</string>
+    <string name="car_tools_freeze_hint_no_adb">本地 ADB 未连接：当前仅可查看列表，冻结或恢复需先开启车机 ADB。</string>
+    <string name="car_tools_state_enabled">运行中</string>
+    <string name="car_tools_state_disabled">已冻结</string>
+    <string name="car_tools_action_freeze">冻结</string>
+    <string name="car_tools_action_restore">恢复</string>
+    <string name="car_tools_freeze_confirm_title">确认冻结“%1$s”？</string>
+    <string name="car_tools_freeze_confirm_msg">将执行 pm disable-user --user 0 %1$s 停用该应用，不会卸载数据，后续可随时在此恢复。</string>
+    <string name="car_tools_restore_confirm_title">确认恢复“%1$s”？</string>
+    <string name="car_tools_restore_confirm_msg">将重新启用 %1$s 使其恢复正常启动与运行。</string>
 </resources>

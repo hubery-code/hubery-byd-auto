@@ -38,10 +38,7 @@ class NavBarAccessibilityService : AccessibilityService() {
                 }
                 ACTION_PERFORM_LOCK_SCREEN -> {
                     FileLogger.i(TAG, "Executing ACTION_PERFORM_LOCK_SCREEN")
-                    val lockIntent = Intent(context, com.hubery.byd.auto.ui.LockScreenActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    }
-                    context.startActivity(lockIntent)
+                    com.hubery.byd.auto.manager.LockScreenManager.performLockScreen(context)
                 }
                 ACTION_SHOW_NAV_BAR -> {
                     FileLogger.i(TAG, "Executing ACTION_SHOW_NAV_BAR")

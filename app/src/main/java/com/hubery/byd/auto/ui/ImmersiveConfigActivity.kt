@@ -29,6 +29,7 @@ import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.DiagnosticReportManager
 import com.hubery.byd.auto.manager.DiagnosticUploadResult
 import com.hubery.byd.auto.manager.FloatNavBarManager
+import com.hubery.byd.auto.manager.LockScreenManager
 import com.hubery.byd.auto.util.FileLogger
 import kotlinx.coroutines.launch
 
@@ -45,6 +46,7 @@ class ImmersiveConfigActivity : BaseActivity() {
     private lateinit var btnApply: MaterialButton
     private lateinit var switchGlobal: SwitchMaterial
     private lateinit var switchNavBar: SwitchMaterial
+    private lateinit var switchRealSleep: SwitchMaterial
     private lateinit var permissionStatus: TextView
     private lateinit var permissionDetail: TextView
     private lateinit var appCount: TextView
@@ -69,6 +71,7 @@ class ImmersiveConfigActivity : BaseActivity() {
         btnApply = findViewById(R.id.btn_apply)
         switchGlobal = findViewById(R.id.switch_global)
         switchNavBar = findViewById(R.id.switch_nav_bar)
+        switchRealSleep = findViewById(R.id.switch_real_sleep)
         permissionStatus = findViewById(R.id.tv_permission_status)
         permissionDetail = findViewById(R.id.tv_permission_detail)
         appCount = findViewById(R.id.tv_app_count)
@@ -88,9 +91,17 @@ class ImmersiveConfigActivity : BaseActivity() {
         findViewById<MaterialCardView>(R.id.card_upload_diagnostics).setOnClickListener {
             confirmDiagnosticUpload()
         }
+        findViewById<MaterialCardView>(R.id.card_car_tools).setOnClickListener {
+            startActivity(Intent(this, CarToolsActivity::class.java))
+        }
 
         switchNavBar.isChecked = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             .getBoolean("nav_bar_enabled", true)
+
+        switchRealSleep.isChecked = LockScreenManager.isRealSleepEnabled(this)
+        switchRealSleep.setOnCheckedChangeListener { _, isChecked ->
+            LockScreenManager.setRealSleepEnabled(this, isChecked)
+        }
 
         switchGlobal.setOnCheckedChangeListener { _, isChecked ->
             updateAppListState(isChecked)
