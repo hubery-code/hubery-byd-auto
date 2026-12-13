@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24.0"
-    android:viewportHeight="24.0">
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Muted acoustic speaker outline -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M3,9v6h4l5,5V4L7,9H3z"/>
+        android:fillColor="#00000000"
+        android:pathData="M3.5,9.8 C3.5,9.0 4.0,8.5 4.8,8.5 L7.5,8.5 L11.6,5.2 C12.2,4.7 12.9,5.1 12.9,5.8 L12.9,18.2 C12.9,18.9 12.2,19.3 11.6,18.8 L7.5,15.5 L4.8,15.5 C4.0,15.5 3.5,15.0 3.5,14.2 Z"
+        android:strokeColor="#B3FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.45" />
+    <!-- Crisp mute cross -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16.1,10.0 L20.1,14.0 M20.1,10.0 L16.1,14.0"
+        android:strokeColor="#B3FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.45" />
 </vector>

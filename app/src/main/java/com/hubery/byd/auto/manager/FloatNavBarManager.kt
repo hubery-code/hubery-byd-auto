@@ -409,7 +409,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             
             // 乐观更新
             state.acVentilationState = targetState
-            btnAcVentilation?.setImageResource(if (targetState == 1) R.drawable.free_item_ac_ventilate_s_icon else R.drawable.free_item_ac_ventilate_w_icon)
+            btnAcVentilation?.setImageResource(if (targetState == 1) R.drawable.free_item_ac_ventilate_s_icon else R.drawable.nav_ac_ventilation_off)
             
             // 发送指令
             acDevice?.setAcVentilationState(targetState)
@@ -478,7 +478,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
     private fun updateVentilationIcon(state: Int) {
         val resId = when (state) {
             2 -> R.drawable.nav_seat_vent_1
-            3 -> R.drawable.nav_common_left_seat_vent_w_icon
+            3 -> R.drawable.nav_seat_vent_2
             else -> R.drawable.nav_seat_vent_0
         }
         (btnVentilationToggle as? android.widget.ImageView)?.setImageResource(resId)
@@ -543,7 +543,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 val acVentState = ac.getAcVentilationState()
                 state.acVentilationState = acVentState
                 val btnAcVentilation = floatView?.findViewById<android.widget.ImageView>(R.id.nav_ac_ventilation)
-                btnAcVentilation?.setImageResource(if (acVentState == 1) R.drawable.free_item_ac_ventilate_w_icon else R.drawable.nav_ac_ventilation_off)
+                btnAcVentilation?.setImageResource(if (acVentState == 1) R.drawable.free_item_ac_ventilate_s_icon else R.drawable.nav_ac_ventilation_off)
             } catch (e: Exception) {
                 FileLogger.e("FloatNavBarManager", "Failed to read hardware state for UI sync", e)
             }
