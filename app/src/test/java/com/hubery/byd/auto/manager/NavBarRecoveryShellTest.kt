@@ -14,7 +14,9 @@ class NavBarRecoveryShellTest {
         assertTrue(command.contains("/system/bin/nohup /system/bin/setsid /system/bin/sh -c"))
         assertTrue(command.contains("am force-stop ${NavBarRecoveryShell.PACKAGE_NAME}"))
         assertTrue(command.contains("am start-foreground-service -n ${NavBarRecoveryShell.CORE_SERVICE_COMPONENT}"))
-        assertTrue(command.contains("am start -n ${NavBarRecoveryShell.MAIN_ACTIVITY_COMPONENT}"))
+        // 自愈重启只恢复后台服务和导航栏，不能拉起主界面
+        assertFalse(command.contains("am start -n"))
+        assertFalse(command.contains("MainActivity"))
         assertTrue(
             command.indexOf("am force-stop") < command.indexOf("am start-foreground-service")
         )
@@ -44,10 +46,6 @@ class NavBarRecoveryShellTest {
         assertEquals(
             "com.hubery.byd.auto/.service.BYDCoreService",
             NavBarRecoveryShell.CORE_SERVICE_COMPONENT
-        )
-        assertEquals(
-            "com.hubery.byd.auto/.ui.MainActivity",
-            NavBarRecoveryShell.MAIN_ACTIVITY_COMPONENT
         )
     }
 }
