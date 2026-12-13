@@ -70,7 +70,12 @@ class NavBarAccessibilityService : AccessibilityService() {
             addAction(ACTION_SHOW_NAV_BAR)
             addAction(ACTION_HIDE_NAV_BAR)
         }
-        registerReceiver(actionReceiver, filter)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            actionReceiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         isRunning = true
         PanoramaKeyManager.onServiceConnected(this)

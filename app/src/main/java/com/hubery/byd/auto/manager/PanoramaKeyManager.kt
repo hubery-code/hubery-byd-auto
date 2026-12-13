@@ -162,7 +162,12 @@ object PanoramaKeyManager {
             }
         }
         try {
-            service.registerReceiver(receiver, IntentFilter(ACTION_VOLUME_CHANGED))
+            androidx.core.content.ContextCompat.registerReceiver(
+                service,
+                receiver,
+                IntentFilter(ACTION_VOLUME_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+            )
             volumeReceiver = receiver
             volumeReceiverService = service
             FileLogger.i(TAG, "Volume key bridge registered")

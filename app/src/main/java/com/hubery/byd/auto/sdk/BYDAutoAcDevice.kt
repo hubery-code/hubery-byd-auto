@@ -217,6 +217,96 @@ class BYDAutoAcDevice(context: Context) {
         return BYDReflectUtil.callIntMethod(mDevice, "getAcVentilationState")
     }
 
+    fun getAcMaxCoolingState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getAcMaxCoolingState")
+    }
+
+    fun getAcTemperatureControlMode(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getAcTemperatureControlMode")
+    }
+
+    fun getRearAcControlMode(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcControlMode")
+    }
+
+    fun getRearAcWindLevel(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcWindLevel")
+    }
+
+    fun getRearAcWindMode(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcWindMode")
+    }
+
+    fun getRearAcMaxWindLevel(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcMaxWindLevel")
+    }
+
+    fun getRearAcLockState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcLockState")
+    }
+
+    fun setRearAcLockState(state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setRearAcLockState", state)
+    }
+
+    fun getAcRearPanelLockState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getAcRearPanelLockState")
+    }
+
+    fun setAcRearPanelLockState(state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setAcRearPanelLockState", state)
+    }
+
+    fun getQuickCleanAirState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getQuickCleanAirState")
+    }
+
+    fun setQuickCleanAirState(state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setQuickCleanAirState", state)
+    }
+
+    fun getAutoCleanAirState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getAutoCleanAirState")
+    }
+
+    fun setAutoCleanAirState(state: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setAutoCleanAirState", state)
+    }
+
+    fun getHighTempAntivirusState(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getHighTempAntivirusState")
+    }
+
+    fun getHighTempAntivirusCountDown(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getHighTempAntivirusCountDown")
+    }
+
+    fun getAcRemoteCtrlTime(): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "getAcRemoteCtrlTime")
+    }
+
+    fun setAcRemoteCtrlTime(timeOption: Int): Int {
+        if (!isAvailable) return -1
+        return BYDReflectUtil.callIntMethod(mDevice, "setAcRemoteCtrlTime", timeOption)
+    }
+
     // ==================== 监听器 & 全量刷新 ====================
 
     /**
@@ -270,9 +360,44 @@ class BYDAutoAcDevice(context: Context) {
         const val AC_CYCLEMODE_OUTLOOP = 0 // 外循环
         const val AC_CYCLEMODE_INLOOP = 1 // 内循环
 
-        /** 控制模式 */
-        const val AC_CTRLMODE_MANUAL = 0
-        const val AC_CTRLMODE_AUTO = 1
+        /** 控制模式（from bydservice.jar: AUTO=0, MANUAL=1） */
+        const val AC_CTRLMODE_AUTO = 0
+        const val AC_CTRLMODE_MANUAL = 1
+
+        /** 分区温控 */
+        const val AC_TEMPCTRL_SEPARATE_OFF = 0
+        const val AC_TEMPCTRL_SEPARATE_ON = 1
+
+        /** 最大制冷 */
+        const val AC_MAX_COOLING_OFF = 0
+        const val AC_MAX_COOLING_ON = 1
+
+        /** 通风模式 */
+        const val AC_VENTILATION_OFF = 0
+        const val AC_VENTILATION_ON = 1
+
+        /** 后排按键锁 */
+        const val AC_REAR_LOCK_OFF = 0
+        const val AC_REAR_LOCK_ON = 1
+        const val AC_REAR_PANEL_LOCK_LOCKED = 1
+        const val AC_REAR_PANEL_LOCK_UNLOCKED = 2
+
+        /** 绿净 / 净化 */
+        const val AUTO_CLEAN_AIR_ON = 1
+        const val AUTO_CLEAN_AIR_OFF = 2
+        const val QUICK_CLEAN_OPEN = 1
+        const val QUICK_CLEAN_CLOSE = 2
+        const val GET_QUICK_CLEAN_BEGIN = 1
+
+        /** 后排最大风量 */
+        const val REAR_AC_MAX_WINDLEVEL_4 = 1
+        const val REAR_AC_MAX_WINDLEVEL_7 = 2
+
+        /** 温度范围与单位 */
+        const val TEMP_MIN_C = 17
+        const val TEMP_MAX_C = 33
+        const val TEMP_UNIT_C = 1
+        const val TEMP_UNIT_F = 0
 
         /** 出风模式（从逆向确认） */
         const val AC_WINDMODE_FACE = 1 // 吹面
@@ -287,8 +412,11 @@ class BYDAutoAcDevice(context: Context) {
         const val AC_WINDMODE_FACEDEFROST = 7 // 吹面除霜
 
         /** 温区 */
+        const val AREA_MAIN_DEPUTY = 0 // 主副驾同控
         const val AREA_DRIVER = 1 // 主驾 (原错误认为0)
         const val AREA_PASSENGER = 2 // 副驾 (原错误认为1)
+        const val AREA_REAR = 3 // 后排
+        const val AREA_OUT = 4 // 车外温度
 
         /** 除霜区域 */
         const val AC_DEFROST_FRONT = 1 // 前除霜

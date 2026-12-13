@@ -3,6 +3,7 @@ package com.hubery.byd.auto.manager
 import android.content.Context
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoBodyworkDevice
+import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
 import com.hubery.byd.auto.sdk.BYDEventListener
 import com.hubery.byd.auto.util.FileLogger
 
@@ -41,13 +42,68 @@ class VehicleStateManager private constructor() {
     @Volatile var acDefrostFront: Int = -1
     @Volatile var acDefrostRear: Int = -1
     @Volatile var acVentilationState: Int = -1
+    @Volatile var acCompressorMode: Int = -1
+    @Volatile var acControlMode: Int = -1
+    @Volatile var acMaxCooling: Int = -1
+    @Volatile var acTempControlMode: Int = -1
+    @Volatile var acOutTemp: Int = -1
+
+    @Volatile var rearAcStartState: Int = -1
+    @Volatile var rearAcTemp: Int = -1
+    @Volatile var rearAcWindLevel: Int = -1
+    @Volatile var rearAcWindMode: Int = -1
+    @Volatile var rearAcControlMode: Int = -1
+    @Volatile var rearAcLockState: Int = -1
+
     @Volatile var seatVentDriver: Int = -1
+    @Volatile var seatVentPassenger: Int = -1
+    @Volatile var seatVentRearLeft: Int = -1
+    @Volatile var seatVentRearRight: Int = -1
+
     @Volatile var seatHeatDriver: Int = -1
+    @Volatile var seatHeatPassenger: Int = -1
+    @Volatile var seatHeatRearLeft: Int = -1
+    @Volatile var seatHeatRearRight: Int = -1
+
     @Volatile var doorLockMain: Int = -1
     @Volatile var doorLockPassenger: Int = -1
     @Volatile var vin: String = ""
     @Volatile var batteryLevel: Int = -1
     @Volatile var energyType: Int = -1
+
+    fun getSeatHeat(area: Int): Int = when (area) {
+        BYDAutoSettingDevice.SEAT_DRIVER -> seatHeatDriver
+        BYDAutoSettingDevice.SEAT_PASSENGER -> seatHeatPassenger
+        BYDAutoSettingDevice.SEAT_REAR_LEFT -> seatHeatRearLeft
+        BYDAutoSettingDevice.SEAT_REAR_RIGHT -> seatHeatRearRight
+        else -> -1
+    }
+
+    fun setSeatHeat(area: Int, state: Int) {
+        when (area) {
+            BYDAutoSettingDevice.SEAT_DRIVER -> seatHeatDriver = state
+            BYDAutoSettingDevice.SEAT_PASSENGER -> seatHeatPassenger = state
+            BYDAutoSettingDevice.SEAT_REAR_LEFT -> seatHeatRearLeft = state
+            BYDAutoSettingDevice.SEAT_REAR_RIGHT -> seatHeatRearRight = state
+        }
+    }
+
+    fun getSeatVent(area: Int): Int = when (area) {
+        BYDAutoSettingDevice.SEAT_DRIVER -> seatVentDriver
+        BYDAutoSettingDevice.SEAT_PASSENGER -> seatVentPassenger
+        BYDAutoSettingDevice.SEAT_REAR_LEFT -> seatVentRearLeft
+        BYDAutoSettingDevice.SEAT_REAR_RIGHT -> seatVentRearRight
+        else -> -1
+    }
+
+    fun setSeatVent(area: Int, state: Int) {
+        when (area) {
+            BYDAutoSettingDevice.SEAT_DRIVER -> seatVentDriver = state
+            BYDAutoSettingDevice.SEAT_PASSENGER -> seatVentPassenger = state
+            BYDAutoSettingDevice.SEAT_REAR_LEFT -> seatVentRearLeft = state
+            BYDAutoSettingDevice.SEAT_REAR_RIGHT -> seatVentRearRight = state
+        }
+    }
 
     // ==================== 监听器接口 ====================
     
@@ -158,6 +214,17 @@ class VehicleStateManager private constructor() {
         acDefrostFront = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_FRONT)
         acDefrostRear = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR)
         acVentilationState = ac.getAcVentilationState()
+        acCompressorMode = ac.getAcCompressorMode()
+        acControlMode = ac.getAcControlMode()
+        acMaxCooling = ac.getAcMaxCoolingState()
+        acTempControlMode = ac.getAcTemperatureControlMode()
+        acOutTemp = ac.getTemprature(BYDAutoAcDevice.AREA_OUT)
+        rearAcStartState = ac.getRearAcStartState()
+        rearAcTemp = ac.getTemprature(BYDAutoAcDevice.AREA_REAR)
+        rearAcWindLevel = ac.getRearAcWindLevel()
+        rearAcWindMode = ac.getRearAcWindMode()
+        rearAcControlMode = ac.getRearAcControlMode()
+        rearAcLockState = ac.getRearAcLockState()
     }
 
     // ==================== 车身监听 ====================

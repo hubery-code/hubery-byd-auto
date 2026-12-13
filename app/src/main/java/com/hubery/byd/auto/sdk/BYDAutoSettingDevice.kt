@@ -9,11 +9,20 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoSettingDevice(context: Context) {
 
-    private val mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean = mDevice != null
+    private var mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
+    val isAvailable: Boolean get() = mDevice != null
+
+    @Volatile
+    private var massageCapabilitiesLogged = false
 
     init {
         FileLogger.d(TAG, "BYDAutoSettingDevice available=$isAvailable")
+    }
+
+    /** 重新获取实例（在底层服务断开时调用） */
+    fun reconnect(context: Context) {
+        FileLogger.i(TAG, "Reconnecting to BYDAutoSettingDevice...")
+        mDevice = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
     }
 
     // ==================== 已知设置项 ====================
@@ -24,6 +33,86 @@ class BYDAutoSettingDevice(context: Context) {
 
     fun setACBTWind(v: Int): Int {
         return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setACBTWind", v) else -1
+    }
+
+    fun getACAutoAir(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getACAutoAir") else -1
+    }
+
+    fun setACAutoAir(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setACAutoAir", v) else -1
+    }
+
+    fun getACAutoWindLevel(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getACAutoWindLevel") else -1
+    }
+
+    fun setACAutoWindLevel(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setACAutoWindLevel", v) else -1
+    }
+
+    fun getACPauseCycle(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getACPauseCycle") else -1
+    }
+
+    fun setACPauseCycle(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setACPauseCycle", v) else -1
+    }
+
+    fun getACTunnelCycle(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getACTunnelCycle") else -1
+    }
+
+    fun setACTunnelCycle(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setACTunnelCycle", v) else -1
+    }
+
+    fun getRearAcPanelAutoLockTime(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getRearAcPanelAutoLockTime") else -1
+    }
+
+    fun setRearAcPanelAutoLockTime(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setRearAcPanelAutoLockTime", v) else -1
+    }
+
+    fun getSteeringWheelHeatingState(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getSteeringWheelHeatingState") else -1
+    }
+
+    fun setSteeringWheelHeatingState(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setSteeringWheelHeatingState", v) else -1
+    }
+
+    fun getPM25Power(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getPM25Power") else -1
+    }
+
+    fun setPM25Power(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setPM25Power", v) else -1
+    }
+
+    fun getPM25SwitchCheck(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getPM25SwitchCheck") else -1
+    }
+
+    fun setPM25SwitchCheck(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setPM25SwitchCheck", v) else -1
+    }
+
+    fun getPM25TimeCheck(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getPM25TimeCheck") else -1
+    }
+
+    fun setPM25TimeCheck(v: Int): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setPM25TimeCheck", v) else -1
+    }
+
+    fun getRearAcOnlineState(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getRearAcOnlineState") else -1
+    }
+
+    fun getDualTempAreaAcOnlineState(): Int {
+        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getDualTempAreaAcOnlineState") else -1
     }
 
     fun getEnergyFeedback(): Int {
@@ -62,6 +151,154 @@ class BYDAutoSettingDevice(context: Context) {
         return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setSeatVentilatingState", area, state) else -1
     }
 
+    // ==================== 座椅按摩（兼容新旧 DiLink 编码） ====================
+
+    fun getMassageLevel(seatArea: Int): Int {
+        if (!isAvailable) return -1
+        logMassageCapabilitiesOnce()
+        val dev = mDevice ?: return -1
+        if (seatArea == SEAT_DRIVER || seatArea == SEAT_PASSENGER) {
+            val dedicated = invokeFirstAvailableIntGetter(
+                dev,
+                if (seatArea == SEAT_DRIVER) FRONT_LEFT_LEVEL_GETTERS else FRONT_RIGHT_LEVEL_GETTERS
+            )
+            if (dedicated != null) return dedicated
+        }
+        val code = resolveMassageSeatCode(dev, seatArea)
+        return BYDReflectUtil.callIntMethod(dev, "getMassageLevel", code)
+    }
+
+    fun setMassageLevel(seatArea: Int, level: Int): Int {
+        if (!isAvailable) return -1
+        logMassageCapabilitiesOnce()
+        val dev = mDevice ?: return -1
+        if (seatArea == SEAT_DRIVER || seatArea == SEAT_PASSENGER) {
+            val dedicated = invokeFirstAvailableIntSetter(
+                dev,
+                if (seatArea == SEAT_DRIVER) FRONT_LEFT_LEVEL_SETTERS else FRONT_RIGHT_LEVEL_SETTERS,
+                level
+            )
+            if (dedicated != null) return dedicated
+        }
+        val code = resolveMassageSeatCode(dev, seatArea)
+        val ret = BYDReflectUtil.callIntMethod(dev, "setMassageLevel", code, level)
+        if (ret == INVALID_VALUE) {
+            FileLogger.w(TAG, "setMassageLevel rejected for seatArea=$seatArea code=$code level=$level")
+        }
+        return ret
+    }
+
+    fun getMassageMode(seatArea: Int): Int {
+        if (!isAvailable) return -1
+        logMassageCapabilitiesOnce()
+        val dev = mDevice ?: return -1
+        if (seatArea == SEAT_DRIVER || seatArea == SEAT_PASSENGER) {
+            val dedicated = invokeFirstAvailableIntGetter(
+                dev,
+                if (seatArea == SEAT_DRIVER) FRONT_LEFT_MODE_GETTERS else FRONT_RIGHT_MODE_GETTERS
+            )
+            if (dedicated != null) return dedicated
+        }
+        val code = resolveMassageSeatCode(dev, seatArea)
+        return BYDReflectUtil.callIntMethod(dev, "getMassageMode", code)
+    }
+
+    fun setMassageMode(seatArea: Int, mode: Int): Int {
+        if (!isAvailable) return -1
+        logMassageCapabilitiesOnce()
+        val dev = mDevice ?: return -1
+        if (seatArea == SEAT_DRIVER || seatArea == SEAT_PASSENGER) {
+            val dedicated = invokeFirstAvailableIntSetter(
+                dev,
+                if (seatArea == SEAT_DRIVER) FRONT_LEFT_MODE_SETTERS else FRONT_RIGHT_MODE_SETTERS,
+                mode
+            )
+            if (dedicated != null) return dedicated
+        }
+        val code = resolveMassageSeatCode(dev, seatArea)
+        val ret = BYDReflectUtil.callIntMethod(dev, "setMassageMode", code, mode)
+        if (ret == INVALID_VALUE) {
+            FileLogger.w(TAG, "setMassageMode rejected for seatArea=$seatArea code=$code mode=$mode")
+        }
+        return ret
+    }
+
+    private fun logMassageCapabilitiesOnce() {
+        if (massageCapabilitiesLogged) return
+        massageCapabilitiesLogged = true
+        val dev = mDevice ?: return
+        try {
+            val cls = dev.javaClass
+            val methods = cls.methods
+                .filter { it.name.contains("Massage", ignoreCase = true) }
+                .joinToString(", ") { m -> "${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})" }
+            val fields = cls.fields
+                .filter { it.name.contains("MASSAGE", ignoreCase = true) }
+                .joinToString(", ") { f ->
+                    val v = runCatching { f.get(null) }.getOrNull()
+                    "${f.name}=$v"
+                }
+            FileLogger.i(TAG, "Massage capability scan: methods=[$methods] fields=[$fields]")
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "Failed to scan massage capabilities: ${e.message}")
+        }
+    }
+
+    private fun resolveMassageSeatCode(dev: Any, seatArea: Int): Int {
+        val cls = dev.javaClass
+        return when (seatArea) {
+            SEAT_REAR_LEFT -> readStaticIntField(cls, "SETTING_CMD_MASSAGE_LB") ?: 1
+            SEAT_REAR_RIGHT -> readStaticIntField(cls, "SETTING_CMD_MASSAGE_RB") ?: 2
+            SEAT_DRIVER -> {
+                readStaticIntField(cls, "SETTING_CMD_MASSAGE_LF")
+                    ?: readStaticIntField(cls, "SETTING_CMD_MASSAGE_FL")
+                    ?: readStaticIntField(cls, "SETTING_CMD_MASSAGE_DRIVER")
+                    ?: 3
+            }
+            SEAT_PASSENGER -> {
+                readStaticIntField(cls, "SETTING_CMD_MASSAGE_RF")
+                    ?: readStaticIntField(cls, "SETTING_CMD_MASSAGE_FR")
+                    ?: readStaticIntField(cls, "SETTING_CMD_MASSAGE_PASSENGER")
+                    ?: 4
+            }
+            else -> seatArea
+        }
+    }
+
+    private fun readStaticIntField(cls: Class<*>, fieldName: String): Int? {
+        return try {
+            cls.getField(fieldName).getInt(null)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun invokeFirstAvailableIntGetter(dev: Any, names: Array<String>): Int? {
+        for (name in names) {
+            try {
+                val m = dev.javaClass.getMethod(name)
+                return m.invoke(dev) as? Int
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "Invoke $name() failed: ${e.message}")
+            }
+        }
+        return null
+    }
+
+    private fun invokeFirstAvailableIntSetter(dev: Any, names: Array<String>, value: Int): Int? {
+        for (name in names) {
+            try {
+                val m = dev.javaClass.getMethod(name, Int::class.javaPrimitiveType)
+                return m.invoke(dev, value) as? Int
+            } catch (_: NoSuchMethodException) {
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "Invoke $name($value) failed: ${e.message}")
+            }
+        }
+        return null
+    }
+
     // ==================== 全量刷新 ====================
 
     /**
@@ -75,9 +312,82 @@ class BYDAutoSettingDevice(context: Context) {
     companion object {
         private const val TAG = "BYDAutoSettingDevice"
         private const val CLASS_NAME = "bydservice.android.hardware.bydauto.setting.BYDAutoSettingDevice"
+        private const val INVALID_VALUE = -2147482645
+
+        private val FRONT_LEFT_LEVEL_GETTERS = arrayOf(
+            "getFrontLeftSeatMassageLevel",
+            "getDriverSeatMassageLevel",
+            "getFrontMassageLevel"
+        )
+        private val FRONT_RIGHT_LEVEL_GETTERS = arrayOf(
+            "getFrontRightSeatMassageLevel",
+            "getPassengerSeatMassageLevel"
+        )
+        private val FRONT_LEFT_LEVEL_SETTERS = arrayOf(
+            "setFrontLeftSeatMassageLevel",
+            "setDriverSeatMassageLevel",
+            "setFrontMassageLevel"
+        )
+        private val FRONT_RIGHT_LEVEL_SETTERS = arrayOf(
+            "setFrontRightSeatMassageLevel",
+            "setPassengerSeatMassageLevel"
+        )
+        private val FRONT_LEFT_MODE_GETTERS = arrayOf(
+            "getFrontLeftSeatMassageMode",
+            "getDriverSeatMassageMode",
+            "getFrontMassageMode"
+        )
+        private val FRONT_RIGHT_MODE_GETTERS = arrayOf(
+            "getFrontRightSeatMassageMode",
+            "getPassengerSeatMassageMode"
+        )
+        private val FRONT_LEFT_MODE_SETTERS = arrayOf(
+            "setFrontLeftSeatMassageMode",
+            "setDriverSeatMassageMode",
+            "setFrontMassageMode"
+        )
+        private val FRONT_RIGHT_MODE_SETTERS = arrayOf(
+            "setFrontRightSeatMassageMode",
+            "setPassengerSeatMassageMode"
+        )
 
         // ==================== 座椅通风/加热 ====================
         const val SEAT_DRIVER = 1
         const val SEAT_PASSENGER = 2
+        const val SEAT_REAR_LEFT = 3
+        const val SEAT_REAR_RIGHT = 4
+
+        const val SEAT_STATE_OFF = 1
+        const val SEAT_STATE_LOW = 2
+        const val SEAT_STATE_HIGH = 3
+
+        // ==================== 座椅按摩 ====================
+        const val MASSAGE_LEVEL_OFF = 0
+        const val MASSAGE_LEVEL_1 = 1
+        const val MASSAGE_LEVEL_2 = 2
+        const val MASSAGE_LEVEL_3 = 3
+
+        const val MASSAGE_MODE_CLOSE = 1
+        const val MASSAGE_MODE_WAVE = 2
+        const val MASSAGE_MODE_PULSE = 3
+        const val MASSAGE_MODE_STRETCH = 4
+        const val MASSAGE_MODE_WAIST = 5
+        const val MASSAGE_MODE_SHOULDER = 6
+
+        // ==================== 空调设置 ====================
+        const val AC_AUTO_AIR_ECONOMY = 1
+        const val AC_AUTO_AIR_COMFORT = 2
+
+        const val AC_AUTO_WIND_SMALL = 1
+        const val AC_AUTO_WIND_MEDIUM = 2
+        const val AC_AUTO_WIND_LARGE = 3
+
+        const val STEERING_HEAT_OFF = 1
+        const val STEERING_HEAT_ON = 2
+
+        const val REAR_AC_LOCK_TIME_0S = 1
+        const val REAR_AC_LOCK_TIME_5S = 2
+        const val REAR_AC_LOCK_TIME_8S = 3
+        const val REAR_AC_LOCK_TIME_15S = 4
     }
 }

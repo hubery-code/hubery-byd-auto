@@ -1,0 +1,692 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_climate"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:visibility="visible">
+
+    <!-- 顶部子标签：前排 / 后排 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp">
+
+        <LinearLayout
+            android:id="@+id/subtab_climate_front"
+            android:layout_width="86dp"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tv_subtab_climate_front"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="前排"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <View
+                android:id="@+id/ind_subtab_climate_front"
+                android:layout_width="42dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="3dp"
+                android:background="@drawable/bg_ac_subtab_indicator" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/subtab_climate_rear"
+            android:layout_width="86dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tv_subtab_climate_rear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="后排"
+                android:textColor="#7D91A6"
+                android:textSize="15sp" />
+
+            <View
+                android:id="@+id/ind_subtab_climate_rear"
+                android:layout_width="42dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="3dp"
+                android:background="@drawable/bg_ac_subtab_indicator"
+                android:visibility="invisible" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 前排顶部功能胶囊栏（9个按钮） -->
+    <LinearLayout
+        android:id="@+id/ll_climate_front_pills"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- 1. 开/关 -->
+        <LinearLayout
+            android:id="@+id/btn_climate_front_power"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_climate_front_power"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:src="@drawable/ic_ac_fan" />
+
+            <TextView
+                android:id="@+id/tv_climate_front_power"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="关"
+                android:textColor="#E2ECF6"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 2. 自动 -->
+        <TextView
+            android:id="@+id/btn_climate_front_auto"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="自动"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- 3. A/C -->
+        <TextView
+            android:id="@+id/btn_climate_front_ac"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="A/C"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- 4. 最大制冷 -->
+        <LinearLayout
+            android:id="@+id/btn_climate_front_max"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_climate_front_max"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_ac_max_cool" />
+
+            <TextView
+                android:id="@+id/tv_climate_front_max"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:text="最大"
+                android:textColor="#E2ECF6"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 5. 分控 -->
+        <TextView
+            android:id="@+id/btn_climate_front_dual"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="分控"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <!-- 6. 前除霜 -->
+        <LinearLayout
+            android:id="@+id/btn_climate_front_defrost"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_climate_front_defrost"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_ac_front_defrost" />
+
+            <TextView
+                android:id="@+id/tv_climate_front_defrost"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:text="前"
+                android:textColor="#E2ECF6"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 7. 后除霜 -->
+        <LinearLayout
+            android:id="@+id/btn_climate_rear_defrost"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_climate_rear_defrost"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_ac_rear_defrost" />
+
+            <TextView
+                android:id="@+id/tv_climate_rear_defrost"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:text="后"
+                android:textColor="#E2ECF6"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- 8. 内外循环 -->
+        <FrameLayout
+            android:id="@+id/btn_climate_cycle"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/iv_climate_cycle"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_ac_cycle_in" />
+        </FrameLayout>
+
+        <!-- 9. 通风 -->
+        <TextView
+            android:id="@+id/btn_climate_ventilation"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="通风"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 后排顶部功能胶囊栏（3个居中按钮） -->
+    <LinearLayout
+        android:id="@+id/ll_climate_rear_pills"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/btn_climate_rear_power"
+            android:layout_width="124dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="18dp"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_climate_rear_power"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:src="@drawable/ic_ac_fan" />
+
+            <TextView
+                android:id="@+id/tv_climate_rear_power"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="关"
+                android:textColor="#E2ECF6"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_climate_rear_auto"
+            android:layout_width="124dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="18dp"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="自动"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btn_climate_rear_lock"
+            android:layout_width="136dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_ac_pill_off"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="后排按键锁"
+            android:textColor="#E2ECF6"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 中部三列区：左温区 + 中央吹风动画与方向 + 右温区 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- 左侧温区（主驾 / 后排左） -->
+        <LinearLayout
+            android:id="@+id/ll_temp_left_column"
+            android:layout_width="124dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:id="@+id/btn_temp_left_up"
+                android:layout_width="76dp"
+                android:layout_height="34dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_ac_temp_up" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_left_prev"
+                android:layout_width="76dp"
+                android:layout_height="22dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="27"
+                android:textColor="#6B7F94"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical|bottom"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_temp_left_current"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:text="26"
+                    android:textColor="#FFFFFF"
+                    android:textSize="34sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_temp_left_unit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="°C"
+                    android:textColor="#9DB2C7"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_left_next"
+                android:layout_width="76dp"
+                android:layout_height="22dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="25"
+                android:textColor="#6B7F94"
+                android:textSize="16sp" />
+
+            <FrameLayout
+                android:id="@+id/btn_temp_left_down"
+                android:layout_width="76dp"
+                android:layout_height="34dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_ac_temp_down" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_left_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="主驾"
+                android:textColor="#7D91A6"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- 中央视觉 + 负离子 + 风向控制 -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+
+            <com.hubery.byd.auto.ui.view.AcAirflowView
+                android:id="@+id/ac_airflow_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- 负离子圆形开关（前排显示，后排隐藏） -->
+            <TextView
+                android:id="@+id/btn_climate_anion"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="20dp"
+                android:background="@drawable/bg_ac_circle_off"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="负离子"
+                android:textColor="#DCE8F5"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <!-- 三个风向按钮（吹窗 / 吹面 / 吹脚） -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="102dp"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/btn_wind_dir_defrost"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_ac_circle_off"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="21dp"
+                        android:layout_height="21dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_ac_wind_defrost" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/btn_wind_dir_face"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_ac_circle_off"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="21dp"
+                        android:layout_height="21dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_ac_wind_face" />
+                </FrameLayout>
+
+                <FrameLayout
+                    android:id="@+id/btn_wind_dir_foot"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_ac_circle_off"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <ImageView
+                        android:layout_width="21dp"
+                        android:layout_height="21dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_ac_wind_foot" />
+                </FrameLayout>
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 右侧温区（副驾 / 后排右） -->
+        <LinearLayout
+            android:id="@+id/ll_temp_right_column"
+            android:layout_width="124dp"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:id="@+id/btn_temp_right_up"
+                android:layout_width="76dp"
+                android:layout_height="34dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_ac_temp_up" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_right_prev"
+                android:layout_width="76dp"
+                android:layout_height="22dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="27"
+                android:textColor="#6B7F94"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical|bottom"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_temp_right_current"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:text="26"
+                    android:textColor="#FFFFFF"
+                    android:textSize="34sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_temp_right_unit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="°C"
+                    android:textColor="#9DB2C7"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_right_next"
+                android:layout_width="76dp"
+                android:layout_height="22dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="25"
+                android:textColor="#6B7F94"
+                android:textSize="16sp" />
+
+            <FrameLayout
+                android:id="@+id/btn_temp_right_down"
+                android:layout_width="76dp"
+                android:layout_height="34dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_ac_temp_down" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tv_temp_right_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="副驾"
+                android:textColor="#7D91A6"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 底部风量控制条 -->
+    <LinearLayout
+        android:layout_width="460dp"
+        android:layout_height="46dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_ac_segment_track"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="14dp">
+
+        <FrameLayout
+            android:id="@+id/btn_wind_level_down"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_ac_fan" />
+        </FrameLayout>
+
+        <com.hubery.byd.auto.ui.view.WindLevelBarView
+            android:id="@+id/wind_level_bar"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1" />
+
+        <FrameLayout
+            android:id="@+id/btn_wind_level_up"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_ac_fan" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tv_wind_level_value"
+            android:layout_width="44dp"
+            android:layout_height="wrap_content"
+            android:gravity="end|center_vertical"
+            android:text="1档"
+            android:textColor="#D8E8F8"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>
