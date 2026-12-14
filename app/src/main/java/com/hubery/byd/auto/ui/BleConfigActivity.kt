@@ -31,6 +31,7 @@ import com.hubery.byd.auto.manager.BodyworkActionManager
 import com.hubery.byd.auto.manager.BluetoothKeyManager
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_COMPANY
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_HOME
+import com.hubery.byd.auto.manager.KeyDeviceClassifier
 import com.hubery.byd.auto.service.BleDeviceService
 import com.hubery.byd.auto.util.FileLogger
 
@@ -876,11 +877,7 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun isExternalDevice(deviceName: String): Boolean {
-        val normalizedName = deviceName.trim().lowercase()
-        if (normalizedName == DIRECTION_DEVICE_NAME) {
-            return false
-        }
-        return EXTERNAL_DEVICE_NAME_MARKERS.any { normalizedName.contains(it) }
+        return KeyDeviceClassifier.isExternalDevice(deviceName)
     }
 
     private fun parseMappingKey(keyString: String): ParsedMappingKey {
@@ -1073,15 +1070,8 @@ class BleConfigActivity : BaseActivity() {
         private const val CLICK_DOUBLE = 1
         private const val CLICK_LONG = 2
         private const val CMD_OPEN_APP = 100
-        private const val DIRECTION_DEVICE_NAME = "simulate-keys"
 
         private val CLICK_TYPE_LABELS = arrayOf("单击", "双击", "长按")
-        private val EXTERNAL_DEVICE_NAME_MARKERS = listOf(
-            "consumer control",
-            "bluetooth",
-            "yupeng_android",
-            "wireless"
-        )
 
         private val ACTION_CATEGORIES = listOf(
             ActionCategory(

@@ -140,6 +140,11 @@ object BluetoothKeyManager {
         return keyMappings.toMap()
     }
 
+    fun hasMapping(deviceName: String, keyCode: Int): Boolean {
+        val mappingPrefix = "${deviceName}_${keyCode}_"
+        return keyMappings.keys.any { it.startsWith(mappingPrefix) }
+    }
+
     private fun handleTimeout() {
         val key = currentMappingKey ?: return
         if (!isLongPressTriggered) {
@@ -183,7 +188,7 @@ object BluetoothKeyManager {
 
         // Always intercept BOTH DOWN and UP events if mapped or in listening mode,
         // so the system doesn't perform the original action.
-        val isMapped = keyMappings.keys.any { it.startsWith(baseKey) }
+        val isMapped = hasMapping(deviceName, keyCode)
         val shouldIntercept = isListeningMode || isMapped
         
         if (!shouldIntercept) {

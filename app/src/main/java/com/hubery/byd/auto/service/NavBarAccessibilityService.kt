@@ -91,8 +91,8 @@ class NavBarAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        // 360 全景显示时，方向键优先交给全景应用控制视角；
-        // 全景退出后这里会返回 false，继续走下面的原有按键映射。
+        // 360 全景显示时，方向盘方向键优先交给全景应用控制视角；
+        // 外接蓝牙按键和全景退出后的按键继续走下面的原有映射。
         if (PanoramaKeyManager.handleKeyEvent(this, event)) {
             return true
         }

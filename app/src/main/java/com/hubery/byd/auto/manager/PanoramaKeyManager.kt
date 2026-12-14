@@ -23,8 +23,10 @@ import com.hubery.byd.auto.util.FileLogger
  * 方向盘方向键在 simulate-keys.kl 中对应
  * AUTO_VIDEO_PAN_REAR/FRONT/LEFT/RIGHT，也就是 295/296/297/298。
  * 部分系统版本也会把方向键作为标准 DPAD 上报，这里一并兼容。
+ * 外接蓝牙设备可能复用音量键/切歌键，这些事件必须交回
+ * BluetoothKeyManager，不能被全景逻辑消费。
  *
- * 只有在全景窗口处于活动状态时才接管这四个键；退出全景后完全交回
+ * 只有在全景窗口处于活动状态时才接管方向盘按键；退出全景后完全交回
  * BluetoothKeyManager 的原有按键映射。
  */
 object PanoramaKeyManager {
@@ -41,42 +43,14 @@ object PanoramaKeyManager {
     private const val EXTRA_PREV_VOLUME_STREAM_VALUE =
         "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
 
-    // BYD KeyEvent: KEYCODE_AUTO_VIDEO_PAN_REAR/FRONT/LEFT/RIGHT
-    private const val KEYCODE_PAN_REAR = 295
-    private const val KEYCODE_PAN_FRONT = 296
-    private const val KEYCODE_PAN_LEFT = 297
-    private const val KEYCODE_PAN_RIGHT = 298
-
-    // 原车全景应用内部使用的视角切换键值。
-    private const val UI_KEY_FRONT = 3001
-    private const val UI_KEY_REAR = 3002
-    private const val UI_KEY_LEFT = 3003
-    private const val UI_KEY_RIGHT = 3004
-
     private const val FOREGROUND_FALLBACK_MS = 500L
 
     // 车辆影像的窗口标题就是应用名，作为 root 节点不可用时的兜底。
     private val panoramaWindowTitles = setOf("车辆影像", "Vehicle Image")
 
-    private val keyToUiKey = mapOf(
-        KEYCODE_PAN_FRONT to UI_KEY_FRONT,
-        KEYCODE_PAN_REAR to UI_KEY_REAR,
-        KEYCODE_PAN_LEFT to UI_KEY_LEFT,
-        KEYCODE_PAN_RIGHT to UI_KEY_RIGHT,
-        KeyEvent.KEYCODE_DPAD_UP to UI_KEY_FRONT,
-        KeyEvent.KEYCODE_DPAD_DOWN to UI_KEY_REAR,
-        KeyEvent.KEYCODE_DPAD_LEFT to UI_KEY_LEFT,
-        KeyEvent.KEYCODE_DPAD_RIGHT to UI_KEY_RIGHT,
-        // 这台车的方向盘方向键实际上报为音量/切歌键。
-        KeyEvent.KEYCODE_VOLUME_UP to UI_KEY_FRONT,
-        KeyEvent.KEYCODE_VOLUME_DOWN to UI_KEY_REAR,
-        KeyEvent.KEYCODE_MEDIA_PREVIOUS to UI_KEY_LEFT,
-        KeyEvent.KEYCODE_MEDIA_NEXT to UI_KEY_RIGHT
-    )
-
     // 已按下、但还没收到抬起的按键。用于全景在按键过程中退出时，
     // 继续吞掉对应的抬起事件，避免抬起事件落到别的应用上。
-    private val pressedKeys = mutableSetOf<Int>()
+    private val pressedKeys = mutableSetOf<Pair<Int, Int>>()
 
     @Volatile
     private var lastPanoramaEventAt = 0L
@@ -92,6 +66,9 @@ object PanoramaKeyManager {
 
     @Volatile
     private var lastVolumeKeyAt = 0L
+
+    @Volatile
+    private var lastExternalVolumeKeyAt = 0L
 
     /**
      * 由 AccessibilityService 在系统窗口变化时调用。
@@ -145,8 +122,13 @@ object PanoramaKeyManager {
                 ) {
                     return
                 }
+                if (BluetoothKeyManager.isListeningMode) {
+                    return
+                }
                 val now = SystemClock.elapsedRealtime()
-                if (now < ignoreVolumeChangeUntil) {
+                if (now < ignoreVolumeChangeUntil ||
+                    PanoramaKeyPolicy.shouldIgnoreVolumeBridge(now, lastExternalVolumeKeyAt)
+                ) {
                     return
                 }
                 if (!isPanoramaVisible(service)) {
@@ -156,7 +138,7 @@ object PanoramaKeyManager {
                     return
                 }
                 lastVolumeKeyAt = now
-                val uiKey = if (newVolume > previousVolume) UI_KEY_FRONT else UI_KEY_REAR
+                val uiKey = PanoramaKeyPolicy.uiKeyForVolumeChange(newVolume > previousVolume)
                 sendPanoramaKey(service, streamType, uiKey)
                 restoreVolume(service, streamType, previousVolume)
             }
@@ -212,9 +194,28 @@ object PanoramaKeyManager {
             return false
         }
 
-        val uiKey = keyToUiKey[event.keyCode] ?: return false
+        val deviceName = event.device?.name
+        val hasMapping = BluetoothKeyManager.hasMapping(deviceName ?: "Unknown", event.keyCode)
+        if (KeyDeviceClassifier.shouldBypassPanorama(deviceName, hasMapping)) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+            ) {
+                lastExternalVolumeKeyAt = SystemClock.elapsedRealtime()
+            }
+            if (PanoramaKeyPolicy.isPanoramaKey(event.keyCode)) {
+                FileLogger.d(
+                    TAG,
+                    "Panorama key bypassed for non-direction device: device=$deviceName" +
+                        " key=${event.keyCode} mapped=$hasMapping"
+                )
+            }
+            return false
+        }
+
+        val uiKey = PanoramaKeyPolicy.uiKeyFor(deviceName, event.keyCode, hasMapping) ?: return false
+        val pressKey = (event.device?.id ?: -1) to event.keyCode
         val panoramaVisible = isPanoramaVisible(service)
-        if (!panoramaVisible && event.keyCode !in pressedKeys) {
+        if (!panoramaVisible && pressKey !in pressedKeys) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 FileLogger.d(
                     TAG,
@@ -226,7 +227,7 @@ object PanoramaKeyManager {
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
-                pressedKeys.add(event.keyCode)
+                pressedKeys.add(pressKey)
                 if (event.repeatCount == 0 && panoramaVisible) {
                     sendPanoramaKey(service, event.keyCode, uiKey)
                 }
@@ -234,7 +235,7 @@ object PanoramaKeyManager {
             }
 
             KeyEvent.ACTION_UP -> {
-                pressedKeys.remove(event.keyCode)
+                pressedKeys.remove(pressKey)
                 return true
             }
         }
