@@ -139,4 +139,70 @@ class AcPanelLogicTest {
         assertTrue(AcPanelLogic.shouldAcceptSeatHeatReadback(BYDAutoSettingDevice.SEAT_STATE_OFF, BYDAutoSettingDevice.SEAT_STATE_LOW))
         assertFalse(AcPanelLogic.shouldAcceptSeatHeatReadback(-1, -1))
     }
+
+    @Test
+    fun `auto hide delay is 5 seconds`() {
+        assertEquals(5_000L, AcPanelLogic.AUTO_HIDE_DELAY_MS)
+    }
+
+    @Test
+    fun `computeCardBottomMarginPx avoids double margin and handles immersive overlap`() {
+        val gap = 30
+        val navHeight = 180
+
+        // Standard mode: WindowManager already excludes nav bar so overlay bottom == nav bar top
+        assertEquals(
+            gap,
+            AcPanelLogic.computeCardBottomMarginPx(
+                overlayBottomY = 1020,
+                navBarTopY = 1020,
+                navBarHeightPx = navHeight,
+                gapPx = gap
+            )
+        )
+
+        // Overlay ends above nav bar
+        assertEquals(
+            gap,
+            AcPanelLogic.computeCardBottomMarginPx(
+                overlayBottomY = 1000,
+                navBarTopY = 1020,
+                navBarHeightPx = navHeight,
+                gapPx = gap
+            )
+        )
+
+        // Immersive mode: overlay extends behind nav bar (partial overlap)
+        assertEquals(
+            90 + gap,
+            AcPanelLogic.computeCardBottomMarginPx(
+                overlayBottomY = 1110,
+                navBarTopY = 1020,
+                navBarHeightPx = navHeight,
+                gapPx = gap
+            )
+        )
+
+        // Immersive mode: overlap larger than navHeight is clamped to navHeight
+        assertEquals(
+            navHeight + gap,
+            AcPanelLogic.computeCardBottomMarginPx(
+                overlayBottomY = 1280,
+                navBarTopY = 1020,
+                navBarHeightPx = navHeight,
+                gapPx = gap
+            )
+        )
+
+        // Nav bar hidden / not attached
+        assertEquals(
+            gap,
+            AcPanelLogic.computeCardBottomMarginPx(
+                overlayBottomY = 1200,
+                navBarTopY = null,
+                navBarHeightPx = 0,
+                gapPx = gap
+            )
+        )
+    }
 }

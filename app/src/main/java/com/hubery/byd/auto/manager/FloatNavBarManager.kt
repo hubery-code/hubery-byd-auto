@@ -44,6 +44,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
     private var engineDevice: com.hubery.byd.auto.sdk.BYDAutoEngineDevice? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private var prewarmAcPanelRunnable: Runnable? = null
     var isShowing = false
     
     private val syncRunnable = object : Runnable {
@@ -223,6 +224,10 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             
             updateAcUi(VehicleStateManager.getInstance())
             handler.postDelayed(syncRunnable, 1000)
+            prewarmAcPanelRunnable?.let { handler.removeCallbacks(it) }
+            prewarmAcPanelRunnable = Runnable { FloatAcWindowManager.prewarm(appContext) }.also {
+                handler.postDelayed(it, 1_500L)
+            }
             
             FileLogger.i("FloatNavBarManager", "Float view added successfully")
         } catch (e: Exception) {
@@ -237,10 +242,23 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             isShowing = false
             currentWindowType = 0
             handler.removeCallbacks(syncRunnable)
+            prewarmAcPanelRunnable?.let { handler.removeCallbacks(it) }
+            prewarmAcPanelRunnable = null
             floatView = null
         } catch (e: Exception) {
             FileLogger.e("FloatNavBarManager", "Failed to remove float view", e)
         }
+    }
+
+    /**
+     * 获取当前悬浮导航栏在屏幕上的顶部 Y 坐标与高度（px），未显示或未附着时返回 null。
+     */
+    fun getNavBarTopAndHeightOnScreen(): Pair<Int, Int>? {
+        val view = floatView ?: return null
+        if (!isShowing || !view.isAttachedToWindow || view.height <= 0) return null
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return loc[1] to view.height
     }
 
     fun reload(context: Context) {

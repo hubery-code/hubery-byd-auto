@@ -5,14 +5,15 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -23,15 +24,19 @@ import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
 import com.hubery.byd.auto.service.BYDCoreService
 import com.hubery.byd.auto.ui.view.AcAirflowView
 import com.hubery.byd.auto.ui.view.CabinSeatsView
+import com.hubery.byd.auto.ui.view.TouchTrackingFrameLayout
 import com.hubery.byd.auto.ui.view.WindLevelBarView
 import com.hubery.byd.auto.util.FileLogger
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 @SuppressLint("StaticFieldLeak")
 object FloatAcWindowManager {
 
     private const val TAG = "FloatAcWindowManager"
-    private const val AUTO_HIDE_MS = 30_000L
+    private const val AUTO_HIDE_MS = AcPanelLogic.AUTO_HIDE_DELAY_MS
     private const val COMMAND_COOLDOWN_MS = 1_800L
     private const val SYNC_INTERVAL_MS = 1_000L
 
@@ -50,17 +55,116 @@ object FloatAcWindowManager {
         SETTINGS
     }
 
+    private data class HeaderSnapshot(
+        val acAvailable: Boolean,
+        val acStartState: Int,
+        val acOutTemp: Int,
+        val pm25InValue: Int?,
+        val pm25OutValue: Int?,
+        val pm25InLevel: Int?,
+        val pm25OutLevel: Int?,
+        val anionState: Int?
+    )
+
+    private data class ClimateSnapshot(
+        val acStartState: Int,
+        val acControlMode: Int,
+        val acCompressorMode: Int,
+        val acMaxCooling: Int,
+        val acTempControlMode: Int,
+        val acDefrostFront: Int,
+        val acDefrostRear: Int,
+        val acCycleMode: Int,
+        val acVentilationState: Int,
+        val acWindMode: Int,
+        val acWindLevel: Int,
+        val acDriverTemp: Int,
+        val acPassengerTemp: Int,
+        val rearAcStartState: Int,
+        val rearAcControlMode: Int,
+        val rearAcWindLevel: Int,
+        val rearAcWindMode: Int,
+        val rearAcTemp: Int,
+        val rearMaxWindLevel: Int,
+        val rearAcLockState: Int
+    )
+
+    private data class SeatThermalSnapshot(
+        val acDefrostRear: Int?,
+        val steeringHeatState: Int?,
+        val seatVentByArea: Map<Int, Int>,
+        val seatHeatByArea: Map<Int, Int>
+    )
+
+    private data class MassageSnapshot(
+        val levelByArea: Map<Int, Int>,
+        val modeByArea: Map<Int, Int>
+    )
+
+    private data class PurifierSnapshot(
+        val quickCleanState: Int?,
+        val autoCleanState: Int?,
+        val antivirusState: Int?,
+        val antivirusCountdown: Int?,
+        val pm25PowerState: Int?,
+        val pm25TimeCheckState: Int?,
+        val pm25DoorCheckState: Int?
+    )
+
+    private data class SettingsSnapshot(
+        val autoAirMode: Int?,
+        val autoWindLevel: Int?,
+        val btWindState: Int?,
+        val pauseCycleState: Int?,
+        val tunnelCycleState: Int?,
+        val rearPanelLockTime: Int?,
+        val remoteCtrlTime: Int?
+    )
+
+    private sealed interface TabSnapshot {
+        data class Climate(val data: ClimateSnapshot) : TabSnapshot
+        data class SeatThermal(val data: SeatThermalSnapshot) : TabSnapshot
+        data class Massage(val data: MassageSnapshot) : TabSnapshot
+        data class Purifier(val data: PurifierSnapshot) : TabSnapshot
+        data class Settings(val data: SettingsSnapshot) : TabSnapshot
+    }
+
+    private data class SyncSnapshot(
+        val reconnectedOnly: Boolean,
+        val header: HeaderSnapshot?,
+        val tab: TabSnapshot?
+    )
+
+    @Volatile
+    private var appContext: Context? = null
     private var windowManager: WindowManager? = null
-    private var floatView: View? = null
+    private var floatView: TouchTrackingFrameLayout? = null
+    private var cardContainer: View? = null
+
+    @Volatile
     var isShowing = false
         private set
 
     private val handler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "FloatAcIo").apply { isDaemon = true }
+    }
+
+    @Volatile
     private var acDevice: BYDAutoAcDevice? = null
+    @Volatile
     private var settingDevice: BYDAutoSettingDevice? = null
+    @Volatile
     private var pm2p5Device: BYDAutoPM2p5Device? = null
 
+    private val showSessionId = AtomicLong(0L)
+    private val commandSequence = AtomicLong(0L)
+    private val syncInFlight = AtomicBoolean(false)
+    private val pendingResync = AtomicBoolean(false)
+
+    @Volatile
     private var lastInteractionTime = 0L
+    @Volatile
     private var lastCommandTime = 0L
 
     // 当前页签与子页签状态
@@ -223,82 +327,108 @@ object FloatAcWindowManager {
     private var rearLockTimeBtns: Map<Int, TextView> = emptyMap()
     private var remoteTimeBtns: Map<Int, TextView> = emptyMap()
 
+    private val autoHideRunnable = Runnable {
+        if (isShowing) {
+            FileLogger.i(TAG, "Auto-hiding float AC panel after ${AUTO_HIDE_MS}ms inactivity")
+            hide()
+        }
+    }
+
     private val syncRunnable = object : Runnable {
         override fun run() {
             if (!isShowing) return
-            if (System.currentTimeMillis() - lastInteractionTime > AUTO_HIDE_MS) {
-                hide()
-                return
-            }
-            syncHardwareState()
+            requestAsyncSync(ignoreCooldown = false, forceResyncIfBusy = false)
             handler.postDelayed(this, SYNC_INTERVAL_MS)
         }
     }
 
-    @SuppressLint("InflateParams")
+    /**
+     * 闲时预热视图树与 BYD SDK 包装器，消除首次点击弹窗时的布局膨胀与反射初始化卡顿。
+     */
+    fun prewarm(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { ensureViewInitialized(appCtx) }
+                .onFailure { FileLogger.w(TAG, "Prewarm view init failed: ${it.message}") }
+        } else {
+            handler.post {
+                runCatching { ensureViewInitialized(appCtx) }
+                    .onFailure { FileLogger.w(TAG, "Prewarm view init failed: ${it.message}") }
+            }
+        }
+        ioExecutor.execute {
+            runCatching { ensureDevicesReady(appCtx) }
+                .onFailure { FileLogger.w(TAG, "Prewarm device init failed: ${it.message}") }
+        }
+    }
+
     fun show(context: Context) {
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { show(appCtx) }
+            return
+        }
         if (isShowing) return
 
         try {
-            windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            appContext = appCtx
+            val root = ensureViewInitialized(appCtx)
+            val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            windowManager = wm
 
-            val layoutParams = WindowManager.LayoutParams().apply {
-                type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                format = PixelFormat.TRANSLUCENT
-                flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                width = WindowManager.LayoutParams.MATCH_PARENT
-                height = WindowManager.LayoutParams.MATCH_PARENT
-                gravity = Gravity.CENTER
+            if (root.parent != null) {
+                runCatching { wm.removeViewImmediate(root) }
+                    .onFailure { runCatching { wm.removeView(root) } }
             }
 
-            val themedContext = ContextThemeWrapper(context, R.style.Theme_Hubery_Car)
-            floatView = LayoutInflater.from(themedContext).inflate(R.layout.layout_float_ac_window, null)
-
-            acDevice = BYDCoreService.acDevice ?: BYDAutoAcDevice(context.applicationContext)
-            settingDevice = BYDCoreService.settingDevice ?: BYDAutoSettingDevice(context.applicationContext)
-            pm2p5Device = BYDAutoPM2p5Device(context.applicationContext)
-
-            bindViews(floatView!!)
-            setupListeners()
             applyTabSelection(activeTab)
+            renderHeaderUi(VehicleStateManager.getInstance())
+            renderActiveTabUi()
 
-            windowManager?.addView(floatView, layoutParams)
+            wm.addView(root, createLayoutParams())
             isShowing = true
 
-            lastInteractionTime = System.currentTimeMillis()
-            attachInteractionTracker(floatView!!)
-
-            // 初次展示先渲染默认/当前状态，再尝试读取硬件
-            renderHeaderUi(VehicleStateManager.getInstance())
-            renderClimateUi()
-            renderSeatThermalUi()
-            renderMassageUi()
-            renderPurifierUi()
-            renderSettingsUi()
+            showSessionId.incrementAndGet()
             lastCommandTime = 0L
-            syncHardwareState(forceAll = true)
+            resetAutoHideTimer()
+
+            root.post { updateCardBottomMargin() }
+
+            requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             handler.removeCallbacks(syncRunnable)
             handler.postDelayed(syncRunnable, SYNC_INTERVAL_MS)
 
             FileLogger.i(TAG, "Float AC panel added successfully")
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to add float AC panel", e)
-            clearViewRefs()
+            isShowing = false
         }
     }
 
     fun hide() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { hide() }
+            return
+        }
         if (!isShowing) return
+        handler.removeCallbacks(autoHideRunnable)
+        handler.removeCallbacks(syncRunnable)
+        showSessionId.incrementAndGet()
+        isShowing = false
         try {
-            handler.removeCallbacks(syncRunnable)
-            floatView?.let { windowManager?.removeView(it) }
+            floatView?.let { view ->
+                if (view.parent != null) {
+                    try {
+                        windowManager?.removeViewImmediate(view)
+                    } catch (_: Exception) {
+                        windowManager?.removeView(view)
+                    }
+                }
+            }
             FileLogger.i(TAG, "Float AC panel removed")
         } catch (e: Exception) {
             FileLogger.e(TAG, "Failed to remove float AC panel", e)
-        } finally {
-            clearViewRefs()
-            isShowing = false
         }
     }
 
@@ -306,19 +436,97 @@ object FloatAcWindowManager {
         if (isShowing) hide() else show(context)
     }
 
-    private fun markUserAction() {
-        lastInteractionTime = System.currentTimeMillis()
-        lastCommandTime = lastInteractionTime
+    private fun createLayoutParams(): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams().apply {
+            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            format = PixelFormat.TRANSLUCENT
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            width = WindowManager.LayoutParams.MATCH_PARENT
+            height = WindowManager.LayoutParams.MATCH_PARENT
+            gravity = Gravity.CENTER
+            windowAnimations = 0
+        }
     }
 
-    private fun attachInteractionTracker(view: View) {
-        view.setOnTouchListener { _, _ ->
-            lastInteractionTime = System.currentTimeMillis()
-            false
+    @SuppressLint("InflateParams")
+    private fun ensureViewInitialized(appCtx: Context): TouchTrackingFrameLayout {
+        floatView?.let { return it }
+
+        val themedContext = ContextThemeWrapper(appCtx, R.style.Theme_Hubery_Car)
+        val inflated = LayoutInflater.from(themedContext)
+            .inflate(R.layout.layout_float_ac_window, null) as TouchTrackingFrameLayout
+        floatView = inflated
+        cardContainer = inflated.findViewById(R.id.cl_root_layout)
+        inflated.onUserInteraction = { resetAutoHideTimer() }
+        inflated.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isShowing) {
+                updateCardBottomMargin()
+            }
         }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                attachInteractionTracker(view.getChildAt(i))
+
+        bindViews(inflated)
+        setupListeners()
+        return inflated
+    }
+
+    private fun ensureDevicesReady(appCtx: Context) {
+        if (acDevice == null) {
+            acDevice = BYDCoreService.acDevice ?: BYDAutoAcDevice(appCtx)
+        }
+        if (settingDevice == null) {
+            settingDevice = BYDCoreService.settingDevice ?: BYDAutoSettingDevice(appCtx)
+        }
+        if (pm2p5Device == null) {
+            pm2p5Device = BYDAutoPM2p5Device(appCtx)
+        }
+    }
+
+    private fun updateCardBottomMargin() {
+        val root = floatView ?: return
+        val card = cardContainer ?: return
+        if (!root.isAttachedToWindow || root.height <= 0) return
+
+        val params = card.layoutParams as? FrameLayout.LayoutParams ?: return
+        val rootLoc = IntArray(2)
+        root.getLocationOnScreen(rootLoc)
+        val overlayBottomY = rootLoc[1] + root.height
+        val navBounds = FloatNavBarManager.getNavBarTopAndHeightOnScreen()
+        val gapPx = (AcPanelLogic.DEFAULT_NAV_BAR_GAP_DP * root.resources.displayMetrics.density).toInt()
+        val desiredBottomMargin = AcPanelLogic.computeCardBottomMarginPx(
+            overlayBottomY = overlayBottomY,
+            navBarTopY = navBounds?.first,
+            navBarHeightPx = navBounds?.second ?: 0,
+            gapPx = gapPx
+        )
+        if (params.bottomMargin != desiredBottomMargin) {
+            params.bottomMargin = desiredBottomMargin
+            card.layoutParams = params
+        }
+    }
+
+    private fun resetAutoHideTimer() {
+        lastInteractionTime = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(autoHideRunnable)
+        if (isShowing) {
+            handler.postDelayed(autoHideRunnable, AUTO_HIDE_MS)
+        }
+    }
+
+    private fun markUserAction() {
+        commandSequence.incrementAndGet()
+        lastCommandTime = SystemClock.elapsedRealtime()
+        resetAutoHideTimer()
+    }
+
+    private fun dispatchDeviceCommand(action: () -> Unit) {
+        val ctx = appContext ?: return
+        ioExecutor.execute {
+            try {
+                ensureDevicesReady(ctx)
+                action()
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Error executing AC panel command", e)
             }
         }
     }
@@ -526,9 +734,12 @@ object FloatAcWindowManager {
 
         tabContainers.forEach { (tab, view) ->
             view.setOnClickListener {
-                lastInteractionTime = System.currentTimeMillis()
-                applyTabSelection(tab)
-                syncActiveTabOnly()
+                resetAutoHideTimer()
+                if (activeTab != tab) {
+                    applyTabSelection(tab)
+                    renderActiveTabUi()
+                    requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
+                }
             }
         }
 
@@ -543,19 +754,19 @@ object FloatAcWindowManager {
         val root = floatView ?: return
 
         root.findViewById<View>(R.id.subtab_climate_front)?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (isClimateRear) {
                 isClimateRear = false
                 renderClimateUi()
-                syncClimateState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
         root.findViewById<View>(R.id.subtab_climate_rear)?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (!isClimateRear) {
                 isClimateRear = true
                 renderClimateUi()
-                syncClimateState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
 
@@ -563,15 +774,13 @@ object FloatAcWindowManager {
         btnClimateFrontPower?.setOnClickListener {
             markUserAction()
             val state = VehicleStateManager.getInstance()
-            val next = if (state.acStartState == BYDAutoAcDevice.AC_POWER_ON) {
-                acDevice?.stop()
-                BYDAutoAcDevice.AC_POWER_OFF
-            } else {
-                acDevice?.start()
-                BYDAutoAcDevice.AC_POWER_ON
-            }
+            val turnOff = state.acStartState == BYDAutoAcDevice.AC_POWER_ON
+            val next = if (turnOff) BYDAutoAcDevice.AC_POWER_OFF else BYDAutoAcDevice.AC_POWER_ON
             state.acStartState = next
             renderClimateUi()
+            dispatchDeviceCommand {
+                if (turnOff) acDevice?.stop() else acDevice?.start()
+            }
         }
 
         // 前排自动（注意 BYDAutoAcDevice.AC_CTRLMODE_AUTO = 0）
@@ -583,9 +792,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_CTRLMODE_AUTO
             }
-            acDevice?.setAcControlMode(next)
             state.acControlMode = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcControlMode(next) }
         }
 
         // 前排 A/C 压缩机
@@ -597,9 +806,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_COMPRESSOR_ON
             }
-            acDevice?.setAcCompressorMode(next)
             state.acCompressorMode = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcCompressorMode(next) }
         }
 
         // 最大制冷
@@ -611,9 +820,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_MAX_COOLING_ON
             }
-            acDevice?.setAcMaxCoolingState(next)
             state.acMaxCooling = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcMaxCoolingState(next) }
         }
 
         // 主副驾分控
@@ -625,12 +834,12 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_TEMPCTRL_SEPARATE_ON
             }
-            acDevice?.setAcTemperatureControlMode(next)
             state.acTempControlMode = next
             if (next == BYDAutoAcDevice.AC_TEMPCTRL_SEPARATE_OFF && state.acDriverTemp > 0) {
                 state.acPassengerTemp = state.acDriverTemp
             }
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcTemperatureControlMode(next) }
         }
 
         // 前除霜
@@ -638,9 +847,9 @@ object FloatAcWindowManager {
             markUserAction()
             val state = VehicleStateManager.getInstance()
             val next = if (state.acDefrostFront == 1) 0 else 1
-            acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_FRONT, next)
             state.acDefrostFront = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_FRONT, next) }
         }
 
         // 后除霜
@@ -648,9 +857,9 @@ object FloatAcWindowManager {
             markUserAction()
             val state = VehicleStateManager.getInstance()
             val next = if (state.acDefrostRear == 1) 0 else 1
-            acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, next)
             state.acDefrostRear = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, next) }
         }
 
         // 内外循环
@@ -662,9 +871,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_CYCLEMODE_INLOOP
             }
-            acDevice?.setAcCycleMode(next)
             state.acCycleMode = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcCycleMode(next) }
         }
 
         // 通风模式
@@ -676,24 +885,22 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_VENTILATION_ON
             }
-            acDevice?.setAcVentilationState(next)
             state.acVentilationState = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setAcVentilationState(next) }
         }
 
         // 后排开关
         btnClimateRearPower?.setOnClickListener {
             markUserAction()
             val state = VehicleStateManager.getInstance()
-            val next = if (state.rearAcStartState == BYDAutoAcDevice.AC_POWER_ON) {
-                acDevice?.stopRearAc()
-                BYDAutoAcDevice.AC_POWER_OFF
-            } else {
-                acDevice?.startRearAc()
-                BYDAutoAcDevice.AC_POWER_ON
-            }
+            val turnOff = state.rearAcStartState == BYDAutoAcDevice.AC_POWER_ON
+            val next = if (turnOff) BYDAutoAcDevice.AC_POWER_OFF else BYDAutoAcDevice.AC_POWER_ON
             state.rearAcStartState = next
             renderClimateUi()
+            dispatchDeviceCommand {
+                if (turnOff) acDevice?.stopRearAc() else acDevice?.startRearAc()
+            }
         }
 
         // 后排自动
@@ -705,9 +912,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_CTRLMODE_AUTO
             }
-            acDevice?.setRearAcControlMode(next)
             state.rearAcControlMode = next
             renderClimateUi()
+            dispatchDeviceCommand { acDevice?.setRearAcControlMode(next) }
         }
 
         // 后排按键锁
@@ -720,15 +927,17 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AC_REAR_LOCK_ON
             }
-            val ret = acDevice?.setRearAcLockState(next) ?: -1
-            if (ret < 0) {
-                acDevice?.setAcRearPanelLockState(
-                    if (currentlyLocked) BYDAutoAcDevice.AC_REAR_PANEL_LOCK_UNLOCKED
-                    else BYDAutoAcDevice.AC_REAR_PANEL_LOCK_LOCKED
-                )
-            }
             state.rearAcLockState = next
             renderClimateUi()
+            dispatchDeviceCommand {
+                val ret = acDevice?.setRearAcLockState(next) ?: -1
+                if (ret < 0) {
+                    acDevice?.setAcRearPanelLockState(
+                        if (currentlyLocked) BYDAutoAcDevice.AC_REAR_PANEL_LOCK_UNLOCKED
+                        else BYDAutoAcDevice.AC_REAR_PANEL_LOCK_LOCKED
+                    )
+                }
+            }
         }
 
         // 温度控制：点击箭头 / 点击相邻数字 / 上下滑动
@@ -783,7 +992,6 @@ object FloatAcWindowManager {
         val stepPx = 30f * column.resources.displayMetrics.density
 
         column.setOnTouchListener { _, event ->
-            lastInteractionTime = System.currentTimeMillis()
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startY = event.y
@@ -815,111 +1023,126 @@ object FloatAcWindowManager {
     private fun stepTemperature(isLeft: Boolean, delta: Int) {
         markUserAction()
         val state = VehicleStateManager.getInstance()
+        val targetArea: Int
+        val nextTemp: Int
         if (isClimateRear) {
-            val next = AcPanelLogic.stepTemp(state.rearAcTemp, delta)
-            acDevice?.setAcTemperature(
-                BYDAutoAcDevice.AREA_REAR,
-                next,
-                BYDAutoAcDevice.SOURCE_APP,
-                BYDAutoAcDevice.TEMP_UNIT_C
-            )
-            state.rearAcTemp = next
+            nextTemp = AcPanelLogic.stepTemp(state.rearAcTemp, delta)
+            targetArea = BYDAutoAcDevice.AREA_REAR
+            state.rearAcTemp = nextTemp
         } else if (isLeft) {
-            val next = AcPanelLogic.stepTemp(state.acDriverTemp, delta)
+            nextTemp = AcPanelLogic.stepTemp(state.acDriverTemp, delta)
             val separate = state.acTempControlMode == BYDAutoAcDevice.AC_TEMPCTRL_SEPARATE_ON
-            val area = if (separate) BYDAutoAcDevice.AREA_DRIVER else BYDAutoAcDevice.AREA_MAIN_DEPUTY
-            acDevice?.setAcTemperature(area, next, BYDAutoAcDevice.SOURCE_APP, BYDAutoAcDevice.TEMP_UNIT_C)
-            state.acDriverTemp = next
+            targetArea = if (separate) BYDAutoAcDevice.AREA_DRIVER else BYDAutoAcDevice.AREA_MAIN_DEPUTY
+            state.acDriverTemp = nextTemp
             if (!separate) {
-                state.acPassengerTemp = next
+                state.acPassengerTemp = nextTemp
             }
         } else {
-            val next = AcPanelLogic.stepTemp(state.acPassengerTemp, delta)
+            nextTemp = AcPanelLogic.stepTemp(state.acPassengerTemp, delta)
+            targetArea = BYDAutoAcDevice.AREA_PASSENGER
+            state.acPassengerTemp = nextTemp
+        }
+        renderClimateUi()
+        dispatchDeviceCommand {
             acDevice?.setAcTemperature(
-                BYDAutoAcDevice.AREA_PASSENGER,
-                next,
+                targetArea,
+                nextTemp,
                 BYDAutoAcDevice.SOURCE_APP,
                 BYDAutoAcDevice.TEMP_UNIT_C
             )
-            state.acPassengerTemp = next
         }
-        renderClimateUi()
     }
 
     private fun toggleWindDirection(part: WindDirectionPart) {
         markUserAction()
         val state = VehicleStateManager.getInstance()
-        if (isClimateRear) {
-            val next = AcPanelLogic.toggleRearWindDirection(state.rearAcWindMode, part)
-            acDevice?.setRearAcWindMode(next)
-            state.rearAcWindMode = next
+        val rear = isClimateRear
+        val next = if (rear) {
+            AcPanelLogic.toggleRearWindDirection(state.rearAcWindMode, part).also {
+                state.rearAcWindMode = it
+            }
         } else {
-            val next = AcPanelLogic.toggleFrontWindDirection(state.acWindMode, part)
-            acDevice?.setAcWindMode(next)
-            state.acWindMode = next
+            AcPanelLogic.toggleFrontWindDirection(state.acWindMode, part).also {
+                state.acWindMode = it
+            }
         }
         renderClimateUi()
+        dispatchDeviceCommand {
+            if (rear) {
+                acDevice?.setRearAcWindMode(next)
+            } else {
+                acDevice?.setAcWindMode(next)
+            }
+        }
     }
 
     private fun applyWindLevel(level: Int) {
         markUserAction()
         val state = VehicleStateManager.getInstance()
-        if (isClimateRear) {
-            val clamped = level.coerceIn(1, rearMaxWindLevel)
-            acDevice?.setRearAcWindLevel(clamped)
-            state.rearAcWindLevel = clamped
+        val rear = isClimateRear
+        val clamped = if (rear) {
+            level.coerceIn(1, rearMaxWindLevel).also { state.rearAcWindLevel = it }
         } else {
-            val clamped = level.coerceIn(1, 7)
-            acDevice?.setAcWindLevel(clamped)
-            state.acWindLevel = clamped
+            level.coerceIn(1, 7).also { state.acWindLevel = it }
         }
         renderClimateUi()
+        dispatchDeviceCommand {
+            if (rear) {
+                acDevice?.setRearAcWindLevel(clamped)
+            } else {
+                acDevice?.setAcWindLevel(clamped)
+            }
+        }
     }
 
     private fun setupSeatThermalListeners() {
         val root = floatView ?: return
 
         root.findViewById<View>(R.id.subtab_seat_front)?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (isSeatRear) {
                 isSeatRear = false
                 renderSeatThermalUi()
-                syncSeatThermalState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
         root.findViewById<View>(R.id.subtab_seat_rear)?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (!isSeatRear) {
                 isSeatRear = true
                 renderSeatThermalUi()
-                syncSeatThermalState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
 
         btnSteeringHeatOff?.setOnClickListener {
             markUserAction()
-            settingDevice?.setSteeringWheelHeatingState(BYDAutoSettingDevice.STEERING_HEAT_OFF)
             steeringHeatState = BYDAutoSettingDevice.STEERING_HEAT_OFF
             renderSeatThermalUi()
+            dispatchDeviceCommand {
+                settingDevice?.setSteeringWheelHeatingState(BYDAutoSettingDevice.STEERING_HEAT_OFF)
+            }
         }
         btnSteeringHeatOn?.setOnClickListener {
             markUserAction()
-            settingDevice?.setSteeringWheelHeatingState(BYDAutoSettingDevice.STEERING_HEAT_ON)
             steeringHeatState = BYDAutoSettingDevice.STEERING_HEAT_ON
             renderSeatThermalUi()
+            dispatchDeviceCommand {
+                settingDevice?.setSteeringWheelHeatingState(BYDAutoSettingDevice.STEERING_HEAT_ON)
+            }
         }
 
         btnMirrorDefrostOff?.setOnClickListener {
             markUserAction()
-            acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, 0)
             VehicleStateManager.getInstance().acDefrostRear = 0
             renderSeatThermalUi()
+            dispatchDeviceCommand { acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, 0) }
         }
         btnMirrorDefrostOn?.setOnClickListener {
             markUserAction()
-            acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, 1)
             VehicleStateManager.getInstance().acDefrostRear = 1
             renderSeatThermalUi()
+            dispatchDeviceCommand { acDevice?.setAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR, 1) }
         }
 
         val stateLevels = listOf(
@@ -955,33 +1178,33 @@ object FloatAcWindowManager {
 
     private fun setSeatHeat(area: Int, targetState: Int) {
         markUserAction()
-        settingDevice?.setSeatHeatingState(area, targetState)
         VehicleStateManager.getInstance().setSeatHeat(area, targetState)
         renderSeatThermalUi()
+        dispatchDeviceCommand { settingDevice?.setSeatHeatingState(area, targetState) }
     }
 
     private fun setSeatVent(area: Int, targetState: Int) {
         markUserAction()
-        settingDevice?.setSeatVentilatingState(area, targetState)
         VehicleStateManager.getInstance().setSeatVent(area, targetState)
         renderSeatThermalUi()
+        dispatchDeviceCommand { settingDevice?.setSeatVentilatingState(area, targetState) }
     }
 
     private fun setupMassageListeners() {
         subtabMassageFront?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (isMassageRear) {
                 isMassageRear = false
                 renderMassageUi()
-                syncMassageState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
         subtabMassageRear?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
+            resetAutoHideTimer()
             if (!isMassageRear) {
                 isMassageRear = true
                 renderMassageUi()
-                syncMassageState()
+                requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             }
         }
 
@@ -1015,34 +1238,37 @@ object FloatAcWindowManager {
         markUserAction()
         val curMode = massageModeMap[area] ?: BYDAutoSettingDevice.MASSAGE_MODE_CLOSE
         val (nextMode, nextLevel) = AcPanelLogic.nextMassageOnLevelClick(curMode, targetLevel)
-        if (nextMode != curMode) {
-            settingDevice?.setMassageMode(area, nextMode)
-        }
-        settingDevice?.setMassageLevel(area, nextLevel)
         massageModeMap[area] = nextMode
         massageLevelMap[area] = nextLevel
         renderMassageUi()
+        dispatchDeviceCommand {
+            if (nextMode != curMode) {
+                settingDevice?.setMassageMode(area, nextMode)
+            }
+            settingDevice?.setMassageLevel(area, nextLevel)
+        }
     }
 
     private fun onMassageModeSelected(area: Int, targetMode: Int) {
         markUserAction()
         val curLevel = massageLevelMap[area] ?: BYDAutoSettingDevice.MASSAGE_LEVEL_OFF
         val (nextMode, nextLevel) = AcPanelLogic.nextMassageOnModeClick(curLevel, targetMode)
-        settingDevice?.setMassageMode(area, nextMode)
-        if (nextLevel != curLevel) {
-            settingDevice?.setMassageLevel(area, nextLevel)
-        }
         massageModeMap[area] = nextMode
         massageLevelMap[area] = nextLevel
         renderMassageUi()
+        dispatchDeviceCommand {
+            settingDevice?.setMassageMode(area, nextMode)
+            if (nextLevel != curLevel) {
+                settingDevice?.setMassageLevel(area, nextLevel)
+            }
+        }
     }
 
     private fun setupPurifierListeners() {
         floatView?.findViewById<View>(R.id.btn_pm25_sync)?.setOnClickListener {
-            lastInteractionTime = System.currentTimeMillis()
-            pm2p5Device?.syncPM2p5AllStatus()
-            syncHeaderAndPurifierMetrics()
-            renderPurifierUi()
+            resetAutoHideTimer()
+            dispatchDeviceCommand { pm2p5Device?.syncPM2p5AllStatus() }
+            requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
         }
 
         btnPurifierQuick?.setOnClickListener {
@@ -1052,9 +1278,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.QUICK_CLEAN_OPEN
             }
-            acDevice?.setQuickCleanAirState(next)
             quickCleanState = next
             renderPurifierUi()
+            dispatchDeviceCommand { acDevice?.setQuickCleanAirState(next) }
         }
 
         btnPurifierAuto?.setOnClickListener {
@@ -1064,9 +1290,9 @@ object FloatAcWindowManager {
             } else {
                 BYDAutoAcDevice.AUTO_CLEAN_AIR_ON
             }
-            acDevice?.setAutoCleanAirState(next)
             autoCleanState = next
             renderPurifierUi()
+            dispatchDeviceCommand { acDevice?.setAutoCleanAirState(next) }
         }
 
         btnPurifierAnion?.setOnClickListener {
@@ -1076,25 +1302,25 @@ object FloatAcWindowManager {
         btnPm25Power?.setOnClickListener {
             markUserAction()
             val next = if (pm25PowerState == 1) 0 else 1
-            settingDevice?.setPM25Power(next)
             pm25PowerState = next
             renderPurifierUi()
+            dispatchDeviceCommand { settingDevice?.setPM25Power(next) }
         }
 
         btnPm25TimeCheck?.setOnClickListener {
             markUserAction()
             val next = if (pm25TimeCheckState == 1) 0 else 1
-            settingDevice?.setPM25TimeCheck(next)
             pm25TimeCheckState = next
             renderPurifierUi()
+            dispatchDeviceCommand { settingDevice?.setPM25TimeCheck(next) }
         }
 
         btnPm25DoorCheck?.setOnClickListener {
             markUserAction()
             val next = if (pm25DoorCheckState == 1) 0 else 1
-            settingDevice?.setPM25SwitchCheck(next)
             pm25DoorCheckState = next
             renderPurifierUi()
+            dispatchDeviceCommand { settingDevice?.setPM25SwitchCheck(next) }
         }
     }
 
@@ -1105,228 +1331,279 @@ object FloatAcWindowManager {
         } else {
             BYDAutoPM2p5Device.STATE_OPEN
         }
-        pm2p5Device?.setPM2p5AnionDetectState(next)
         anionState = next
         renderClimateUi()
         renderPurifierUi()
+        dispatchDeviceCommand { pm2p5Device?.setPM2p5AnionDetectState(next) }
     }
 
     private fun setupSettingsListeners() {
         btnAutoAirEco?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACAutoAir(BYDAutoSettingDevice.AC_AUTO_AIR_ECONOMY)
             autoAirMode = BYDAutoSettingDevice.AC_AUTO_AIR_ECONOMY
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACAutoAir(BYDAutoSettingDevice.AC_AUTO_AIR_ECONOMY) }
         }
         btnAutoAirComfort?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACAutoAir(BYDAutoSettingDevice.AC_AUTO_AIR_COMFORT)
             autoAirMode = BYDAutoSettingDevice.AC_AUTO_AIR_COMFORT
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACAutoAir(BYDAutoSettingDevice.AC_AUTO_AIR_COMFORT) }
         }
 
         btnAutoWindSmall?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_SMALL)
             autoWindLevel = BYDAutoSettingDevice.AC_AUTO_WIND_SMALL
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_SMALL) }
         }
         btnAutoWindMedium?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_MEDIUM)
             autoWindLevel = BYDAutoSettingDevice.AC_AUTO_WIND_MEDIUM
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_MEDIUM) }
         }
         btnAutoWindLarge?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_LARGE)
             autoWindLevel = BYDAutoSettingDevice.AC_AUTO_WIND_LARGE
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACAutoWindLevel(BYDAutoSettingDevice.AC_AUTO_WIND_LARGE) }
         }
 
         btnBtWindOff?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACBTWind(0)
             btWindState = 0
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACBTWind(0) }
         }
         btnBtWindOn?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACBTWind(1)
             btWindState = 1
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACBTWind(1) }
         }
 
         btnPauseCycleOff?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACPauseCycle(0)
             pauseCycleState = 0
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACPauseCycle(0) }
         }
         btnPauseCycleOn?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACPauseCycle(1)
             pauseCycleState = 1
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACPauseCycle(1) }
         }
 
         btnTunnelCycleOff?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACTunnelCycle(0)
             tunnelCycleState = 0
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACTunnelCycle(0) }
         }
         btnTunnelCycleOn?.setOnClickListener {
             markUserAction()
-            settingDevice?.setACTunnelCycle(1)
             tunnelCycleState = 1
             renderSettingsUi()
+            dispatchDeviceCommand { settingDevice?.setACTunnelCycle(1) }
         }
 
         rearLockTimeBtns.forEach { (option, btn) ->
             btn.setOnClickListener {
                 markUserAction()
-                settingDevice?.setRearAcPanelAutoLockTime(option)
                 rearPanelLockTime = option
                 renderSettingsUi()
+                dispatchDeviceCommand { settingDevice?.setRearAcPanelAutoLockTime(option) }
             }
         }
 
         remoteTimeBtns.forEach { (option, btn) ->
             btn.setOnClickListener {
                 markUserAction()
-                acDevice?.setAcRemoteCtrlTime(option)
                 remoteCtrlTime = option
                 renderSettingsUi()
+                dispatchDeviceCommand { acDevice?.setAcRemoteCtrlTime(option) }
             }
         }
     }
 
     // ==================== 硬件状态同步 ====================
 
-    private fun syncHardwareState(forceAll: Boolean = false) {
-        if (!forceAll && System.currentTimeMillis() - lastCommandTime < COMMAND_COOLDOWN_MS) {
+    private fun requestAsyncSync(ignoreCooldown: Boolean, forceResyncIfBusy: Boolean) {
+        if (!isShowing) return
+        if (!ignoreCooldown && SystemClock.elapsedRealtime() - lastCommandTime < COMMAND_COOLDOWN_MS) {
             return
         }
-        try {
-            val ac = acDevice ?: return
-            val state = VehicleStateManager.getInstance()
-
-            if (!ac.isAvailable) {
-                renderHeaderUi(state)
-                return
+        if (!syncInFlight.compareAndSet(false, true)) {
+            if (forceResyncIfBusy) {
+                pendingResync.set(true)
             }
+            return
+        }
 
-            val dTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
-            val fan = ac.getAcWindLevel()
-            if (dTemp == -1 && fan == -1) {
-                floatView?.context?.applicationContext?.let { appCtx ->
-                    ac.reconnect(appCtx)
-                    settingDevice?.reconnect(appCtx)
-                    pm2p5Device?.reconnect(appCtx)
+        val session = showSessionId.get()
+        val cmdSeq = commandSequence.get()
+        val tabSnapshot = activeTab
+        val massageRearSnapshot = isMassageRear
+        val ctx = appContext ?: run {
+            syncInFlight.set(false)
+            return
+        }
+
+        ioExecutor.execute {
+            try {
+                if (!isShowing || session != showSessionId.get()) return@execute
+                ensureDevicesReady(ctx)
+                val snapshot = collectSyncSnapshot(ctx, tabSnapshot, massageRearSnapshot)
+                handler.post {
+                    applySyncSnapshotOnMain(
+                        session = session,
+                        cmdSeq = cmdSeq,
+                        tabSnapshot = tabSnapshot,
+                        ignoreCooldown = ignoreCooldown,
+                        snapshot = snapshot
+                    )
                 }
-                return
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Error syncing AC panel hardware state", e)
+            } finally {
+                syncInFlight.set(false)
+                if (pendingResync.compareAndSet(true, false) && isShowing) {
+                    handler.post {
+                        requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = false)
+                    }
+                }
             }
-
-            syncHeaderAndPurifierMetrics(state)
-
-            if (forceAll) {
-                syncClimateState()
-                syncSeatThermalState()
-                syncMassageState()
-                syncPurifierState()
-                syncSettingsState()
-            } else {
-                syncActiveTabOnly()
-            }
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "Error syncing AC panel hardware state", e)
         }
     }
 
-    private fun syncActiveTabOnly() {
-        when (activeTab) {
-            MainTab.CLIMATE -> syncClimateState()
-            MainTab.SEAT_THERMAL -> syncSeatThermalState()
-            MainTab.MASSAGE -> syncMassageState()
-            MainTab.PURIFIER -> syncPurifierState()
-            MainTab.SETTINGS -> syncSettingsState()
-        }
-    }
-
-    private fun syncHeaderAndPurifierMetrics(state: VehicleStateManager = VehicleStateManager.getInstance()) {
+    private fun collectSyncSnapshot(
+        appCtx: Context,
+        tab: MainTab,
+        massageRear: Boolean
+    ): SyncSnapshot {
         val ac = acDevice
-        if (ac != null && ac.isAvailable) {
-            state.acStartState = ac.getAcStartState()
-            state.acOutTemp = ac.getTemprature(BYDAutoAcDevice.AREA_OUT)
+        if (ac == null || !ac.isAvailable) {
+            return SyncSnapshot(
+                reconnectedOnly = false,
+                header = HeaderSnapshot(
+                    acAvailable = false,
+                    acStartState = -1,
+                    acOutTemp = -1,
+                    pm25InValue = null,
+                    pm25OutValue = null,
+                    pm25InLevel = null,
+                    pm25OutLevel = null,
+                    anionState = null
+                ),
+                tab = null
+            )
         }
+
+        val dTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
+        val fan = ac.getAcWindLevel()
+        if (dTemp == -1 && fan == -1) {
+            ac.reconnect(appCtx)
+            settingDevice?.reconnect(appCtx)
+            pm2p5Device?.reconnect(appCtx)
+            return SyncSnapshot(reconnectedOnly = true, header = null, tab = null)
+        }
+
+        val header = readHeaderSnapshot(ac)
+        val tabSnapshot = when (tab) {
+            MainTab.CLIMATE -> TabSnapshot.Climate(readClimateSnapshot(ac, dTemp, fan))
+            MainTab.SEAT_THERMAL -> TabSnapshot.SeatThermal(readSeatThermalSnapshot(ac))
+            MainTab.MASSAGE -> TabSnapshot.Massage(readMassageSnapshot(massageRear))
+            MainTab.PURIFIER -> TabSnapshot.Purifier(readPurifierSnapshot(ac))
+            MainTab.SETTINGS -> TabSnapshot.Settings(readSettingsSnapshot(ac))
+        }
+        return SyncSnapshot(reconnectedOnly = false, header = header, tab = tabSnapshot)
+    }
+
+    private fun readHeaderSnapshot(ac: BYDAutoAcDevice): HeaderSnapshot {
+        val startState = ac.getAcStartState()
+        val outTemp = ac.getTemprature(BYDAutoAcDevice.AREA_OUT)
         val pm = pm2p5Device
+        var inVal: Int? = null
+        var outVal: Int? = null
+        var inLvl: Int? = null
+        var outLvl: Int? = null
+        var anion: Int? = null
         if (pm != null && pm.isAvailable) {
             pm.getPM2p5Value()?.let { values ->
-                if (values.isNotEmpty()) pm25InValue = values[0]
-                if (values.size > 1) pm25OutValue = values[1]
+                if (values.isNotEmpty()) inVal = values[0]
+                if (values.size > 1) outVal = values[1]
             }
             pm.getPM2p5Level()?.let { levels ->
-                if (levels.isNotEmpty()) pm25InLevel = levels[0]
-                if (levels.size > 1) pm25OutLevel = levels[1]
+                if (levels.isNotEmpty()) inLvl = levels[0]
+                if (levels.size > 1) outLvl = levels[1]
             }
-            val anion = pm.getPM2p5AnionState()
-            if (anion == BYDAutoPM2p5Device.STATE_OPEN || anion == BYDAutoPM2p5Device.STATE_CLOSE) {
-                anionState = anion
-            }
-        }
-        renderHeaderUi(state)
-    }
-
-    private fun syncClimateState() {
-        val ac = acDevice ?: return
-        val state = VehicleStateManager.getInstance()
-        if (ac.isAvailable) {
-            state.acStartState = ac.getAcStartState()
-            state.acControlMode = ac.getAcControlMode()
-            state.acCompressorMode = ac.getAcCompressorMode()
-            state.acMaxCooling = ac.getAcMaxCoolingState()
-            state.acTempControlMode = ac.getAcTemperatureControlMode()
-            state.acDefrostFront = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_FRONT)
-            state.acDefrostRear = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR)
-            state.acCycleMode = ac.getAcCycleMode()
-            state.acVentilationState = ac.getAcVentilationState()
-            state.acWindMode = ac.getAcWindMode()
-            state.acWindLevel = ac.getAcWindLevel()
-            state.acDriverTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
-            state.acPassengerTemp = ac.getTemprature(BYDAutoAcDevice.AREA_PASSENGER)
-
-            state.rearAcStartState = ac.getRearAcStartState()
-            state.rearAcControlMode = ac.getRearAcControlMode()
-            state.rearAcWindLevel = ac.getRearAcWindLevel()
-            state.rearAcWindMode = ac.getRearAcWindMode()
-            state.rearAcTemp = ac.getTemprature(BYDAutoAcDevice.AREA_REAR)
-            rearMaxWindLevel = AcPanelLogic.resolveRearMaxWindLevel(ac.getRearAcMaxWindLevel())
-
-            val lock = ac.getRearAcLockState()
-            state.rearAcLockState = if (lock == 0 || lock == 1) {
-                lock
-            } else {
-                when (ac.getAcRearPanelLockState()) {
-                    BYDAutoAcDevice.AC_REAR_PANEL_LOCK_LOCKED -> BYDAutoAcDevice.AC_REAR_LOCK_ON
-                    else -> BYDAutoAcDevice.AC_REAR_LOCK_OFF
-                }
+            val readAnion = pm.getPM2p5AnionState()
+            if (readAnion == BYDAutoPM2p5Device.STATE_OPEN || readAnion == BYDAutoPM2p5Device.STATE_CLOSE) {
+                anion = readAnion
             }
         }
-        renderClimateUi()
+        return HeaderSnapshot(
+            acAvailable = true,
+            acStartState = startState,
+            acOutTemp = outTemp,
+            pm25InValue = inVal,
+            pm25OutValue = outVal,
+            pm25InLevel = inLvl,
+            pm25OutLevel = outLvl,
+            anionState = anion
+        )
     }
 
-    private fun syncSeatThermalState() {
+    private fun readClimateSnapshot(
+        ac: BYDAutoAcDevice,
+        driverTemp: Int,
+        windLevel: Int
+    ): ClimateSnapshot {
+        val lock = ac.getRearAcLockState()
+        val resolvedLock = if (lock == 0 || lock == 1) {
+            lock
+        } else {
+            when (ac.getAcRearPanelLockState()) {
+                BYDAutoAcDevice.AC_REAR_PANEL_LOCK_LOCKED -> BYDAutoAcDevice.AC_REAR_LOCK_ON
+                else -> BYDAutoAcDevice.AC_REAR_LOCK_OFF
+            }
+        }
+        return ClimateSnapshot(
+            acStartState = ac.getAcStartState(),
+            acControlMode = ac.getAcControlMode(),
+            acCompressorMode = ac.getAcCompressorMode(),
+            acMaxCooling = ac.getAcMaxCoolingState(),
+            acTempControlMode = ac.getAcTemperatureControlMode(),
+            acDefrostFront = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_FRONT),
+            acDefrostRear = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR),
+            acCycleMode = ac.getAcCycleMode(),
+            acVentilationState = ac.getAcVentilationState(),
+            acWindMode = ac.getAcWindMode(),
+            acWindLevel = windLevel,
+            acDriverTemp = driverTemp,
+            acPassengerTemp = ac.getTemprature(BYDAutoAcDevice.AREA_PASSENGER),
+            rearAcStartState = ac.getRearAcStartState(),
+            rearAcControlMode = ac.getRearAcControlMode(),
+            rearAcWindLevel = ac.getRearAcWindLevel(),
+            rearAcWindMode = ac.getRearAcWindMode(),
+            rearAcTemp = ac.getTemprature(BYDAutoAcDevice.AREA_REAR),
+            rearMaxWindLevel = AcPanelLogic.resolveRearMaxWindLevel(ac.getRearAcMaxWindLevel()),
+            rearAcLockState = resolvedLock
+        )
+    }
+
+    private fun readSeatThermalSnapshot(ac: BYDAutoAcDevice): SeatThermalSnapshot {
         val setting = settingDevice
-        val ac = acDevice
-        val state = VehicleStateManager.getInstance()
-        if (ac != null && ac.isAvailable) {
-            state.acDefrostRear = ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR)
-        }
+        val defrostRear = if (ac.isAvailable) ac.getAcDefrostState(BYDAutoAcDevice.AC_DEFROST_REAR) else null
+        var steer: Int? = null
+        val ventMap = mutableMapOf<Int, Int>()
+        val heatMap = mutableMapOf<Int, Int>()
         if (setting != null && setting.isAvailable) {
-            val steer = setting.getSteeringWheelHeatingState()
-            if (steer == BYDAutoSettingDevice.STEERING_HEAT_OFF || steer == BYDAutoSettingDevice.STEERING_HEAT_ON) {
-                steeringHeatState = steer
+            val s = setting.getSteeringWheelHeatingState()
+            if (s == BYDAutoSettingDevice.STEERING_HEAT_OFF || s == BYDAutoSettingDevice.STEERING_HEAT_ON) {
+                steer = s
             }
             val areas = listOf(
                 BYDAutoSettingDevice.SEAT_DRIVER,
@@ -1335,23 +1612,24 @@ object FloatAcWindowManager {
                 BYDAutoSettingDevice.SEAT_REAR_RIGHT
             )
             for (area in areas) {
-                val vent = setting.getSeatVentilatingState(area)
-                if (vent in BYDAutoSettingDevice.SEAT_STATE_OFF..BYDAutoSettingDevice.SEAT_STATE_HIGH) {
-                    state.setSeatVent(area, vent)
-                }
-                val heat = setting.getSeatHeatingState(area)
-                if (AcPanelLogic.shouldAcceptSeatHeatReadback(state.getSeatHeat(area), heat)) {
-                    state.setSeatHeat(area, heat)
-                }
+                ventMap[area] = setting.getSeatVentilatingState(area)
+                heatMap[area] = setting.getSeatHeatingState(area)
             }
         }
-        renderSeatThermalUi()
+        return SeatThermalSnapshot(
+            acDefrostRear = defrostRear,
+            steeringHeatState = steer,
+            seatVentByArea = ventMap,
+            seatHeatByArea = heatMap
+        )
     }
 
-    private fun syncMassageState() {
+    private fun readMassageSnapshot(massageRear: Boolean): MassageSnapshot {
         val setting = settingDevice
+        val lvlMap = mutableMapOf<Int, Int>()
+        val modeMap = mutableMapOf<Int, Int>()
         if (setting != null && setting.isAvailable) {
-            val areas = if (isMassageRear) {
+            val areas = if (massageRear) {
                 listOf(BYDAutoSettingDevice.SEAT_REAR_LEFT, BYDAutoSettingDevice.SEAT_REAR_RIGHT)
             } else {
                 listOf(BYDAutoSettingDevice.SEAT_DRIVER, BYDAutoSettingDevice.SEAT_PASSENGER)
@@ -1359,64 +1637,209 @@ object FloatAcWindowManager {
             for (area in areas) {
                 val lvl = setting.getMassageLevel(area)
                 if (lvl in BYDAutoSettingDevice.MASSAGE_LEVEL_OFF..BYDAutoSettingDevice.MASSAGE_LEVEL_3) {
-                    massageLevelMap[area] = lvl
+                    lvlMap[area] = lvl
                 }
                 val mode = setting.getMassageMode(area)
                 if (mode in BYDAutoSettingDevice.MASSAGE_MODE_CLOSE..BYDAutoSettingDevice.MASSAGE_MODE_SHOULDER) {
-                    massageModeMap[area] = mode
+                    modeMap[area] = mode
                 }
             }
         }
-        renderMassageUi()
+        return MassageSnapshot(levelByArea = lvlMap, modeByArea = modeMap)
     }
 
-    private fun syncPurifierState() {
-        val ac = acDevice
+    private fun readPurifierSnapshot(ac: BYDAutoAcDevice): PurifierSnapshot {
         val setting = settingDevice
-        if (ac != null && ac.isAvailable) {
+        var quick: Int? = null
+        var autoClean: Int? = null
+        var antivirus: Int? = null
+        var countdown: Int? = null
+        if (ac.isAvailable) {
             val q = ac.getQuickCleanAirState()
-            if (q >= 0) quickCleanState = q
+            if (q >= 0) quick = q
             val a = ac.getAutoCleanAirState()
-            if (a >= 0) autoCleanState = a
-            antivirusState = ac.getHighTempAntivirusState()
-            antivirusCountdown = ac.getHighTempAntivirusCountDown()
+            if (a >= 0) autoClean = a
+            antivirus = ac.getHighTempAntivirusState()
+            countdown = ac.getHighTempAntivirusCountDown()
         }
+        var pPower: Int? = null
+        var pTime: Int? = null
+        var pDoor: Int? = null
         if (setting != null && setting.isAvailable) {
             val p = setting.getPM25Power()
-            if (p == 0 || p == 1) pm25PowerState = p
+            if (p == 0 || p == 1) pPower = p
             val t = setting.getPM25TimeCheck()
-            if (t == 0 || t == 1) pm25TimeCheckState = t
+            if (t == 0 || t == 1) pTime = t
             val d = setting.getPM25SwitchCheck()
-            if (d == 0 || d == 1) pm25DoorCheckState = d
+            if (d == 0 || d == 1) pDoor = d
         }
-        renderPurifierUi()
+        return PurifierSnapshot(
+            quickCleanState = quick,
+            autoCleanState = autoClean,
+            antivirusState = antivirus,
+            antivirusCountdown = countdown,
+            pm25PowerState = pPower,
+            pm25TimeCheckState = pTime,
+            pm25DoorCheckState = pDoor
+        )
     }
 
-    private fun syncSettingsState() {
+    private fun readSettingsSnapshot(ac: BYDAutoAcDevice): SettingsSnapshot {
         val setting = settingDevice
-        val ac = acDevice
+        var airMode: Int? = null
+        var windLvl: Int? = null
+        var btWind: Int? = null
+        var pauseCycle: Int? = null
+        var tunnelCycle: Int? = null
+        var lockTime: Int? = null
         if (setting != null && setting.isAvailable) {
             val air = setting.getACAutoAir()
-            if (air in 1..2) autoAirMode = air
+            if (air in 1..2) airMode = air
             val wind = setting.getACAutoWindLevel()
-            if (wind in 1..3) autoWindLevel = wind
+            if (wind in 1..3) windLvl = wind
             val bt = setting.getACBTWind()
-            if (bt == 0 || bt == 1) btWindState = bt
+            if (bt == 0 || bt == 1) btWind = bt
             val pause = setting.getACPauseCycle()
-            if (pause == 0 || pause == 1) pauseCycleState = pause
+            if (pause == 0 || pause == 1) pauseCycle = pause
             val tunnel = setting.getACTunnelCycle()
-            if (tunnel == 0 || tunnel == 1) tunnelCycleState = tunnel
-            val lockTime = setting.getRearAcPanelAutoLockTime()
-            if (lockTime in 1..4) rearPanelLockTime = lockTime
+            if (tunnel == 0 || tunnel == 1) tunnelCycle = tunnel
+            val lt = setting.getRearAcPanelAutoLockTime()
+            if (lt in 1..4) lockTime = lt
         }
-        if (ac != null && ac.isAvailable) {
-            val rTime = ac.getAcRemoteCtrlTime()
-            if (rTime in 1..5) remoteCtrlTime = rTime
+        var rTime: Int? = null
+        if (ac.isAvailable) {
+            val rt = ac.getAcRemoteCtrlTime()
+            if (rt in 1..5) rTime = rt
         }
-        renderSettingsUi()
+        return SettingsSnapshot(
+            autoAirMode = airMode,
+            autoWindLevel = windLvl,
+            btWindState = btWind,
+            pauseCycleState = pauseCycle,
+            tunnelCycleState = tunnelCycle,
+            rearPanelLockTime = lockTime,
+            remoteCtrlTime = rTime
+        )
+    }
+
+    private fun applySyncSnapshotOnMain(
+        session: Long,
+        cmdSeq: Long,
+        tabSnapshot: MainTab,
+        ignoreCooldown: Boolean,
+        snapshot: SyncSnapshot
+    ) {
+        if (!isShowing || session != showSessionId.get() || snapshot.reconnectedOnly) return
+        if (cmdSeq != commandSequence.get()) return
+        if (!ignoreCooldown && SystemClock.elapsedRealtime() - lastCommandTime < COMMAND_COOLDOWN_MS) {
+            return
+        }
+
+        val state = VehicleStateManager.getInstance()
+        snapshot.header?.let { h ->
+            if (!h.acAvailable) {
+                renderHeaderUi(state)
+                return
+            }
+            state.acStartState = h.acStartState
+            state.acOutTemp = h.acOutTemp
+            h.pm25InValue?.let { pm25InValue = it }
+            h.pm25OutValue?.let { pm25OutValue = it }
+            h.pm25InLevel?.let { pm25InLevel = it }
+            h.pm25OutLevel?.let { pm25OutLevel = it }
+            h.anionState?.let { anionState = it }
+            renderHeaderUi(state)
+        }
+
+        if (activeTab != tabSnapshot) {
+            requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
+            return
+        }
+
+        when (val tabData = snapshot.tab) {
+            is TabSnapshot.Climate -> {
+                val c = tabData.data
+                state.acStartState = c.acStartState
+                state.acControlMode = c.acControlMode
+                state.acCompressorMode = c.acCompressorMode
+                state.acMaxCooling = c.acMaxCooling
+                state.acTempControlMode = c.acTempControlMode
+                state.acDefrostFront = c.acDefrostFront
+                state.acDefrostRear = c.acDefrostRear
+                state.acCycleMode = c.acCycleMode
+                state.acVentilationState = c.acVentilationState
+                state.acWindMode = c.acWindMode
+                state.acWindLevel = c.acWindLevel
+                state.acDriverTemp = c.acDriverTemp
+                state.acPassengerTemp = c.acPassengerTemp
+                state.rearAcStartState = c.rearAcStartState
+                state.rearAcControlMode = c.rearAcControlMode
+                state.rearAcWindLevel = c.rearAcWindLevel
+                state.rearAcWindMode = c.rearAcWindMode
+                state.rearAcTemp = c.rearAcTemp
+                rearMaxWindLevel = c.rearMaxWindLevel
+                state.rearAcLockState = c.rearAcLockState
+                renderClimateUi()
+            }
+            is TabSnapshot.SeatThermal -> {
+                val s = tabData.data
+                s.acDefrostRear?.let { state.acDefrostRear = it }
+                s.steeringHeatState?.let { steeringHeatState = it }
+                s.seatVentByArea.forEach { (area, vent) ->
+                    if (vent in BYDAutoSettingDevice.SEAT_STATE_OFF..BYDAutoSettingDevice.SEAT_STATE_HIGH) {
+                        state.setSeatVent(area, vent)
+                    }
+                }
+                s.seatHeatByArea.forEach { (area, heat) ->
+                    if (AcPanelLogic.shouldAcceptSeatHeatReadback(state.getSeatHeat(area), heat)) {
+                        state.setSeatHeat(area, heat)
+                    }
+                }
+                renderSeatThermalUi()
+            }
+            is TabSnapshot.Massage -> {
+                val m = tabData.data
+                m.levelByArea.forEach { (area, lvl) -> massageLevelMap[area] = lvl }
+                m.modeByArea.forEach { (area, mode) -> massageModeMap[area] = mode }
+                renderMassageUi()
+            }
+            is TabSnapshot.Purifier -> {
+                val p = tabData.data
+                p.quickCleanState?.let { quickCleanState = it }
+                p.autoCleanState?.let { autoCleanState = it }
+                p.antivirusState?.let { antivirusState = it }
+                p.antivirusCountdown?.let { antivirusCountdown = it }
+                p.pm25PowerState?.let { pm25PowerState = it }
+                p.pm25TimeCheckState?.let { pm25TimeCheckState = it }
+                p.pm25DoorCheckState?.let { pm25DoorCheckState = it }
+                renderPurifierUi()
+            }
+            is TabSnapshot.Settings -> {
+                val st = tabData.data
+                st.autoAirMode?.let { autoAirMode = it }
+                st.autoWindLevel?.let { autoWindLevel = it }
+                st.btWindState?.let { btWindState = it }
+                st.pauseCycleState?.let { pauseCycleState = it }
+                st.tunnelCycleState?.let { tunnelCycleState = it }
+                st.rearPanelLockTime?.let { rearPanelLockTime = it }
+                st.remoteCtrlTime?.let { remoteCtrlTime = it }
+                renderSettingsUi()
+            }
+            null -> Unit
+        }
     }
 
     // ==================== UI 渲染 ====================
+
+    private fun renderActiveTabUi() {
+        when (activeTab) {
+            MainTab.CLIMATE -> renderClimateUi()
+            MainTab.SEAT_THERMAL -> renderSeatThermalUi()
+            MainTab.MASSAGE -> renderMassageUi()
+            MainTab.PURIFIER -> renderPurifierUi()
+            MainTab.SETTINGS -> renderSettingsUi()
+        }
+    }
 
     private fun applyTabSelection(selected: MainTab) {
         activeTab = selected
@@ -1800,113 +2223,5 @@ object FloatAcWindowManager {
             val bg = if (idx == 0) R.drawable.bg_ac_segment_off_selected else activeBg
             styleSegmentChoice(tv, idx == activeIdx, bg)
         }
-    }
-
-    private fun clearViewRefs() {
-        floatView = null
-        tvHeaderPm25 = null
-        tvHeaderOutTemp = null
-        tvHeaderAcStatus = null
-        tabContainers = emptyMap()
-        tabIcons = emptyMap()
-        tabTexts = emptyMap()
-        pageViews = emptyMap()
-
-        tvSubtabClimateFront = null
-        indSubtabClimateFront = null
-        tvSubtabClimateRear = null
-        indSubtabClimateRear = null
-        llClimateFrontPills = null
-        llClimateRearPills = null
-        btnClimateFrontPower = null
-        tvClimateFrontPower = null
-        btnClimateFrontAuto = null
-        btnClimateFrontAc = null
-        btnClimateFrontMax = null
-        tvClimateFrontMax = null
-        btnClimateFrontDual = null
-        btnClimateFrontDefrost = null
-        tvClimateFrontDefrost = null
-        btnClimateRearDefrost = null
-        tvClimateRearDefrost = null
-        btnClimateCycle = null
-        ivClimateCycle = null
-        btnClimateVentilation = null
-        btnClimateRearPower = null
-        tvClimateRearPower = null
-        btnClimateRearAuto = null
-        btnClimateRearLock = null
-        tvTempLeftPrev = null
-        tvTempLeftCurrent = null
-        tvTempLeftNext = null
-        tvTempLeftLabel = null
-        tvTempRightPrev = null
-        tvTempRightCurrent = null
-        tvTempRightNext = null
-        tvTempRightLabel = null
-        acAirflowView = null
-        btnClimateAnion = null
-        btnWindDirDefrost = null
-        btnWindDirFace = null
-        btnWindDirFoot = null
-        windLevelBar = null
-        tvWindLevelValue = null
-
-        tvSubtabSeatFront = null
-        indSubtabSeatFront = null
-        tvSubtabSeatRear = null
-        indSubtabSeatRear = null
-        llSeatFrontExtras = null
-        btnSteeringHeatOff = null
-        btnSteeringHeatOn = null
-        btnMirrorDefrostOff = null
-        btnMirrorDefrostOn = null
-        tvSeatLeftTitle = null
-        tvSeatRightTitle = null
-        cabinSeatsView = null
-        seatLeftHeatBtns = emptyList()
-        seatLeftVentBtns = emptyList()
-        seatRightHeatBtns = emptyList()
-        seatRightVentBtns = emptyList()
-
-        subtabMassageFront = null
-        subtabMassageRear = null
-        tvMassageLeftLabel = null
-        tvMassageRightLabel = null
-        ivMassageChairLeft = null
-        ivMassageChairRight = null
-        massageLeftLevelBtns = emptyList()
-        massageRightLevelBtns = emptyList()
-        massageLeftModeMap = emptyMap()
-        massageRightModeMap = emptyMap()
-
-        tvPm25InValue = null
-        tvPm25InLevel = null
-        tvPm25OutValue = null
-        tvPm25OutLevel = null
-        btnPurifierQuick = null
-        tvPurifierQuickSub = null
-        btnPurifierAuto = null
-        tvPurifierAutoSub = null
-        btnPurifierAnion = null
-        tvPurifierAnionSub = null
-        tvAntivirusStatus = null
-        btnPm25Power = null
-        btnPm25TimeCheck = null
-        btnPm25DoorCheck = null
-
-        btnAutoAirEco = null
-        btnAutoAirComfort = null
-        btnAutoWindSmall = null
-        btnAutoWindMedium = null
-        btnAutoWindLarge = null
-        btnBtWindOff = null
-        btnBtWindOn = null
-        btnPauseCycleOff = null
-        btnPauseCycleOn = null
-        btnTunnelCycleOff = null
-        btnTunnelCycleOn = null
-        rearLockTimeBtns = emptyMap()
-        remoteTimeBtns = emptyMap()
     }
 }

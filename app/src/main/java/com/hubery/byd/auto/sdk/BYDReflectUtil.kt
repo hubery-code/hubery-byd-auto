@@ -1,10 +1,12 @@
 package com.hubery.byd.auto.sdk
 
 import android.content.Context
+import android.util.Log
 import com.hubery.byd.auto.FakeContext
 import com.hubery.byd.auto.util.FileLogger
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * BYD SDK 反射工具类
@@ -14,6 +16,31 @@ import java.lang.reflect.Method
  */
 object BYDReflectUtil {
     private const val TAG = "BYDReflectUtil"
+
+    private data class MethodKey(
+        val clazz: Class<*>,
+        val name: String,
+        val paramCount: Int,
+        val isIntParams: Boolean
+    )
+
+    private val methodCache = ConcurrentHashMap<MethodKey, Method>()
+
+    private fun resolveIntMethod(clazz: Class<*>, methodName: String, paramCount: Int): Method {
+        val key = MethodKey(clazz, methodName, paramCount, isIntParams = true)
+        return methodCache.getOrPut(key) {
+            val intType = Int::class.javaPrimitiveType!!
+            val paramTypes = Array<Class<*>>(paramCount) { intType }
+            clazz.getMethod(methodName, *paramTypes)
+        }
+    }
+
+    private fun resolveZeroArgMethod(clazz: Class<*>, methodName: String): Method {
+        val key = MethodKey(clazz, methodName, paramCount = 0, isIntParams = false)
+        return methodCache.getOrPut(key) {
+            clazz.getMethod(methodName)
+        }
+    }
 
     /**
      * 获取 BYDAutoDevice 实例（通过反射调用 getInstance）
@@ -104,9 +131,9 @@ object BYDReflectUtil {
             return -1
         }
         return try {
-            FileLogger.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            val result = target.javaClass.getMethod(methodName).invoke(target) as Int
-            FileLogger.d(TAG, "[callIntMethod]   -> result=$result")
+            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName() ...")
+            val result = resolveIntMethod(target.javaClass, methodName, 0).invoke(target) as Int
+            Log.d(TAG, "[callIntMethod]   -> result=$result")
             result
         } catch (e: NoSuchMethodException) {
             FileLogger.e(
@@ -142,9 +169,9 @@ object BYDReflectUtil {
             return -1
         }
         return try {
-            FileLogger.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1) ...")
-            val result = target.javaClass.getMethod(methodName, Int::class.javaPrimitiveType).invoke(target, arg1) as Int
-            FileLogger.d(TAG, "[callIntMethod]   -> result=$result")
+            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1) ...")
+            val result = resolveIntMethod(target.javaClass, methodName, 1).invoke(target, arg1) as Int
+            Log.d(TAG, "[callIntMethod]   -> result=$result")
             result
         } catch (e: NoSuchMethodException) {
             FileLogger.e(
@@ -180,13 +207,9 @@ object BYDReflectUtil {
             return -1
         }
         return try {
-            FileLogger.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2) ...")
-            val result = target.javaClass.getMethod(
-                methodName,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).invoke(target, arg1, arg2) as Int
-            FileLogger.d(TAG, "[callIntMethod]   -> result=$result")
+            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2) ...")
+            val result = resolveIntMethod(target.javaClass, methodName, 2).invoke(target, arg1, arg2) as Int
+            Log.d(TAG, "[callIntMethod]   -> result=$result")
             result
         } catch (e: NoSuchMethodException) {
             FileLogger.e(
@@ -222,14 +245,9 @@ object BYDReflectUtil {
             return -1
         }
         return try {
-            FileLogger.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3) ...")
-            val result = target.javaClass.getMethod(
-                methodName,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).invoke(target, arg1, arg2, arg3) as Int
-            FileLogger.d(TAG, "[callIntMethod]   -> result=$result")
+            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3) ...")
+            val result = resolveIntMethod(target.javaClass, methodName, 3).invoke(target, arg1, arg2, arg3) as Int
+            Log.d(TAG, "[callIntMethod]   -> result=$result")
             result
         } catch (e: NoSuchMethodException) {
             FileLogger.e(
@@ -265,15 +283,9 @@ object BYDReflectUtil {
             return -1
         }
         return try {
-            FileLogger.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3, $arg4) ...")
-            val result = target.javaClass.getMethod(
-                methodName,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).invoke(target, arg1, arg2, arg3, arg4) as Int
-            FileLogger.d(TAG, "[callIntMethod]   -> result=$result")
+            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3, $arg4) ...")
+            val result = resolveIntMethod(target.javaClass, methodName, 4).invoke(target, arg1, arg2, arg3, arg4) as Int
+            Log.d(TAG, "[callIntMethod]   -> result=$result")
             result
         } catch (e: NoSuchMethodException) {
             FileLogger.e(
@@ -344,9 +356,9 @@ object BYDReflectUtil {
             return
         }
         try {
-            FileLogger.d(TAG, "[callVoidMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            target.javaClass.getMethod(methodName).invoke(target)
-            FileLogger.d(TAG, "[callVoidMethod]   -> done")
+            Log.d(TAG, "[callVoidMethod] ${target.javaClass.simpleName}.$methodName() ...")
+            resolveZeroArgMethod(target.javaClass, methodName).invoke(target)
+            Log.d(TAG, "[callVoidMethod]   -> done")
         } catch (e: Exception) {
             FileLogger.e(TAG, "[callVoidMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}", e)
         }
@@ -362,9 +374,9 @@ object BYDReflectUtil {
             return null
         }
         return try {
-            FileLogger.d(TAG, "[callObjectMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            val result = target.javaClass.getMethod(methodName).invoke(target)
-            FileLogger.d(TAG, "[callObjectMethod]   -> result=$result")
+            Log.d(TAG, "[callObjectMethod] ${target.javaClass.simpleName}.$methodName() ...")
+            val result = resolveZeroArgMethod(target.javaClass, methodName).invoke(target)
+            Log.d(TAG, "[callObjectMethod]   -> result=$result")
             result
         } catch (e: Exception) {
             FileLogger.e(TAG, "[callObjectMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}", e)

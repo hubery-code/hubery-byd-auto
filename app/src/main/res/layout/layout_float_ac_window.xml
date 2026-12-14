@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.hubery.byd.auto.ui.view.TouchTrackingFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/fl_ac_overlay_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -12,7 +12,7 @@
         android:layout_height="match_parent"
         android:background="#8C05090F" />
 
-    <!-- 主浮层卡片：底部留出 72dp 保证自定义导航栏完整可用 -->
+    <!-- 主浮层卡片：默认留 10dp 底部空隙（WindowManager 已排除导航栏区域），沉浸模式重叠部分由 FloatAcWindowManager 动态补齐 -->
     <LinearLayout
         android:id="@+id/cl_root_layout"
         android:layout_width="match_parent"
@@ -20,7 +20,7 @@
         android:layout_marginStart="18dp"
         android:layout_marginTop="14dp"
         android:layout_marginEnd="18dp"
-        android:layout_marginBottom="72dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_ac_overlay_card"
         android:clickable="true"
         android:focusable="true"
@@ -285,4 +285,4 @@
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>
-</FrameLayout>
+</com.hubery.byd.auto.ui.view.TouchTrackingFrameLayout>

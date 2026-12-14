@@ -21,6 +21,32 @@ data class WindDirections(
  */
 object AcPanelLogic {
 
+    const val AUTO_HIDE_DELAY_MS = 5_000L
+    const val DEFAULT_NAV_BAR_GAP_DP = 10
+
+    /**
+     * 根据悬浮层窗口底边与导航栏顶边的屏幕坐标计算卡片底部外边距，
+     * 避免系统已排除导航栏区域时再叠加大块空白，同时兼容沉浸模式下的重叠避让。
+     */
+    fun computeCardBottomMarginPx(
+        overlayBottomY: Int,
+        navBarTopY: Int?,
+        navBarHeightPx: Int,
+        gapPx: Int
+    ): Int {
+        val safeGap = gapPx.coerceAtLeast(0)
+        if (navBarTopY == null || overlayBottomY <= 0 || navBarTopY <= 0) {
+            return safeGap
+        }
+        val rawOverlap = (overlayBottomY - navBarTopY).coerceAtLeast(0)
+        val boundedOverlap = if (navBarHeightPx > 0) {
+            rawOverlap.coerceAtMost(navBarHeightPx)
+        } else {
+            rawOverlap
+        }
+        return boundedOverlap + safeGap
+    }
+
     fun decodeWindMode(mode: Int): WindDirections = when (mode) {
         BYDAutoAcDevice.AC_WINDMODE_FACE -> WindDirections(face = true, foot = false, defrost = false)
         BYDAutoAcDevice.AC_WINDMODE_FACEFOOT -> WindDirections(face = true, foot = true, defrost = false)
