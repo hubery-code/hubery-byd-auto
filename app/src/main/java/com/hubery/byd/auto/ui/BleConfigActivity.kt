@@ -29,6 +29,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.BodyworkActionManager
 import com.hubery.byd.auto.manager.BluetoothKeyManager
+import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_MINIMAL_AC_PANEL
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_COMPANY
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_HOME
 import com.hubery.byd.auto.manager.KeyDeviceClassifier
@@ -1218,6 +1219,7 @@ class BleConfigActivity : BaseActivity() {
                     ActionOption("取消强制横屏", 41),
                     ActionOption("显示/隐藏底部导航栏", 50),
                     ActionOption("打开/关闭空调悬浮窗", 150),
+                    ActionOption("调起/隐藏极简空调面板", CMD_MINIMAL_AC_PANEL),
                     ActionOption("分屏", 60),
                     ActionOption("打开三方应用", CMD_OPEN_APP)
                 )

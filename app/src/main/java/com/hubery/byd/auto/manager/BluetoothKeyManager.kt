@@ -13,6 +13,7 @@ object BluetoothKeyManager {
     private const val PREFS_NAME = "BluetoothKeyMappings"
     const val CMD_NAVIGATE_HOME = 160
     const val CMD_NAVIGATE_COMPANY = 161
+    const val CMD_MINIMAL_AC_PANEL = 151
     
     // In-memory mapping from (DeviceName_KeyCode) -> CommandId
     private val keyMappings = ConcurrentHashMap<String, Int>()
@@ -303,6 +304,9 @@ object BluetoothKeyManager {
                 }
                 150 -> {
                     appContext?.let { com.hubery.byd.auto.manager.FloatAcWindowManager.toggle(it) }
+                }
+                CMD_MINIMAL_AC_PANEL -> {
+                    appContext?.let { FloatMinimalAcWindowManager.toggle(it) }
                 }
                 CMD_NAVIGATE_HOME -> {
                     appContext?.let { MapNavigationManager.navigateHome(it) }

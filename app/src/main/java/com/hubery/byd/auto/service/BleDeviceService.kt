@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.hubery.byd.auto.manager.BodyworkActionManager
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.manager.BluetoothKeyManager
+import com.hubery.byd.auto.manager.FloatMinimalAcWindowManager
 import com.hubery.byd.auto.manager.MapNavigationManager
 import com.hubery.byd.auto.util.FileLogger
 import java.nio.charset.StandardCharsets
@@ -243,6 +244,9 @@ class BleDeviceService : Service() {
                 }
                 BluetoothKeyManager.CMD_NAVIGATE_COMPANY -> {
                     MapNavigationManager.navigateToCompany(applicationContext)
+                }
+                BluetoothKeyManager.CMD_MINIMAL_AC_PANEL -> {
+                    FloatMinimalAcWindowManager.toggle(applicationContext)
                 }
                 else -> FileLogger.w(TAG, "Unknown BLE action ID: $cmdId")
             }

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.hubery.byd.auto.manager.FloatAcWindowManager
+import com.hubery.byd.auto.manager.FloatMinimalAcWindowManager
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.manager.PanoramaKeyManager
 import com.hubery.byd.auto.util.FileLogger
@@ -95,6 +96,9 @@ class NavBarAccessibilityService : AccessibilityService() {
         // 360 全景显示时，方向盘方向键优先交给全景应用控制视角；
         // 外接蓝牙按键和全景退出后的按键继续走下面的原有映射。
         if (PanoramaKeyManager.handleKeyEvent(this, event)) {
+            return true
+        }
+        if (FloatMinimalAcWindowManager.handleDirectionalKeyEvent(event)) {
             return true
         }
         if (FloatAcWindowManager.handleDirectionalKeyEvent(event)) {

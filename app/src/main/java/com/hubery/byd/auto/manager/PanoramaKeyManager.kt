@@ -131,20 +131,24 @@ object PanoramaKeyManager {
                 ) {
                     return
                 }
+                if (isPanoramaVisible(service)) {
+                    if (now - lastVolumeKeyAt < 120L) {
+                        return
+                    }
+                    lastVolumeKeyAt = now
+                    val uiKey = PanoramaKeyPolicy.uiKeyForVolumeChange(newVolume > previousVolume)
+                    sendPanoramaKey(service, streamType, uiKey)
+                    restoreVolume(service, streamType, previousVolume)
+                    return
+                }
+                if (FloatMinimalAcWindowManager.handleVolumeKeyChange(newVolume > previousVolume)) {
+                    restoreVolume(service, streamType, previousVolume)
+                    return
+                }
                 if (FloatAcWindowManager.handleVolumeKeyChange(newVolume > previousVolume)) {
                     restoreVolume(service, streamType, previousVolume)
                     return
                 }
-                if (!isPanoramaVisible(service)) {
-                    return
-                }
-                if (now - lastVolumeKeyAt < 120L) {
-                    return
-                }
-                lastVolumeKeyAt = now
-                val uiKey = PanoramaKeyPolicy.uiKeyForVolumeChange(newVolume > previousVolume)
-                sendPanoramaKey(service, streamType, uiKey)
-                restoreVolume(service, streamType, previousVolume)
             }
         }
         try {

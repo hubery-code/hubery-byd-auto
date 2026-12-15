@@ -364,6 +364,7 @@ object FloatAcWindowManager {
             runCatching { ensureDevicesReady(appCtx) }
                 .onFailure { FileLogger.w(TAG, "Prewarm device init failed: ${it.message}") }
         }
+        FloatMinimalAcWindowManager.prewarm(appCtx)
     }
 
     fun show(context: Context) {
@@ -372,6 +373,7 @@ object FloatAcWindowManager {
             handler.post { show(appCtx) }
             return
         }
+        FloatMinimalAcWindowManager.hide()
         if (isShowing) return
 
         try {
