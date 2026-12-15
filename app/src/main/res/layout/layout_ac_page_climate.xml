@@ -9,7 +9,7 @@
     <!-- 顶部子标签：前排 / 后排 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="32dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="8dp">
@@ -72,8 +72,8 @@
     <LinearLayout
         android:id="@+id/ll_climate_front_pills"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="42dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -81,7 +81,7 @@
         <LinearLayout
             android:id="@+id/btn_climate_front_power"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -111,7 +111,7 @@
         <TextView
             android:id="@+id/btn_climate_front_auto"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -127,7 +127,7 @@
         <TextView
             android:id="@+id/btn_climate_front_ac"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -143,7 +143,7 @@
         <LinearLayout
             android:id="@+id/btn_climate_front_max"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -173,7 +173,7 @@
         <TextView
             android:id="@+id/btn_climate_front_dual"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -189,7 +189,7 @@
         <LinearLayout
             android:id="@+id/btn_climate_front_defrost"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -219,7 +219,7 @@
         <LinearLayout
             android:id="@+id/btn_climate_rear_defrost"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -249,7 +249,7 @@
         <FrameLayout
             android:id="@+id/btn_climate_cycle"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
@@ -259,7 +259,7 @@
             <ImageView
                 android:id="@+id/iv_climate_cycle"
                 android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_ac_cycle_in" />
         </FrameLayout>
@@ -268,7 +268,7 @@
         <TextView
             android:id="@+id/btn_climate_ventilation"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_weight="1"
             android:background="@drawable/bg_ac_pill_off"
             android:clickable="true"
@@ -284,7 +284,7 @@
     <LinearLayout
         android:id="@+id/ll_climate_rear_pills"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="40dp"
         android:layout_marginTop="6dp"
         android:gravity="center"
         android:orientation="horizontal"
@@ -292,8 +292,8 @@
 
         <LinearLayout
             android:id="@+id/btn_climate_rear_power"
-            android:layout_width="124dp"
-            android:layout_height="40dp"
+            android:layout_width="112dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="18dp"
             android:background="@drawable/bg_ac_pill_off"
             android:clickable="true"
@@ -320,8 +320,8 @@
 
         <TextView
             android:id="@+id/btn_climate_rear_auto"
-            android:layout_width="124dp"
-            android:layout_height="40dp"
+            android:layout_width="112dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="18dp"
             android:background="@drawable/bg_ac_pill_off"
             android:clickable="true"
@@ -335,7 +335,7 @@
         <TextView
             android:id="@+id/btn_climate_rear_lock"
             android:layout_width="136dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_ac_pill_off"
             android:clickable="true"
             android:focusable="true"
@@ -358,29 +358,29 @@
         <!-- 左侧温区（主驾 / 后排左） -->
         <LinearLayout
             android:id="@+id/ll_temp_left_column"
-            android:layout_width="124dp"
+            android:layout_width="112dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical">
 
             <FrameLayout
                 android:id="@+id/btn_temp_left_up"
-                android:layout_width="76dp"
-                android:layout_height="34dp"
+                android:layout_width="68dp"
+                android:layout_height="30dp"
                 android:clickable="true"
                 android:focusable="true">
 
                 <ImageView
                     android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_ac_temp_up" />
             </FrameLayout>
 
             <TextView
                 android:id="@+id/tv_temp_left_prev"
-                android:layout_width="76dp"
-                android:layout_height="22dp"
+                android:layout_width="68dp"
+                android:layout_height="20dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -401,7 +401,7 @@
                     android:includeFontPadding="false"
                     android:text="26"
                     android:textColor="#FFFFFF"
-                    android:textSize="34sp"
+                    android:textSize="32sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -417,8 +417,8 @@
 
             <TextView
                 android:id="@+id/tv_temp_left_next"
-                android:layout_width="76dp"
-                android:layout_height="22dp"
+                android:layout_width="68dp"
+                android:layout_height="20dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -428,14 +428,14 @@
 
             <FrameLayout
                 android:id="@+id/btn_temp_left_down"
-                android:layout_width="76dp"
-                android:layout_height="34dp"
+                android:layout_width="68dp"
+                android:layout_height="30dp"
                 android:clickable="true"
                 android:focusable="true">
 
                 <ImageView
                     android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_ac_temp_down" />
             </FrameLayout>
@@ -464,10 +464,10 @@
             <!-- 负离子圆形开关（前排显示，后排隐藏） -->
             <TextView
                 android:id="@+id/btn_climate_anion"
-                android:layout_width="60dp"
-                android:layout_height="60dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:layout_gravity="start|center_vertical"
-                android:layout_marginStart="20dp"
+                android:layout_marginStart="12dp"
                 android:background="@drawable/bg_ac_circle_off"
                 android:clickable="true"
                 android:focusable="true"
@@ -482,15 +482,15 @@
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:layout_gravity="start|center_vertical"
-                android:layout_marginStart="102dp"
+                android:layout_marginStart="88dp"
                 android:gravity="center"
                 android:orientation="vertical">
 
                 <FrameLayout
                     android:id="@+id/btn_wind_dir_defrost"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginBottom="10dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_ac_circle_off"
                     android:clickable="true"
                     android:focusable="true">
@@ -504,9 +504,9 @@
 
                 <FrameLayout
                     android:id="@+id/btn_wind_dir_face"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginBottom="10dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_ac_circle_off"
                     android:clickable="true"
                     android:focusable="true">
@@ -520,8 +520,8 @@
 
                 <FrameLayout
                     android:id="@+id/btn_wind_dir_foot"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_ac_circle_off"
                     android:clickable="true"
                     android:focusable="true">
@@ -538,29 +538,29 @@
         <!-- 右侧温区（副驾 / 后排右） -->
         <LinearLayout
             android:id="@+id/ll_temp_right_column"
-            android:layout_width="124dp"
+            android:layout_width="112dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical">
 
             <FrameLayout
                 android:id="@+id/btn_temp_right_up"
-                android:layout_width="76dp"
-                android:layout_height="34dp"
+                android:layout_width="68dp"
+                android:layout_height="30dp"
                 android:clickable="true"
                 android:focusable="true">
 
                 <ImageView
                     android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_ac_temp_up" />
             </FrameLayout>
 
             <TextView
                 android:id="@+id/tv_temp_right_prev"
-                android:layout_width="76dp"
-                android:layout_height="22dp"
+                android:layout_width="68dp"
+                android:layout_height="20dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -581,7 +581,7 @@
                     android:includeFontPadding="false"
                     android:text="26"
                     android:textColor="#FFFFFF"
-                    android:textSize="34sp"
+                    android:textSize="32sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -597,8 +597,8 @@
 
             <TextView
                 android:id="@+id/tv_temp_right_next"
-                android:layout_width="76dp"
-                android:layout_height="22dp"
+                android:layout_width="68dp"
+                android:layout_height="20dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
@@ -608,14 +608,14 @@
 
             <FrameLayout
                 android:id="@+id/btn_temp_right_down"
-                android:layout_width="76dp"
-                android:layout_height="34dp"
+                android:layout_width="68dp"
+                android:layout_height="30dp"
                 android:clickable="true"
                 android:focusable="true">
 
                 <ImageView
                     android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_ac_temp_down" />
             </FrameLayout>
@@ -633,10 +633,10 @@
 
     <!-- 底部风量控制条 -->
     <LinearLayout
-        android:layout_width="460dp"
-        android:layout_height="46dp"
+        android:layout_width="420dp"
+        android:layout_height="44dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:background="@drawable/bg_ac_segment_track"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -646,7 +646,7 @@
         <FrameLayout
             android:id="@+id/btn_wind_level_down"
             android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_height="30dp"
             android:clickable="true"
             android:focusable="true">
 
@@ -674,14 +674,14 @@
 
             <ImageView
                 android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_height="20dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_ac_fan" />
         </FrameLayout>
 
         <TextView
             android:id="@+id/tv_wind_level_value"
-            android:layout_width="44dp"
+            android:layout_width="40dp"
             android:layout_height="wrap_content"
             android:gravity="end|center_vertical"
             android:text="1档"

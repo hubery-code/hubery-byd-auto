@@ -10,25 +10,22 @@
         android:id="@+id/v_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#8C05090F" />
+        android:background="#3305090F" />
 
-    <!-- 主浮层卡片：默认留 10dp 底部空隙（WindowManager 已排除导航栏区域），沉浸模式重叠部分由 FloatAcWindowManager 动态补齐 -->
+    <!-- 紧凑半透明主卡片：实际尺寸与导航栏避让由 FloatAcWindowManager 按屏幕动态计算 -->
     <LinearLayout
         android:id="@+id/cl_root_layout"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginStart="18dp"
-        android:layout_marginTop="14dp"
-        android:layout_marginEnd="18dp"
-        android:layout_marginBottom="10dp"
+        android:layout_width="1280dp"
+        android:layout_height="548dp"
+        android:layout_gravity="center"
         android:background="@drawable/bg_ac_overlay_card"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
         <!-- 顶部紧凑状态栏 -->
         <LinearLayout
@@ -116,11 +113,11 @@
             <!-- 左侧 5 项功能导航栏 -->
             <LinearLayout
                 android:id="@+id/ll_sidebar"
-                android:layout_width="104dp"
+                android:layout_width="92dp"
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingEnd="8dp">
+                android:paddingEnd="6dp">
 
                 <LinearLayout
                     android:id="@+id/tab_climate"
@@ -271,7 +268,7 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:paddingStart="12dp">
+                android:paddingStart="10dp">
 
                 <include layout="@layout/layout_ac_page_climate" />
 

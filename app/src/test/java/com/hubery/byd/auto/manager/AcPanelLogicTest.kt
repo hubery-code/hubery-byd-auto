@@ -146,6 +146,31 @@ class AcPanelLogicTest {
     }
 
     @Test
+    fun `computeCardLayoutPx keeps compact card centered above navigation`() {
+        val layout = AcPanelLogic.computeCardLayoutPx(
+            rootWidth = 1920,
+            rootHeight = 720,
+            navBarTopInRoot = 648,
+            topGapPx = 14,
+            bottomGapPx = 10
+        )
+        assertEquals(1305, layout.width)
+        assertEquals(547, layout.height)
+        assertEquals(52, layout.topMargin)
+
+        val constrained = AcPanelLogic.computeCardLayoutPx(
+            rootWidth = 1000,
+            rootHeight = 400,
+            navBarTopInRoot = 200,
+            topGapPx = 14,
+            bottomGapPx = 10
+        )
+        assertEquals(680, constrained.width)
+        assertEquals(176, constrained.height)
+        assertEquals(14, constrained.topMargin)
+    }
+
+    @Test
     fun `computeCardBottomMarginPx avoids double margin and handles immersive overlap`() {
         val gap = 30
         val navHeight = 180

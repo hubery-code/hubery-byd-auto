@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -166,6 +167,8 @@ object FloatAcWindowManager {
     private var lastInteractionTime = 0L
     @Volatile
     private var lastCommandTime = 0L
+    @Volatile
+    private var lastClimateVolumeKeyAt = 0L
 
     // 当前页签与子页签状态
     private var activeTab = MainTab.CLIMATE
@@ -393,7 +396,7 @@ object FloatAcWindowManager {
             lastCommandTime = 0L
             resetAutoHideTimer()
 
-            root.post { updateCardBottomMargin() }
+            root.post { updateCardLayout() }
 
             requestAsyncSync(ignoreCooldown = true, forceResyncIfBusy = true)
             handler.removeCallbacks(syncRunnable)
@@ -436,6 +439,46 @@ object FloatAcWindowManager {
         if (isShowing) hide() else show(context)
     }
 
+    fun handleDirectionalKeyEvent(event: KeyEvent): Boolean {
+        if (!canHandleClimateKeys()) return false
+        val action = AcPanelKeyPolicy.actionFor(event.keyCode) ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+            ) {
+                lastClimateVolumeKeyAt = SystemClock.elapsedRealtime()
+            }
+            when (action) {
+                AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(isLeft = true, delta = +1)
+                AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(isLeft = true, delta = -1)
+                AcPanelKeyPolicy.Action.FAN_DOWN -> stepWindLevelBy(delta = -1)
+                AcPanelKeyPolicy.Action.FAN_UP -> stepWindLevelBy(delta = +1)
+            }
+        }
+        return true
+    }
+
+    fun handleVolumeKeyChange(volumeIncreased: Boolean): Boolean {
+        if (!canHandleClimateKeys()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastClimateVolumeKeyAt >= 250L) {
+            stepTemperature(isLeft = true, delta = if (volumeIncreased) +1 else -1)
+        }
+        lastClimateVolumeKeyAt = now
+        return true
+    }
+
+    private fun canHandleClimateKeys(): Boolean {
+        return isShowing && activeTab == MainTab.CLIMATE && !BluetoothKeyManager.isListeningMode
+    }
+
+    private fun stepWindLevelBy(delta: Int) {
+        val state = VehicleStateManager.getInstance()
+        val current = if (isClimateRear) state.rearAcWindLevel else state.acWindLevel
+        val max = if (isClimateRear) rearMaxWindLevel else 7
+        applyWindLevel((current + delta).coerceIn(1, max))
+    }
+
     private fun createLayoutParams(): WindowManager.LayoutParams {
         return WindowManager.LayoutParams().apply {
             type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -461,7 +504,7 @@ object FloatAcWindowManager {
         inflated.onUserInteraction = { resetAutoHideTimer() }
         inflated.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (isShowing) {
-                updateCardBottomMargin()
+                updateCardLayout()
             }
         }
 
@@ -482,25 +525,36 @@ object FloatAcWindowManager {
         }
     }
 
-    private fun updateCardBottomMargin() {
+    private fun updateCardLayout() {
         val root = floatView ?: return
         val card = cardContainer ?: return
-        if (!root.isAttachedToWindow || root.height <= 0) return
+        if (!root.isAttachedToWindow || root.width <= 0 || root.height <= 0) return
 
         val params = card.layoutParams as? FrameLayout.LayoutParams ?: return
         val rootLoc = IntArray(2)
         root.getLocationOnScreen(rootLoc)
-        val overlayBottomY = rootLoc[1] + root.height
         val navBounds = FloatNavBarManager.getNavBarTopAndHeightOnScreen()
-        val gapPx = (AcPanelLogic.DEFAULT_NAV_BAR_GAP_DP * root.resources.displayMetrics.density).toInt()
-        val desiredBottomMargin = AcPanelLogic.computeCardBottomMarginPx(
-            overlayBottomY = overlayBottomY,
-            navBarTopY = navBounds?.first,
-            navBarHeightPx = navBounds?.second ?: 0,
-            gapPx = gapPx
+        val navBarTopInRoot = navBounds?.let { it.first - rootLoc[1] }
+        val density = root.resources.displayMetrics.density
+        val topGapPx = (14 * density).toInt()
+        val bottomGapPx = (AcPanelLogic.DEFAULT_NAV_BAR_GAP_DP * density).toInt()
+        val layout = AcPanelLogic.computeCardLayoutPx(
+            rootWidth = root.width,
+            rootHeight = root.height,
+            navBarTopInRoot = navBarTopInRoot,
+            topGapPx = topGapPx,
+            bottomGapPx = bottomGapPx
         )
-        if (params.bottomMargin != desiredBottomMargin) {
-            params.bottomMargin = desiredBottomMargin
+        val gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        if (params.width != layout.width ||
+            params.height != layout.height ||
+            params.topMargin != layout.topMargin ||
+            params.gravity != gravity
+        ) {
+            params.width = layout.width
+            params.height = layout.height
+            params.topMargin = layout.topMargin
+            params.gravity = gravity
             card.layoutParams = params
         }
     }

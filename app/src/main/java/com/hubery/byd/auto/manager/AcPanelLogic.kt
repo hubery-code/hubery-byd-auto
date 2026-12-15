@@ -23,6 +23,37 @@ object AcPanelLogic {
 
     const val AUTO_HIDE_DELAY_MS = 5_000L
     const val DEFAULT_NAV_BAR_GAP_DP = 10
+    const val CARD_WIDTH_RATIO = 0.68f
+    const val CARD_HEIGHT_RATIO = 0.76f
+
+    data class CardLayout(
+        val width: Int,
+        val height: Int,
+        val topMargin: Int
+    )
+
+    /**
+     * 计算紧凑悬浮卡片尺寸与顶部位置，并在导航栏上方留出安全间距。
+     */
+    fun computeCardLayoutPx(
+        rootWidth: Int,
+        rootHeight: Int,
+        navBarTopInRoot: Int?,
+        topGapPx: Int,
+        bottomGapPx: Int
+    ): CardLayout {
+        val safeRootWidth = rootWidth.coerceAtLeast(1)
+        val safeRootHeight = rootHeight.coerceAtLeast(1)
+        val safeTopGap = topGapPx.coerceAtLeast(0)
+        val safeBottomGap = bottomGapPx.coerceAtLeast(0)
+        val safeNavTop = navBarTopInRoot?.coerceIn(0, safeRootHeight) ?: safeRootHeight
+        val availableBottom = (safeNavTop - safeBottomGap).coerceAtLeast(safeTopGap + 1)
+        val maxCardHeight = (availableBottom - safeTopGap).coerceAtLeast(1)
+        val width = (safeRootWidth * CARD_WIDTH_RATIO).toInt().coerceIn(1, safeRootWidth)
+        val height = (safeRootHeight * CARD_HEIGHT_RATIO).toInt().coerceIn(1, maxCardHeight)
+        val topMargin = safeTopGap + (maxCardHeight - height) / 2
+        return CardLayout(width = width, height = height, topMargin = topMargin)
+    }
 
     /**
      * 根据悬浮层窗口底边与导航栏顶边的屏幕坐标计算卡片底部外边距，

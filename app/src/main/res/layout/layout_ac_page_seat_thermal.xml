@@ -9,7 +9,7 @@
     <!-- 顶部子标签 + 方向盘加热 / 后风窗和外后视镜加热 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="40dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="8dp"
@@ -17,7 +17,7 @@
 
         <LinearLayout
             android:id="@+id/subtab_seat_front"
-            android:layout_width="116dp"
+            android:layout_width="108dp"
             android:layout_height="match_parent"
             android:clickable="true"
             android:focusable="true"
@@ -43,7 +43,7 @@
 
         <LinearLayout
             android:id="@+id/subtab_seat_rear"
-            android:layout_width="116dp"
+            android:layout_width="108dp"
             android:layout_height="match_parent"
             android:layout_marginStart="8dp"
             android:clickable="true"
@@ -84,7 +84,7 @@
             <!-- 方向盘加热 -->
             <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_ac_segment_track"
                 android:gravity="center_vertical"
@@ -135,7 +135,7 @@
             <!-- 后风窗和外后视镜加热 -->
             <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
                 android:background="@drawable/bg_ac_segment_track"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -188,7 +188,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -207,7 +207,7 @@
                 android:id="@+id/tv_seat_left_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="12dp"
                 android:text="主驾座椅"
                 android:textColor="#E2ECF6"
                 android:textSize="15sp"
@@ -217,7 +217,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="22dp"
+                android:layout_marginBottom="16dp"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -243,7 +243,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_ac_segment_track"
                     android:orientation="horizontal"
                     android:padding="4dp">
@@ -319,7 +319,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_ac_segment_track"
                     android:orientation="horizontal"
                     android:padding="4dp">
@@ -370,7 +370,7 @@
         <!-- 中央俯视座舱座椅示意 -->
         <com.hubery.byd.auto.ui.view.CabinSeatsView
             android:id="@+id/cabin_seats_view"
-            android:layout_width="220dp"
+            android:layout_width="190dp"
             android:layout_height="match_parent"
             android:layout_marginTop="6dp"
             android:layout_marginBottom="6dp" />
@@ -389,7 +389,7 @@
                 android:id="@+id/tv_seat_right_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="12dp"
                 android:text="副驾座椅"
                 android:textColor="#E2ECF6"
                 android:textSize="15sp"
@@ -399,7 +399,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="22dp"
+                android:layout_marginBottom="16dp"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -426,7 +426,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_ac_segment_track"
                     android:orientation="horizontal"
                     android:padding="4dp">
@@ -503,7 +503,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
+                    android:layout_height="40dp"
                     android:background="@drawable/bg_ac_segment_track"
                     android:orientation="horizontal"
                     android:padding="4dp">

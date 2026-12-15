@@ -8,8 +8,8 @@
 
     <!-- 顶部居中分段切换：前排按摩 / 后排按摩 -->
     <LinearLayout
-        android:layout_width="236dp"
-        android:layout_height="40dp"
+        android:layout_width="220dp"
+        android:layout_height="38dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="4dp"
         android:background="@drawable/bg_ac_segment_track"
@@ -47,7 +47,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
@@ -65,7 +65,7 @@
             <!-- 强度 OFF | 1 | 2 | 3 -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:background="@drawable/bg_ac_segment_track"
                 android:orientation="horizontal"
                 android:padding="4dp">
@@ -128,14 +128,14 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/bg_ac_section_card"
                 android:orientation="vertical"
                 android:padding="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_height="50dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -218,8 +218,8 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -285,7 +285,7 @@
                 android:id="@+id/tv_massage_left_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="主驾座椅"
                 android:textColor="#9DB2C7"
                 android:textSize="13sp"
@@ -294,7 +294,7 @@
 
         <!-- 中央两张座椅示意 -->
         <LinearLayout
-            android:layout_width="180dp"
+            android:layout_width="160dp"
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="horizontal"
@@ -303,17 +303,17 @@
 
             <ImageView
                 android:id="@+id/iv_massage_chair_left"
-                android:layout_width="82dp"
-                android:layout_height="150dp"
-                android:layout_marginEnd="10dp"
+                android:layout_width="72dp"
+                android:layout_height="132dp"
+                android:layout_marginEnd="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_massage_chair"
                 android:tint="#344B63" />
 
             <ImageView
                 android:id="@+id/iv_massage_chair_right"
-                android:layout_width="82dp"
-                android:layout_height="150dp"
+                android:layout_width="72dp"
+                android:layout_height="132dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_massage_chair"
                 android:tint="#344B63" />
@@ -332,7 +332,7 @@
             <!-- 强度 OFF | 1 | 2 | 3 -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:background="@drawable/bg_ac_segment_track"
                 android:orientation="horizontal"
                 android:padding="4dp">
@@ -395,14 +395,14 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/bg_ac_section_card"
                 android:orientation="vertical"
                 android:padding="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
+                    android:layout_height="50dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -485,8 +485,8 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="8dp"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
@@ -552,7 +552,7 @@
                 android:id="@+id/tv_massage_right_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="副驾座椅"
                 android:textColor="#9DB2C7"
                 android:textSize="13sp"

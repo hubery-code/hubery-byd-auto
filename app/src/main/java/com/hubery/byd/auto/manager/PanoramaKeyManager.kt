@@ -131,6 +131,10 @@ object PanoramaKeyManager {
                 ) {
                     return
                 }
+                if (FloatAcWindowManager.handleVolumeKeyChange(newVolume > previousVolume)) {
+                    restoreVolume(service, streamType, previousVolume)
+                    return
+                }
                 if (!isPanoramaVisible(service)) {
                     return
                 }
