@@ -47,4 +47,10 @@ internal object PanoramaKeyPolicy {
         return lastExternalVolumeKeyAt > 0L &&
             now - lastExternalVolumeKeyAt < EXTERNAL_VOLUME_KEY_GUARD_MS
     }
+
+    fun resolvePreviousVolume(previousExtra: Int, lastKnown: Int?, baseline: Int?): Int? {
+        return previousExtra.takeIf { it >= 0 }
+            ?: lastKnown?.takeIf { it >= 0 }
+            ?: baseline?.takeIf { it >= 0 }
+    }
 }

@@ -146,7 +146,7 @@ class AcPanelLogicTest {
     }
 
     @Test
-    fun `computeCardLayoutPx keeps compact card centered above navigation`() {
+    fun `computeCardLayoutPx keeps compact card close above navigation`() {
         val layout = AcPanelLogic.computeCardLayoutPx(
             rootWidth = 1920,
             rootHeight = 720,
@@ -154,9 +154,9 @@ class AcPanelLogicTest {
             topGapPx = 14,
             bottomGapPx = 10
         )
-        assertEquals(1305, layout.width)
-        assertEquals(547, layout.height)
-        assertEquals(52, layout.topMargin)
+        assertEquals(1459, layout.width)
+        assertEquals(604, layout.height)
+        assertEquals(34, layout.topMargin)
 
         val constrained = AcPanelLogic.computeCardLayoutPx(
             rootWidth = 1000,
@@ -165,7 +165,7 @@ class AcPanelLogicTest {
             topGapPx = 14,
             bottomGapPx = 10
         )
-        assertEquals(680, constrained.width)
+        assertEquals(760, constrained.width)
         assertEquals(176, constrained.height)
         assertEquals(14, constrained.topMargin)
     }

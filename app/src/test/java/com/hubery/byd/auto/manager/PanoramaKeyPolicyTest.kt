@@ -85,6 +85,14 @@ class PanoramaKeyPolicyTest {
     }
 
     @Test
+    fun previousVolumeFallsBackToCachedAndPanelBaseline() {
+        assertEquals(7, PanoramaKeyPolicy.resolvePreviousVolume(previousExtra = 7, lastKnown = 6, baseline = 5))
+        assertEquals(6, PanoramaKeyPolicy.resolvePreviousVolume(previousExtra = -1, lastKnown = 6, baseline = 5))
+        assertEquals(5, PanoramaKeyPolicy.resolvePreviousVolume(previousExtra = -1, lastKnown = null, baseline = 5))
+        assertNull(PanoramaKeyPolicy.resolvePreviousVolume(previousExtra = -1, lastKnown = null, baseline = null))
+    }
+
+    @Test
     fun deviceClassificationMatchesBindingUi() {
         assertFalse(KeyDeviceClassifier.isExternalDevice("simulate-keys"))
         assertFalse(KeyDeviceClassifier.isExternalDevice(null))

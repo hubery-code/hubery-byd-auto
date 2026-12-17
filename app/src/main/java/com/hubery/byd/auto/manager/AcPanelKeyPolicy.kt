@@ -7,6 +7,7 @@ internal object AcPanelKeyPolicy {
     private const val KEYCODE_PAN_FRONT = 296
     private const val KEYCODE_PAN_LEFT = 297
     private const val KEYCODE_PAN_RIGHT = 298
+    private const val VOLUME_BRIDGE_GUARD_MS = 300L
 
     enum class Action {
         TEMP_UP,
@@ -17,11 +18,9 @@ internal object AcPanelKeyPolicy {
 
     fun actionFor(keyCode: Int): Action? = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_UP,
-        KeyEvent.KEYCODE_VOLUME_UP,
         KEYCODE_PAN_FRONT -> Action.TEMP_UP
 
         KeyEvent.KEYCODE_DPAD_DOWN,
-        KeyEvent.KEYCODE_VOLUME_DOWN,
         KEYCODE_PAN_REAR -> Action.TEMP_DOWN
 
         KeyEvent.KEYCODE_DPAD_LEFT,
@@ -33,5 +32,17 @@ internal object AcPanelKeyPolicy {
         KEYCODE_PAN_RIGHT -> Action.FAN_UP
 
         else -> null
+    }
+
+    fun volumeTemperatureDelta(keyCode: Int): Int? = when (keyCode) {
+        KeyEvent.KEYCODE_VOLUME_UP -> +1
+        KeyEvent.KEYCODE_VOLUME_DOWN -> -1
+        else -> null
+    }
+
+    fun shouldHandleVolumeChange(now: Long, lastDirectionalKeyAt: Long): Boolean {
+        return lastDirectionalKeyAt <= 0L ||
+            now < lastDirectionalKeyAt ||
+            now - lastDirectionalKeyAt >= VOLUME_BRIDGE_GUARD_MS
     }
 }

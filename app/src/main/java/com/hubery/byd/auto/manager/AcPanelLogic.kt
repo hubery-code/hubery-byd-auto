@@ -23,8 +23,8 @@ object AcPanelLogic {
 
     const val AUTO_HIDE_DELAY_MS = 5_000L
     const val DEFAULT_NAV_BAR_GAP_DP = 10
-    const val CARD_WIDTH_RATIO = 0.68f
-    const val CARD_HEIGHT_RATIO = 0.76f
+    const val CARD_WIDTH_RATIO = 0.76f
+    const val CARD_HEIGHT_RATIO = 0.84f
 
     data class CardLayout(
         val width: Int,
@@ -33,7 +33,7 @@ object AcPanelLogic {
     )
 
     /**
-     * 计算紧凑悬浮卡片尺寸与顶部位置，并在导航栏上方留出安全间距。
+     * 计算紧凑悬浮卡片尺寸与顶部位置，并让卡片底部贴近导航栏上方。
      */
     fun computeCardLayoutPx(
         rootWidth: Int,
@@ -51,7 +51,7 @@ object AcPanelLogic {
         val maxCardHeight = (availableBottom - safeTopGap).coerceAtLeast(1)
         val width = (safeRootWidth * CARD_WIDTH_RATIO).toInt().coerceIn(1, safeRootWidth)
         val height = (safeRootHeight * CARD_HEIGHT_RATIO).toInt().coerceIn(1, maxCardHeight)
-        val topMargin = safeTopGap + (maxCardHeight - height) / 2
+        val topMargin = availableBottom - height
         return CardLayout(width = width, height = height, topMargin = topMargin)
     }
 

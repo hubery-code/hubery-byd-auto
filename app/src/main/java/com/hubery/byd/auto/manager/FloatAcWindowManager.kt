@@ -168,7 +168,7 @@ object FloatAcWindowManager {
     @Volatile
     private var lastCommandTime = 0L
     @Volatile
-    private var lastClimateVolumeKeyAt = 0L
+    private var lastClimateDirectionalKeyAt = 0L
 
     // 当前页签与子页签状态
     private var activeTab = MainTab.CLIMATE
@@ -393,9 +393,11 @@ object FloatAcWindowManager {
 
             wm.addView(root, createLayoutParams())
             isShowing = true
+            PanoramaKeyManager.onAcPanelShown(appCtx)
 
             showSessionId.incrementAndGet()
             lastCommandTime = 0L
+            lastClimateDirectionalKeyAt = 0L
             resetAutoHideTimer()
 
             root.post { updateCardLayout() }
@@ -421,6 +423,7 @@ object FloatAcWindowManager {
         handler.removeCallbacks(syncRunnable)
         showSessionId.incrementAndGet()
         isShowing = false
+        PanoramaKeyManager.onAcPanelHidden()
         try {
             floatView?.let { view ->
                 if (view.parent != null) {
@@ -442,36 +445,53 @@ object FloatAcWindowManager {
     }
 
     fun handleDirectionalKeyEvent(event: KeyEvent): Boolean {
-        if (!canHandleClimateKeys()) return false
+        if (!canHandleKeys()) return false
+        val volumeDelta = AcPanelKeyPolicy.volumeTemperatureDelta(event.keyCode)
+        if (volumeDelta != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
+                if (canHandleClimateKeys()) {
+                    stepTemperature(isLeft = true, delta = volumeDelta)
+                }
+            }
+            return true
+        }
+
         val action = AcPanelKeyPolicy.actionFor(event.keyCode) ?: return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-            ) {
-                lastClimateVolumeKeyAt = SystemClock.elapsedRealtime()
-            }
-            when (action) {
-                AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(isLeft = true, delta = +1)
-                AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(isLeft = true, delta = -1)
-                AcPanelKeyPolicy.Action.FAN_DOWN -> stepWindLevelBy(delta = -1)
-                AcPanelKeyPolicy.Action.FAN_UP -> stepWindLevelBy(delta = +1)
+            lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
+            if (canHandleClimateKeys()) {
+                when (action) {
+                    AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(isLeft = true, delta = +1)
+                    AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(isLeft = true, delta = -1)
+                    AcPanelKeyPolicy.Action.FAN_DOWN -> stepWindLevelBy(delta = -1)
+                    AcPanelKeyPolicy.Action.FAN_UP -> stepWindLevelBy(delta = +1)
+                }
             }
         }
         return true
     }
 
     fun handleVolumeKeyChange(volumeIncreased: Boolean): Boolean {
-        if (!canHandleClimateKeys()) return false
+        if (!canHandleKeys()) return false
         val now = SystemClock.elapsedRealtime()
-        if (now - lastClimateVolumeKeyAt >= 250L) {
+        val shouldStepTemperature = canHandleClimateKeys() && AcPanelKeyPolicy.shouldHandleVolumeChange(
+            now = now,
+            lastDirectionalKeyAt = lastClimateDirectionalKeyAt
+        )
+        lastClimateDirectionalKeyAt = now
+        if (shouldStepTemperature) {
             stepTemperature(isLeft = true, delta = if (volumeIncreased) +1 else -1)
         }
-        lastClimateVolumeKeyAt = now
         return true
     }
 
+    private fun canHandleKeys(): Boolean {
+        return isShowing && !BluetoothKeyManager.isListeningMode
+    }
+
     private fun canHandleClimateKeys(): Boolean {
-        return isShowing && activeTab == MainTab.CLIMATE && !BluetoothKeyManager.isListeningMode
+        return canHandleKeys() && activeTab == MainTab.CLIMATE
     }
 
     private fun stepWindLevelBy(delta: Int) {
@@ -1052,7 +1072,7 @@ object FloatAcWindowManager {
                 MotionEvent.ACTION_DOWN -> {
                     startY = event.y
                     consumedSwipe = false
-                    false
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = startY - event.y

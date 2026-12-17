@@ -1,6 +1,7 @@
 package com.hubery.byd.auto.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -62,6 +63,11 @@ class NavBarAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         FileLogger.i(TAG, ">>> onServiceConnected <<<")
+
+        val info = serviceInfo
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        serviceInfo = info
+        FileLogger.i(TAG, "Accessibility key filter enabled flags=${info.flags}")
 
         val filter = IntentFilter().apply {
             addAction(ACTION_PERFORM_BACK)
