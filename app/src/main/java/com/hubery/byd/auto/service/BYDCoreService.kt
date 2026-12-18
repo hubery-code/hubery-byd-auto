@@ -27,8 +27,8 @@ class BYDCoreService : Service() {
                 " door=${doorLockDevice != null} setting=${settingDevice != null}"
         )
         
-        // 启动时自动强制系统横屏
-        com.hubery.byd.auto.manager.RotationManager.forceLandscape(this)
+        // 启动时自动强制系统横屏（遵循用户开关配置）
+        com.hubery.byd.auto.manager.RotationManager.ensureApplied(this)
         
         // 初始化按键映射管理器
         com.hubery.byd.auto.manager.BluetoothKeyManager.init(this)

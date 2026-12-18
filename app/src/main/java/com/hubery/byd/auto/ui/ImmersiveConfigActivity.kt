@@ -30,6 +30,7 @@ import com.hubery.byd.auto.manager.DiagnosticReportManager
 import com.hubery.byd.auto.manager.DiagnosticUploadResult
 import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.manager.LockScreenManager
+import com.hubery.byd.auto.manager.RotationManager
 import com.hubery.byd.auto.util.FileLogger
 import kotlinx.coroutines.launch
 
@@ -46,6 +47,7 @@ class ImmersiveConfigActivity : BaseActivity() {
     private lateinit var btnApply: MaterialButton
     private lateinit var switchGlobal: SwitchMaterial
     private lateinit var switchNavBar: SwitchMaterial
+    private lateinit var switchForceLandscape: SwitchMaterial
     private lateinit var switchRealSleep: SwitchMaterial
     private lateinit var permissionStatus: TextView
     private lateinit var permissionDetail: TextView
@@ -71,6 +73,7 @@ class ImmersiveConfigActivity : BaseActivity() {
         btnApply = findViewById(R.id.btn_apply)
         switchGlobal = findViewById(R.id.switch_global)
         switchNavBar = findViewById(R.id.switch_nav_bar)
+        switchForceLandscape = findViewById(R.id.switch_force_landscape)
         switchRealSleep = findViewById(R.id.switch_real_sleep)
         permissionStatus = findViewById(R.id.tv_permission_status)
         permissionDetail = findViewById(R.id.tv_permission_detail)
@@ -97,6 +100,11 @@ class ImmersiveConfigActivity : BaseActivity() {
 
         switchNavBar.isChecked = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             .getBoolean("nav_bar_enabled", true)
+
+        switchForceLandscape.isChecked = RotationManager.isForceLandscapeEnabled(this)
+        switchForceLandscape.setOnCheckedChangeListener { _, isChecked ->
+            RotationManager.setForceLandscapeEnabled(this, isChecked)
+        }
 
         switchRealSleep.isChecked = LockScreenManager.isRealSleepEnabled(this)
         switchRealSleep.setOnCheckedChangeListener { _, isChecked ->

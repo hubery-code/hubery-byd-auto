@@ -111,6 +111,7 @@ object PermissionAutoGrantManager {
                         )
                     }
                     backgroundHardened.set(true)
+                    RotationManager.ensureApplied(appContext)
                 } else {
                     FileLogger.d(TAG, "AppOps and background whitelist already applied")
                 }

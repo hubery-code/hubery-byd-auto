@@ -253,8 +253,10 @@
         <item quantity="other">%1$d 项</item>
     </plurals>
 
-    <string name="immersive_real_sleep_title">优先真息屏锁屏</string>
-    <string name="immersive_real_sleep_description">锁屏时优先通过本地 ADB 发送休眠键息屏，不可用时自动回退黑屏页面。</string>
+    <string name="immersive_force_landscape_title">强制横屏锁定</string>
+    <string name="immersive_force_landscape_description">通过常驻透明层压制竖屏应用，防止第三方软件意外切换竖屏。</string>
+    <string name="immersive_real_sleep_title">优先尝试系统休眠息屏（实验）</string>
+    <string name="immersive_real_sleep_description">默认使用纯黑息屏页面；开启后先尝试发送系统休眠键，若车机未灭屏则自动回退黑屏页面。</string>
     <string name="immersive_car_tools_title">车机系统工具</string>
     <string name="immersive_car_tools_description">查看 BL 锁/槽位/DiLink 版本、一键授全权与应用冻结</string>
 

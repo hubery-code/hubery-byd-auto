@@ -64,10 +64,13 @@ class NavBarAccessibilityService : AccessibilityService() {
         instance = this
         FileLogger.i(TAG, ">>> onServiceConnected <<<")
 
-        val info = serviceInfo
-        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-        serviceInfo = info
-        FileLogger.i(TAG, "Accessibility key filter enabled flags=${info.flags}")
+        serviceInfo?.let { info ->
+            if ((info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) == 0) {
+                info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                serviceInfo = info
+            }
+            FileLogger.i(TAG, "Accessibility key filter flags=${info.flags}")
+        }
 
         val filter = IntentFilter().apply {
             addAction(ACTION_PERFORM_BACK)
@@ -86,6 +89,7 @@ class NavBarAccessibilityService : AccessibilityService() {
         )
 
         isRunning = true
+        com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceConnected(this)
         PanoramaKeyManager.onServiceConnected(this)
 
         // 直接检查 prefs 并显示导航栏，不再延迟
@@ -99,15 +103,23 @@ class NavBarAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        // 360 全景显示时，方向盘方向键优先交给全景应用控制视角；
-        // 外接蓝牙按键和全景退出后的按键继续走下面的原有映射。
-        if (PanoramaKeyManager.handleKeyEvent(this, event)) {
-            return true
+        if (FloatMinimalAcWindowManager.isShowing || FloatAcWindowManager.isShowing) {
+            FileLogger.d(
+                TAG,
+                "AC panel key event device=${event.device?.name} keyCode=${event.keyCode}" +
+                    " action=${event.action} repeat=${event.repeatCount}"
+            )
         }
+        // 空调浮窗显示期间优先响应温度/风量按键；关闭后回到 360 全景与自定义按键映射。
         if (FloatMinimalAcWindowManager.handleDirectionalKeyEvent(event)) {
             return true
         }
         if (FloatAcWindowManager.handleDirectionalKeyEvent(event)) {
+            return true
+        }
+        // 360 全景显示时，方向盘方向键优先交给全景应用控制视角；
+        // 外接蓝牙按键和全景退出后的按键继续走下面的原有映射。
+        if (PanoramaKeyManager.handleKeyEvent(this, event)) {
             return true
         }
         if (com.hubery.byd.auto.manager.BluetoothKeyManager.onKeyEvent(event)) {
@@ -143,6 +155,7 @@ class NavBarAccessibilityService : AccessibilityService() {
             unregisterReceiver(actionReceiver)
         } catch (_: Exception) {}
         PanoramaKeyManager.onServiceDestroyed()
+        com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceDestroyed(this)
         isRunning = false
         if (instance == this) {
             instance = null
