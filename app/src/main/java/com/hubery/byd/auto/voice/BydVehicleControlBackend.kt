@@ -1,7 +1,12 @@
 package com.hubery.byd.auto.voice
 
 import android.content.Context
+import android.os.SystemClock
+import android.view.KeyEvent
+import com.hubery.byd.auto.manager.CarAppLauncher
+import com.hubery.byd.auto.manager.CarMediaController
 import com.hubery.byd.auto.manager.MapNavigationManager
+import com.hubery.byd.auto.manager.SodaMusicVoiceController
 import com.hubery.byd.auto.manager.VehicleStateManager
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoBodyworkDevice
@@ -281,6 +286,232 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         } else {
             VehicleOpResult(false, "未找到可用的高德地图应用，无法发起${destination.displayName}导航")
         }
+    }
+
+    override fun navigateTo(action: NavAction, destination: String?): VehicleOpResult {
+        val dest = destination?.trim().orEmpty()
+        return when (action) {
+            NavAction.NAVIGATE -> {
+                if (dest.isEmpty()) {
+                    return VehicleOpResult(false, "请告诉我需要导航的目的地")
+                }
+                val ok = MapNavigationManager.navigateToKeyword(appContext, dest)
+                FileLogger.i(TAG, "navigateTo action=navigate dest=$dest ok=$ok")
+                if (ok) {
+                    VehicleOpResult(true, "已发起前往「$dest」的导航")
+                } else {
+                    VehicleOpResult(false, "未找到可用的高德地图应用，无法导航到「$dest」")
+                }
+            }
+            NavAction.SEARCH_NEARBY -> {
+                if (dest.isEmpty()) {
+                    return VehicleOpResult(false, "请告诉我要搜索的附近地点")
+                }
+                val ok = MapNavigationManager.searchNearby(appContext, dest)
+                FileLogger.i(TAG, "navigateTo action=search_nearby keyword=$dest ok=$ok")
+                if (ok) {
+                    VehicleOpResult(true, "已在地图中搜索附近的「$dest」")
+                } else {
+                    VehicleOpResult(false, "未找到可用的高德地图应用，无法搜索附近的「$dest」")
+                }
+            }
+            NavAction.EXIT -> {
+                val ok = MapNavigationManager.exitNavigation(appContext)
+                FileLogger.i(TAG, "navigateTo action=exit ok=$ok")
+                if (ok) {
+                    VehicleOpResult(true, "已发送退出导航指令")
+                } else {
+                    VehicleOpResult(false, "当前高德地图版本不支持退出导航指令或未安装")
+                }
+            }
+        }
+    }
+
+    override fun openApp(appName: String): VehicleOpResult {
+        val result = CarAppLauncher.launchAppByName(appContext, appName)
+        return VehicleOpResult(ok = result.ok, message = result.message)
+    }
+
+    override fun playMusic(request: MusicPlayRequest): VehicleOpResult {
+        if (!SodaMusicVoiceController.isSupportedMusicAppQuery(request.app)) {
+            val targetApp = request.app?.trim().orEmpty()
+            return VehicleOpResult(
+                ok = false,
+                message = "目前仅支持通过汽水音乐车机版直接点歌播放，暂不支持「$targetApp」直达点歌"
+            )
+        }
+        if (!SodaMusicVoiceController.isInstalled(appContext)) {
+            return VehicleOpResult(ok = false, message = "车机上未安装汽水音乐车机版")
+        }
+
+        val commandSpec: Triple<String, String, String> = when (request.mode) {
+            MusicPlayMode.SEARCH -> {
+                val param = SodaMusicVoiceController.buildSearchMusicParamJson(
+                    song = request.song,
+                    artist = request.artist,
+                    keyword = request.keyword
+                ) ?: return VehicleOpResult(false, "请告诉我歌名、歌手或想听的音乐类型")
+                val label = SodaMusicVoiceController.formatSearchLabel(
+                    song = request.song,
+                    artist = request.artist,
+                    keyword = request.keyword
+                )
+                Triple(
+                    SodaMusicVoiceController.METHOD_SEARCH_MUSIC,
+                    param,
+                    "即将在汽水音乐为您播放$label"
+                )
+            }
+            MusicPlayMode.RECOMMEND -> Triple(
+                SodaMusicVoiceController.METHOD_PLAY_RECOMMEND,
+                "{}",
+                "即将在汽水音乐为您播放推荐歌曲"
+            )
+            MusicPlayMode.FAVORITE -> Triple(
+                SodaMusicVoiceController.METHOD_PLAY_FAVORITE,
+                "{}",
+                "即将在汽水音乐为您播放我喜欢的歌曲"
+            )
+            MusicPlayMode.RECENT -> Triple(
+                SodaMusicVoiceController.METHOD_PLAY_LATELY,
+                "{}",
+                "即将在汽水音乐为您播放最近听过的歌曲"
+            )
+            MusicPlayMode.PLAYLIST -> {
+                val param = SodaMusicVoiceController.buildPlaylistParamJson(request.playlist)
+                    ?: return VehicleOpResult(false, "请告诉我要播放的歌单名称")
+                Triple(
+                    SodaMusicVoiceController.METHOD_PLAY_MY_SONG_LIST,
+                    param,
+                    "即将在汽水音乐为您播放歌单「${request.playlist?.trim()}」"
+                )
+            }
+        }
+
+        val (method, paramJson, summary) = commandSpec
+        val launched = SodaMusicVoiceController.launchToForeground(appContext)
+        val launchedAtMs = if (launched) SystemClock.elapsedRealtime() else 0L
+        FileLogger.i(TAG, "playMusic mode=${request.mode.id} method=$method launched=$launched param=$paramJson")
+
+        return VehicleOpResult(
+            ok = true,
+            message = summary,
+            closeSessionAfterReply = true,
+            postCloseAction = {
+                SodaMusicVoiceController.scheduleOperationAfterWarmup(
+                    context = appContext,
+                    launchedAtMs = launchedAtMs,
+                    method = method,
+                    paramJson = paramJson
+                )
+            }
+        )
+    }
+
+    override fun controlMedia(
+        action: MediaAction,
+        volumePercent: Int?,
+        step: Int?
+    ): VehicleOpResult {
+        return when (action) {
+            MediaAction.PLAY,
+            MediaAction.NEXT,
+            MediaAction.PREVIOUS -> {
+                val keyCode = when (action) {
+                    MediaAction.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
+                    MediaAction.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT
+                    MediaAction.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    else -> KeyEvent.KEYCODE_MEDIA_PLAY
+                }
+                FileLogger.i(TAG, "controlMedia action=${action.id} deferred after audio focus release")
+                VehicleOpResult(
+                    ok = true,
+                    message = "即将为您${action.displayName}",
+                    closeSessionAfterReply = true,
+                    postCloseAction = {
+                        CarMediaController.dispatchMediaKey(appContext, keyCode)
+                    }
+                )
+            }
+            MediaAction.PAUSE -> {
+                val ok = CarMediaController.dispatchMediaKey(appContext, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                VehicleOpResult(ok, if (ok) "已暂停播放" else "发送暂停指令失败")
+            }
+            MediaAction.TOGGLE -> {
+                val ok = CarMediaController.dispatchMediaKey(appContext, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                VehicleOpResult(ok, if (ok) "已切换播放状态" else "发送播放/暂停指令失败")
+            }
+            MediaAction.VOLUME_UP -> {
+                val (ok, msg) = CarMediaController.adjustMediaVolume(appContext, isIncrease = true, step = step)
+                VehicleOpResult(ok, msg)
+            }
+            MediaAction.VOLUME_DOWN -> {
+                val (ok, msg) = CarMediaController.adjustMediaVolume(appContext, isIncrease = false, step = step)
+                VehicleOpResult(ok, msg)
+            }
+            MediaAction.SET_VOLUME -> {
+                if (volumePercent == null) {
+                    return VehicleOpResult(false, "请指定要设置的音量百分比（0~100）")
+                }
+                val (ok, msg) = CarMediaController.setMediaVolumePercent(appContext, volumePercent)
+                VehicleOpResult(ok, msg)
+            }
+            MediaAction.MUTE -> {
+                val (ok, msg) = CarMediaController.setMediaMute(appContext, mute = true)
+                VehicleOpResult(ok, msg)
+            }
+            MediaAction.UNMUTE -> {
+                val (ok, msg) = CarMediaController.setMediaMute(appContext, mute = false)
+                VehicleOpResult(ok, msg)
+            }
+            MediaAction.FAVORITE -> sendSodaControl(
+                method = SodaMusicVoiceController.METHOD_COLLECT,
+                successMsg = "已收藏当前歌曲",
+                failMsg = "收藏当前歌曲失败"
+            )
+            MediaAction.UNFAVORITE -> sendSodaControl(
+                method = SodaMusicVoiceController.METHOD_UNCOLLECT,
+                successMsg = "已取消收藏当前歌曲",
+                failMsg = "取消收藏失败"
+            )
+            MediaAction.MODE_SINGLE -> sendSodaControl(
+                method = SodaMusicVoiceController.METHOD_SET_PLAY_PATTERN,
+                paramJson = SodaMusicVoiceController.buildPlayPatternParamJson(
+                    SodaMusicVoiceController.PATTERN_SINGLE
+                ),
+                successMsg = "已切换为单曲循环",
+                failMsg = "切换单曲循环失败"
+            )
+            MediaAction.MODE_RANDOM -> sendSodaControl(
+                method = SodaMusicVoiceController.METHOD_SET_PLAY_PATTERN,
+                paramJson = SodaMusicVoiceController.buildPlayPatternParamJson(
+                    SodaMusicVoiceController.PATTERN_RANDOM
+                ),
+                successMsg = "已切换为随机播放",
+                failMsg = "切换随机播放失败"
+            )
+            MediaAction.MODE_LOOP -> sendSodaControl(
+                method = SodaMusicVoiceController.METHOD_SET_PLAY_PATTERN,
+                paramJson = SodaMusicVoiceController.buildPlayPatternParamJson(
+                    SodaMusicVoiceController.PATTERN_LOOP
+                ),
+                successMsg = "已切换为列表循环",
+                failMsg = "切换列表循环失败"
+            )
+        }
+    }
+
+    private fun sendSodaControl(
+        method: String,
+        paramJson: String = "{}",
+        successMsg: String,
+        failMsg: String
+    ): VehicleOpResult {
+        if (!SodaMusicVoiceController.isInstalled(appContext)) {
+            return VehicleOpResult(false, "车机上未安装汽水音乐车机版")
+        }
+        val ok = SodaMusicVoiceController.sendControlBroadcast(appContext, method, paramJson)
+        return VehicleOpResult(ok, if (ok) successMsg else failMsg)
     }
 
     override fun queryVehicleStatus(scope: StatusScope): VehicleOpResult {

@@ -86,6 +86,62 @@ enum class StatusScope(val id: String) {
     }
 }
 
+enum class MediaAction(val id: String, val displayName: String) {
+    PLAY("play", "播放"),
+    PAUSE("pause", "暂停"),
+    TOGGLE("toggle", "播放/暂停"),
+    NEXT("next", "下一首"),
+    PREVIOUS("previous", "上一首"),
+    VOLUME_UP("volume_up", "调大音量"),
+    VOLUME_DOWN("volume_down", "调小音量"),
+    SET_VOLUME("set_volume", "设置音量"),
+    MUTE("mute", "静音"),
+    UNMUTE("unmute", "取消静音"),
+    FAVORITE("favorite", "收藏当前歌曲"),
+    UNFAVORITE("unfavorite", "取消收藏"),
+    MODE_SINGLE("mode_single", "单曲循环"),
+    MODE_RANDOM("mode_random", "随机播放"),
+    MODE_LOOP("mode_loop", "列表循环");
+
+    companion object {
+        fun fromId(raw: String): MediaAction? =
+            entries.firstOrNull { it.id == raw.trim().lowercase() }
+    }
+}
+
+enum class MusicPlayMode(val id: String, val displayName: String) {
+    SEARCH("search", "搜索播放"),
+    RECOMMEND("recommend", "推荐音乐"),
+    FAVORITE("favorite", "我喜欢的音乐"),
+    RECENT("recent", "最近播放"),
+    PLAYLIST("playlist", "歌单");
+
+    companion object {
+        fun fromId(raw: String): MusicPlayMode? =
+            entries.firstOrNull { it.id == raw.trim().lowercase() }
+    }
+}
+
+data class MusicPlayRequest(
+    val mode: MusicPlayMode = MusicPlayMode.SEARCH,
+    val song: String? = null,
+    val artist: String? = null,
+    val keyword: String? = null,
+    val playlist: String? = null,
+    val app: String? = null
+)
+
+enum class NavAction(val id: String, val displayName: String) {
+    NAVIGATE("navigate", "导航"),
+    SEARCH_NEARBY("search_nearby", "搜索附近"),
+    EXIT("exit", "退出导航");
+
+    companion object {
+        fun fromId(raw: String): NavAction? =
+            entries.firstOrNull { it.id == raw.trim().lowercase() }
+    }
+}
+
 data class AcControlRequest(
     val power: Boolean? = null,
     val rearPower: Boolean? = null,
@@ -116,7 +172,9 @@ data class AcControlRequest(
 
 data class VehicleOpResult(
     val ok: Boolean,
-    val message: String
+    val message: String,
+    val closeSessionAfterReply: Boolean = false,
+    val postCloseAction: (() -> Unit)? = null
 )
 
 interface VehicleControlBackend {
@@ -125,6 +183,10 @@ interface VehicleControlBackend {
     fun controlAc(request: AcControlRequest): VehicleOpResult
     fun controlSeat(seat: SeatTarget, feature: SeatFeature, level: Int): VehicleOpResult
     fun navigatePreset(destination: NavPreset): VehicleOpResult
+    fun navigateTo(action: NavAction, destination: String? = null): VehicleOpResult
+    fun openApp(appName: String): VehicleOpResult
+    fun playMusic(request: MusicPlayRequest): VehicleOpResult
+    fun controlMedia(action: MediaAction, volumePercent: Int? = null, step: Int? = null): VehicleOpResult
     fun queryVehicleStatus(scope: StatusScope): VehicleOpResult
     fun controlDoorLock(lock: Boolean): VehicleOpResult
 }

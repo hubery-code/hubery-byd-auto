@@ -9,13 +9,19 @@ import org.junit.Test
 class VoiceVehicleToolExecutorTest {
 
     private class FakeBackend(
-        private val opResult: VehicleOpResult = VehicleOpResult(true, "执行成功")
+        private val opResult: VehicleOpResult = VehicleOpResult(true, "执行成功"),
+        private val mediaResultOverride: ((MediaAction, Int?, Int?) -> VehicleOpResult)? = null,
+        private val playMusicResultOverride: ((MusicPlayRequest) -> VehicleOpResult)? = null
     ) : VehicleControlBackend {
         var lastWindow: Pair<WindowTarget, WindowAction>? = null
         var lastSunroof: Pair<SunroofPart, SunroofAction>? = null
         var lastAc: AcControlRequest? = null
         var lastSeat: Triple<SeatTarget, SeatFeature, Int>? = null
         var lastNav: NavPreset? = null
+        var lastNavTo: Pair<NavAction, String?>? = null
+        var lastOpenApp: String? = null
+        var lastPlayMusic: MusicPlayRequest? = null
+        var lastMedia: Triple<MediaAction, Int?, Int?>? = null
         var lastScope: StatusScope? = null
         var lastDoorLock: Boolean? = null
 
@@ -42,6 +48,30 @@ class VoiceVehicleToolExecutorTest {
         override fun navigatePreset(destination: NavPreset): VehicleOpResult {
             lastNav = destination
             return opResult
+        }
+
+        override fun navigateTo(action: NavAction, destination: String?): VehicleOpResult {
+            lastNavTo = action to destination
+            return opResult
+        }
+
+        override fun openApp(appName: String): VehicleOpResult {
+            lastOpenApp = appName
+            return opResult
+        }
+
+        override fun playMusic(request: MusicPlayRequest): VehicleOpResult {
+            lastPlayMusic = request
+            return playMusicResultOverride?.invoke(request) ?: opResult
+        }
+
+        override fun controlMedia(
+            action: MediaAction,
+            volumePercent: Int?,
+            step: Int?
+        ): VehicleOpResult {
+            lastMedia = Triple(action, volumePercent, step)
+            return mediaResultOverride?.invoke(action, volumePercent, step) ?: opResult
         }
 
         override fun queryVehicleStatus(scope: StatusScope): VehicleOpResult {
@@ -167,5 +197,235 @@ class VoiceVehicleToolExecutorTest {
         )
         assertFalse(unavailable.ok)
         assertTrue(unavailable.output.resultText.contains("车控接口不可用"))
+    }
+
+    @Test
+    fun `executes open_app and validates missing app_name`() {
+        val backend = FakeBackend(VehicleOpResult(true, "已打开汽水音乐"))
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val okOutcome = executor.execute(
+            VoiceToolCallRequest("c1", "open_app", """{"app_name":"汽水音乐"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(okOutcome.ok)
+        assertEquals("汽水音乐", backend.lastOpenApp)
+
+        val missing = executor.execute(
+            VoiceToolCallRequest("c2", "open_app", """{"app_name":"   "}"""),
+            allowDoorLock = false
+        )
+        assertFalse(missing.ok)
+    }
+
+    @Test
+    fun `executes control_media with postCloseAction passthrough and validates set_volume`() {
+        var postCloseInvoked = false
+        val postClose = { postCloseInvoked = true }
+        val backend = FakeBackend(
+            mediaResultOverride = { action, _, _ ->
+                if (action == MediaAction.NEXT || action == MediaAction.PLAY || action == MediaAction.PREVIOUS) {
+                    VehicleOpResult(
+                        ok = true,
+                        message = "即将为您${action.displayName}",
+                        closeSessionAfterReply = true,
+                        postCloseAction = postClose
+                    )
+                } else {
+                    VehicleOpResult(ok = true, message = "已${action.displayName}")
+                }
+            }
+        )
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val nextOutcome = executor.execute(
+            VoiceToolCallRequest("c1", "control_media", """{"action":"next"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(nextOutcome.ok)
+        assertTrue(nextOutcome.shouldCloseSessionAfterReply)
+        nextOutcome.postCloseAction?.invoke()
+        assertTrue(postCloseInvoked)
+
+        val pauseOutcome = executor.execute(
+            VoiceToolCallRequest("c2", "control_media", """{"action":"pause"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(pauseOutcome.ok)
+        assertFalse(pauseOutcome.shouldCloseSessionAfterReply)
+        assertEquals(null, pauseOutcome.postCloseAction)
+
+        val volMissing = executor.execute(
+            VoiceToolCallRequest("c3", "control_media", """{"action":"set_volume"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(volMissing.ok)
+
+        val volOk = executor.execute(
+            VoiceToolCallRequest("c4", "control_media", """{"action":"set_volume","volume_percent":40}"""),
+            allowDoorLock = false
+        )
+        assertTrue(volOk.ok)
+        assertEquals(Triple(MediaAction.SET_VOLUME, 40, null), backend.lastMedia)
+
+        val volDown = executor.execute(
+            VoiceToolCallRequest("c5", "control_media", """{"action":"volume_down","step":2}"""),
+            allowDoorLock = false
+        )
+        assertTrue(volDown.ok)
+        assertEquals(Triple(MediaAction.VOLUME_DOWN, null, 2), backend.lastMedia)
+    }
+
+    @Test
+    fun `executes navigate_to for keyword, nearby search, exit, and validates missing destination`() {
+        val backend = FakeBackend(VehicleOpResult(true, "已发起导航"))
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val navOk = executor.execute(
+            VoiceToolCallRequest("c1", "navigate_to", """{"action":"navigate","destination":"深圳北站"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(navOk.ok)
+        assertEquals(NavAction.NAVIGATE to "深圳北站", backend.lastNavTo)
+
+        val nearbyOk = executor.execute(
+            VoiceToolCallRequest("c2", "navigate_to", """{"action":"search_nearby","destination":"充电桩"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(nearbyOk.ok)
+        assertEquals(NavAction.SEARCH_NEARBY to "充电桩", backend.lastNavTo)
+
+        val exitOk = executor.execute(
+            VoiceToolCallRequest("c3", "navigate_to", """{"action":"exit"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(exitOk.ok)
+        assertEquals(NavAction.EXIT to null, backend.lastNavTo)
+
+        val missingDest = executor.execute(
+            VoiceToolCallRequest("c4", "navigate_to", """{"action":"navigate"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(missingDest.ok)
+
+        val defaultAction = executor.execute(
+            VoiceToolCallRequest("c5", "navigate_to", """{"destination":"世界之窗"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(defaultAction.ok)
+        assertEquals(NavAction.NAVIGATE to "世界之窗", backend.lastNavTo)
+    }
+
+    @Test
+    fun `executes play_music modes, validates missing params, and passes postCloseAction`() {
+        var postCloseInvoked = false
+        val backend = FakeBackend(
+            playMusicResultOverride = { req ->
+                VehicleOpResult(
+                    ok = true,
+                    message = "即将在汽水音乐播放(${req.mode.id})",
+                    closeSessionAfterReply = true,
+                    postCloseAction = { postCloseInvoked = true }
+                )
+            }
+        )
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val songAndArtist = executor.execute(
+            VoiceToolCallRequest("m1", "play_music", """{"song":"晴天","artist":"周杰伦","app":"汽水音乐"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(songAndArtist.ok)
+        assertTrue(songAndArtist.shouldCloseSessionAfterReply)
+        assertEquals(MusicPlayMode.SEARCH, backend.lastPlayMusic?.mode)
+        assertEquals("晴天", backend.lastPlayMusic?.song)
+        assertEquals("周杰伦", backend.lastPlayMusic?.artist)
+        assertEquals("汽水音乐", backend.lastPlayMusic?.app)
+        songAndArtist.postCloseAction?.invoke()
+        assertTrue(postCloseInvoked)
+
+        val artistOnly = executor.execute(
+            VoiceToolCallRequest("m2", "play_music", """{"mode":"search","artist":"林俊杰"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(artistOnly.ok)
+        assertEquals("林俊杰", backend.lastPlayMusic?.artist)
+
+        val keywordOnly = executor.execute(
+            VoiceToolCallRequest("m3", "play_music", """{"keyword":"轻音乐"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(keywordOnly.ok)
+        assertEquals("轻音乐", backend.lastPlayMusic?.keyword)
+
+        val recommend = executor.execute(
+            VoiceToolCallRequest("m4", "play_music", """{"mode":"recommend"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(recommend.ok)
+        assertEquals(MusicPlayMode.RECOMMEND, backend.lastPlayMusic?.mode)
+
+        val favorite = executor.execute(
+            VoiceToolCallRequest("m5", "play_music", """{"mode":"favorite"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(favorite.ok)
+        assertEquals(MusicPlayMode.FAVORITE, backend.lastPlayMusic?.mode)
+
+        val recent = executor.execute(
+            VoiceToolCallRequest("m6", "play_music", """{"mode":"recent"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(recent.ok)
+        assertEquals(MusicPlayMode.RECENT, backend.lastPlayMusic?.mode)
+
+        val playlistOk = executor.execute(
+            VoiceToolCallRequest("m7", "play_music", """{"mode":"playlist","playlist":"通勤歌单"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(playlistOk.ok)
+        assertEquals(MusicPlayMode.PLAYLIST, backend.lastPlayMusic?.mode)
+        assertEquals("通勤歌单", backend.lastPlayMusic?.playlist)
+
+        val missingSearch = executor.execute(
+            VoiceToolCallRequest("m8", "play_music", """{"mode":"search"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(missingSearch.ok)
+
+        val missingPlaylist = executor.execute(
+            VoiceToolCallRequest("m9", "play_music", """{"mode":"playlist"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(missingPlaylist.ok)
+
+        val invalidMode = executor.execute(
+            VoiceToolCallRequest("m10", "play_music", """{"mode":"radio"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(invalidMode.ok)
+    }
+
+    @Test
+    fun `executes favorite and play pattern control_media actions`() {
+        val backend = FakeBackend(VehicleOpResult(true, "执行成功"))
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val actions = listOf(
+            "favorite" to MediaAction.FAVORITE,
+            "unfavorite" to MediaAction.UNFAVORITE,
+            "mode_single" to MediaAction.MODE_SINGLE,
+            "mode_random" to MediaAction.MODE_RANDOM,
+            "mode_loop" to MediaAction.MODE_LOOP
+        )
+        actions.forEachIndexed { idx, (raw, expected) ->
+            val outcome = executor.execute(
+                VoiceToolCallRequest("cm$idx", "control_media", """{"action":"$raw"}"""),
+                allowDoorLock = false
+            )
+            assertTrue(outcome.ok)
+            assertFalse(outcome.shouldCloseSessionAfterReply)
+            assertEquals(expected, backend.lastMedia?.first)
+        }
     }
 }

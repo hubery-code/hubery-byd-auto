@@ -57,6 +57,7 @@ object DoubaoVoiceEngineManager {
     private const val ENGINE_UID = "hubery_byd_auto_car"
     private const val END_SESSION_AUDIO_DELAY_MS = 350L
     private const val END_SESSION_FALLBACK_MS = 6_000L
+    private const val POST_CLOSE_ACTION_DELAY_MS = 120L
 
     fun interface StateListener {
         fun onSnapshotChanged(snapshot: VoiceUiSnapshot)
@@ -105,6 +106,7 @@ object DoubaoVoiceEngineManager {
     private var currentToken: Int = 0
     private var engineRunning: Boolean = false
     private var pendingCloseAfterReply: Boolean = false
+    private val pendingPostCloseActions = mutableListOf<() -> Unit>()
 
     private var userDraftBuffer = StringBuilder()
     private var assistantDraftBuffer = StringBuilder()
@@ -292,6 +294,7 @@ object DoubaoVoiceEngineManager {
         activeConfig = config
         currentToken = token
         pendingCloseAfterReply = false
+        pendingPostCloseActions.clear()
         userDraftBuffer.setLength(0)
         assistantDraftBuffer.setLength(0)
         lastConfirmedUserText = ""
@@ -446,11 +449,30 @@ object DoubaoVoiceEngineManager {
         if (closingToken != sessionToken.get()) return
         mainHandler.removeCallbacks(idleTimeoutRunnable)
         mainHandler.removeCallbacks(fallbackCloseRunnable)
+        val wasPendingClose = pendingCloseAfterReply
         pendingCloseAfterReply = false
+        val postCloseActions = if (wasPendingClose && pendingPostCloseActions.isNotEmpty()) {
+            pendingPostCloseActions.toList()
+        } else {
+            emptyList()
+        }
+        pendingPostCloseActions.clear()
         currentToken = 0
 
         destroyEngineInternal()
         abandonAudioFocus()
+
+        if (postCloseActions.isNotEmpty()) {
+            workerHandler.postDelayed({
+                if (closingToken != sessionToken.get()) return@postDelayed
+                postCloseActions.forEach { action ->
+                    runCatching { action() }
+                        .onFailure { error ->
+                            FileLogger.w(TAG, "Post-close action failed: ${error.message}")
+                        }
+                }
+            }, POST_CLOSE_ACTION_DELAY_MS)
+        }
 
         publishSnapshot(
             VoiceUiSnapshot(
@@ -492,6 +514,7 @@ object DoubaoVoiceEngineManager {
         mainHandler.removeCallbacks(idleTimeoutRunnable)
         mainHandler.removeCallbacks(fallbackCloseRunnable)
         pendingCloseAfterReply = false
+        pendingPostCloseActions.clear()
         destroyEngineInternal()
         abandonAudioFocus()
         publishSnapshot(
@@ -682,7 +705,7 @@ object DoubaoVoiceEngineManager {
         updateSnapshot {
             it.copy(
                 state = VoiceSessionState.TOOL_EXECUTING,
-                statusDetail = "正在执行车控指令…"
+                statusDetail = "正在执行指令…"
             )
         }
         resetIdleTimer()
@@ -710,6 +733,7 @@ object DoubaoVoiceEngineManager {
             val allOk = outcomes.all { it.ok }
             val badgeText = outcomes.joinToString(" · ") { it.badgeText }
             val shouldClose = outcomes.any { it.shouldCloseSessionAfterReply }
+            val postCloseActions = outcomes.mapNotNull { it.postCloseAction }
             val payload = SeeduplexProtocol.buildToolOutputCreatePayload(outcomes.map { it.output })
 
             workerHandler.post {
@@ -723,6 +747,9 @@ object DoubaoVoiceEngineManager {
                 }
                 if (shouldClose) {
                     pendingCloseAfterReply = true
+                    if (postCloseActions.isNotEmpty()) {
+                        pendingPostCloseActions.addAll(postCloseActions)
+                    }
                     mainHandler.removeCallbacks(fallbackCloseRunnable)
                     mainHandler.postDelayed(fallbackCloseRunnable, END_SESSION_FALLBACK_MS)
                 }

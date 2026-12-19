@@ -9,6 +9,10 @@ object VoiceVehicleToolRegistry {
     const val TOOL_CONTROL_AC = "control_ac"
     const val TOOL_CONTROL_SEAT = "control_seat"
     const val TOOL_NAVIGATE_PRESET = "navigate_preset"
+    const val TOOL_NAVIGATE_TO = "navigate_to"
+    const val TOOL_OPEN_APP = "open_app"
+    const val TOOL_PLAY_MUSIC = "play_music"
+    const val TOOL_CONTROL_MEDIA = "control_media"
     const val TOOL_QUERY_STATUS = "query_vehicle_status"
     const val TOOL_CONTROL_DOOR_LOCK = "control_door_lock"
     const val TOOL_END_SESSION = "end_voice_session"
@@ -20,6 +24,10 @@ object VoiceVehicleToolRegistry {
         tools.put(controlAcTool())
         tools.put(controlSeatTool())
         tools.put(navigatePresetTool())
+        tools.put(navigateToTool())
+        tools.put(openAppTool())
+        tools.put(playMusicTool())
+        tools.put(controlMediaTool())
         tools.put(queryStatusTool())
         if (allowDoorLock) {
             tools.put(controlDoorLockTool())
@@ -164,6 +172,127 @@ object VoiceVehicleToolRegistry {
             description = "使用车机高德地图发起回家或去公司导航。",
             properties = properties,
             required = listOf("destination")
+        )
+    }
+
+    private fun navigateToTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("navigate", "search_nearby", "exit")))
+                    .put("description", "动作：navigate=导航到目的地（默认），search_nearby=搜索附近地点，exit=退出当前导航。")
+            )
+            .put(
+                "destination",
+                JSONObject()
+                    .put("type", "string")
+                    .put("description", "目的地或附近搜索关键词（如“深圳北站”、“充电桩”、“加油站”、“停车场”）。当 action 为 navigate 或 search_nearby 时必填。")
+            )
+
+        return functionTool(
+            name = TOOL_NAVIGATE_TO,
+            description = "使用车机高德地图导航到任意目的地、搜索附近地点，或退出当前导航。",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun openAppTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "app_name",
+                JSONObject()
+                    .put("type", "string")
+                    .put("description", "要打开的车机应用名称或别名（如“汽水音乐”、“高德地图”、“微信”、“B站”、“酷我音乐”、“设置”）。")
+            )
+
+        return functionTool(
+            name = TOOL_OPEN_APP,
+            description = "打开车机上已安装的任意应用。",
+            properties = properties,
+            required = listOf("app_name")
+        )
+    }
+
+    private fun playMusicTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("search", "recommend", "favorite", "recent", "playlist")))
+                    .put(
+                        "description",
+                        "点歌模式：search=搜索并播放指定歌曲/歌手/风格（默认），recommend=每日推荐，favorite=我喜欢的/收藏歌曲，recent=最近播放，playlist=播放我的指定歌单。"
+                    )
+            )
+            .put("song", JSONObject().put("type", "string").put("description", "歌曲名，如“晴天”。"))
+            .put("artist", JSONObject().put("type", "string").put("description", "歌手名，如“周杰伦”。"))
+            .put("keyword", JSONObject().put("type", "string").put("description", "音乐风格/场景或模糊搜索关键词，如“轻音乐”、“摇滚”。"))
+            .put("playlist", JSONObject().put("type", "string").put("description", "歌单名称，仅在 mode=playlist 时必填。"))
+            .put("app", JSONObject().put("type", "string").put("description", "目标音乐应用名称，默认“汽水音乐”。"))
+
+        return functionTool(
+            name = TOOL_PLAY_MUSIC,
+            description = "通过汽水音乐车机版直接搜索并播放指定歌曲、歌手、风格，或播放每日推荐、我喜欢的歌、最近播放、指定歌单。当用户说“打开汽水音乐并播放xxx”时直接调用此工具即可（会自动拉起汽水音乐），无需再单独调用 open_app。",
+            properties = properties,
+            required = emptyList()
+        )
+    }
+
+    private fun controlMediaTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put(
+                        "enum",
+                        JSONArray(
+                            listOf(
+                                "play",
+                                "pause",
+                                "toggle",
+                                "next",
+                                "previous",
+                                "volume_up",
+                                "volume_down",
+                                "set_volume",
+                                "mute",
+                                "unmute",
+                                "favorite",
+                                "unfavorite",
+                                "mode_single",
+                                "mode_random",
+                                "mode_loop"
+                            )
+                        )
+                    )
+                    .put(
+                        "description",
+                        "媒体控制动作：play=播放/继续播放，pause=暂停，toggle=播放或暂停切换，next=下一首，previous=上一首，volume_up=调大音量，volume_down=调小音量，set_volume=设置音量百分比，mute=静音，unmute=取消静音，favorite=收藏当前歌曲，unfavorite=取消收藏当前歌曲，mode_single=单曲循环，mode_random=随机播放，mode_loop=列表循环。"
+                    )
+            )
+            .put(
+                "volume_percent",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("description", "目标媒体音量百分比，范围 0~100。仅在 action=set_volume 时必填。")
+            )
+            .put(
+                "step",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("description", "可选的音量调节步数，范围 1~10；不传则按约 10% 幅度调节。")
+            )
+
+        return functionTool(
+            name = TOOL_CONTROL_MEDIA,
+            description = "控制当前车机媒体播放、音量、收藏与播放模式（播放、暂停、上一首、下一首、调大/调小/设置媒体音量、静音/取消静音、收藏/取消收藏、单曲循环/随机播放/列表循环）。",
+            properties = properties,
+            required = listOf("action")
         )
     }
 

@@ -73,14 +73,18 @@ object SeeduplexProtocol {
             sb.appendLine("   - 例如用户只说“打开左边车窗”或“关上左边车窗”，没有说明是左前还是左后时，请简短追问：“请问是打开左前（主驾）车窗、左后车窗，还是左侧两个一起？”")
             sb.appendLine("   - 用户只说“打开右边车窗”或“关上右边车窗”同理，追问是右前（副驾）、右后还是右侧两个。")
             sb.appendLine("   - 当用户已明确说明（例如“主驾/左前/我这边”“副驾/右前”“左后”“右后”“左边两个/左侧全部”“所有车窗”）或追问后确认时，立即调用 control_window。")
-            sb.appendLine("2. 天窗和遮阳帘调用 control_sunroof；空调、温度、风量、内外循环、除霜调用 control_ac；座椅通风或加热调用 control_seat；回家/去公司导航调用 navigate_preset；查询车辆状态调用 query_vehicle_status。")
+            sb.appendLine("2. 天窗和遮阳帘调用 control_sunroof；空调、温度、风量、内外循环、除霜调用 control_ac；座椅通风或加热调用 control_seat；查询车辆状态调用 query_vehicle_status。")
+            sb.appendLine("3. 回家/去公司导航调用 navigate_preset；导航到任意地点、搜索附近地点（如充电桩/加油站/停车场）或退出导航调用 navigate_to。")
+            sb.appendLine("4. 打开任意车机应用（如汽水音乐、高德地图、微信、B站、酷我音乐、设置等）调用 open_app。")
+            sb.appendLine("5. 播放指定歌曲/歌手/风格，或播放每日推荐/我喜欢的/最近播放/指定歌单，调用 play_music。当用户说“打开汽水音乐，播放xxx的歌”时直接调用 play_music 即可（会自动拉起汽水音乐），禁止重复调用 open_app。点歌后对话会自动结束并释放音频焦点，回复请保持一句极简确认（例如“好的，为你播放周杰伦的歌”）。")
+            sb.appendLine("6. 媒体播放、音量、收藏与播放模式控制（播放/继续播放、暂停、上一首、下一首、调大/调小/设置媒体音量、静音/取消静音、收藏/取消收藏当前歌曲、单曲循环/随机播放/列表循环）调用 control_media。发起播放或切歌后对话会自动结束并释放音频焦点，回复请保持极简（例如“好的，下一首”）。")
             if (allowDoorLockTool) {
-                sb.appendLine("3. 车门锁控制属于高安全操作，调用 control_door_lock 前若用户意图模糊或可能误触，请简短确认一次。")
+                sb.appendLine("7. 车门锁控制属于高安全操作，调用 control_door_lock 前若用户意图模糊或可能误触，请简短确认一次。")
             } else {
-                sb.appendLine("3. 当前未开放车门锁语音控制；如果用户要求解锁或锁车，请礼貌说明出于安全考虑暂未开启该权限。")
+                sb.appendLine("7. 当前未开放车门锁语音控制；如果用户要求解锁或锁车，请礼貌说明出于安全考虑暂未开启该权限。")
             }
-            sb.appendLine("4. 工具执行完毕后会返回 JSON（含 ok 与 detail）。若 ok 为 false，必须如实告知用户原因，严禁声称已执行成功。")
-            sb.appendLine("5. 只有当用户明确表达结束/退出/再见/关闭对话时，才调用 end_voice_session。")
+            sb.appendLine("8. 工具执行完毕后会返回 JSON（含 ok 与 detail）。若 ok 为 false，必须如实告知用户原因，严禁声称已执行成功。")
+            sb.appendLine("9. 只有当用户明确表达结束/退出/再见/关闭对话时，才调用 end_voice_session。")
         } else {
             sb.appendLine("当前处于纯聊天模式，未接入车控工具；若用户提出车控指令，请提示其到设置中开启“语音车控”开关。")
         }

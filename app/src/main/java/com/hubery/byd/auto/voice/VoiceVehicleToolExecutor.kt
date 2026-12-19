@@ -6,7 +6,8 @@ data class VoiceToolExecutionOutcome(
     val output: VoiceToolCallOutput,
     val ok: Boolean,
     val badgeText: String,
-    val shouldCloseSessionAfterReply: Boolean = false
+    val shouldCloseSessionAfterReply: Boolean = false,
+    val postCloseAction: (() -> Unit)? = null
 )
 
 class VoiceVehicleToolExecutor(
@@ -30,6 +31,10 @@ class VoiceVehicleToolExecutor(
             VoiceVehicleToolRegistry.TOOL_CONTROL_AC -> executeAc(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_CONTROL_SEAT -> executeSeat(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_NAVIGATE_PRESET -> executeNavigate(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_NAVIGATE_TO -> executeNavigateTo(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_OPEN_APP -> executeOpenApp(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_PLAY_MUSIC -> executePlayMusic(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_CONTROL_MEDIA -> executeControlMedia(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_QUERY_STATUS -> executeQueryStatus(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_CONTROL_DOOR_LOCK -> executeDoorLock(call.callId, args, allowDoorLock)
             VoiceVehicleToolRegistry.TOOL_END_SESSION -> outcome(
@@ -108,6 +113,69 @@ class VoiceVehicleToolExecutor(
         return outcome(callId, op.ok, op.message, op.message)
     }
 
+    private fun executeNavigateTo(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val rawAction = args.optNonBlankString("action") ?: "navigate"
+        val action = NavAction.fromId(rawAction)
+            ?: return outcome(callId, false, "不支持的导航动作 action：$rawAction", "导航参数无效")
+        val destination = args.optNonBlankString("destination")
+        if ((action == NavAction.NAVIGATE || action == NavAction.SEARCH_NEARBY) && destination == null) {
+            return outcome(callId, false, "缺少目的地或搜索关键词 destination", "导航目的地缺失")
+        }
+        val op = backend.navigateTo(action, destination)
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+    }
+
+    private fun executeOpenApp(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val appName = args.optNonBlankString("app_name")
+            ?: return outcome(callId, false, "缺少应用名称参数 app_name", "应用名称缺失")
+        val op = backend.openApp(appName)
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+    }
+
+    private fun executePlayMusic(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val rawMode = args.optNonBlankString("mode") ?: "search"
+        val mode = MusicPlayMode.fromId(rawMode)
+            ?: return outcome(callId, false, "不支持的点歌模式 mode：$rawMode", "点歌参数无效")
+        val song = args.optNonBlankString("song")
+        val artist = args.optNonBlankString("artist")
+        val keyword = args.optNonBlankString("keyword")
+        val playlist = args.optNonBlankString("playlist")
+        val app = args.optNonBlankString("app")
+
+        if (mode == MusicPlayMode.SEARCH && song == null && artist == null && keyword == null) {
+            return outcome(callId, false, "搜索点歌时请至少提供歌名 song、歌手 artist 或关键词 keyword", "点歌参数缺失")
+        }
+        if (mode == MusicPlayMode.PLAYLIST && playlist == null) {
+            return outcome(callId, false, "播放歌单时缺少歌单名称 playlist", "歌单名称缺失")
+        }
+
+        val op = backend.playMusic(
+            MusicPlayRequest(
+                mode = mode,
+                song = song,
+                artist = artist,
+                keyword = keyword,
+                playlist = playlist,
+                app = app
+            )
+        )
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+    }
+
+    private fun executeControlMedia(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val rawAction = args.optNonBlankString("action")
+            ?: return outcome(callId, false, "缺少媒体控制动作 action", "媒体参数无效")
+        val action = MediaAction.fromId(rawAction)
+            ?: return outcome(callId, false, "不支持的媒体控制动作 action：$rawAction", "媒体参数无效")
+        val volumePercent = args.optIntOrNull("volume_percent")
+        if (action == MediaAction.SET_VOLUME && volumePercent == null) {
+            return outcome(callId, false, "设置音量时缺少 volume_percent 参数（0~100）", "音量参数缺失")
+        }
+        val step = args.optIntOrNull("step")
+        val op = backend.controlMedia(action, volumePercent, step)
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+    }
+
     private fun executeQueryStatus(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
         val scope = StatusScope.fromId(args.optString("scope", "all"))
         val op = backend.queryVehicleStatus(scope)
@@ -141,7 +209,8 @@ class VoiceVehicleToolExecutor(
         ok: Boolean,
         detail: String,
         badgeText: String,
-        shouldCloseSessionAfterReply: Boolean = false
+        shouldCloseSessionAfterReply: Boolean = false,
+        postCloseAction: (() -> Unit)? = null
     ): VoiceToolExecutionOutcome {
         val payload = JSONObject()
             .put("ok", ok)
@@ -151,7 +220,8 @@ class VoiceVehicleToolExecutor(
             output = VoiceToolCallOutput(callId = callId, resultText = payload),
             ok = ok,
             badgeText = badgeText,
-            shouldCloseSessionAfterReply = shouldCloseSessionAfterReply
+            shouldCloseSessionAfterReply = shouldCloseSessionAfterReply,
+            postCloseAction = postCloseAction
         )
     }
 

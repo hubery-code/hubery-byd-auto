@@ -20,6 +20,10 @@ class SeeduplexProtocolTest {
         assertTrue(prompt.contains("左后"))
         assertTrue(prompt.contains("追问"))
         assertTrue(prompt.contains("control_window"))
+        assertTrue(prompt.contains("navigate_to"))
+        assertTrue(prompt.contains("open_app"))
+        assertTrue(prompt.contains("play_music"))
+        assertTrue(prompt.contains("control_media"))
         assertTrue(prompt.contains("未开放车门锁"))
     }
 
@@ -56,6 +60,10 @@ class SeeduplexProtocolTest {
         assertTrue(parsedTools.length() >= 6)
         val names = (0 until parsedTools.length()).map { parsedTools.getJSONObject(it).getString("name") }
         assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_WINDOW))
+        assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_NAVIGATE_TO))
+        assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_OPEN_APP))
+        assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_PLAY_MUSIC))
+        assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_MEDIA))
         assertFalse(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_DOOR_LOCK))
     }
 
