@@ -75,7 +75,7 @@ object FloatVoiceAssistantManager {
             handler.post { toggle(ctx) }
             return
         }
-        if (isShowing) {
+        if (isShowing || DoubaoVoiceEngineManager.isSessionActive()) {
             dismissAndStop()
         } else {
             showAndStart(ctx)

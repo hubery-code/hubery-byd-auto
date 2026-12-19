@@ -35,6 +35,7 @@ import com.hubery.byd.auto.manager.BluetoothKeyManager
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_MINIMAL_AC_PANEL
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_COMPANY
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_HOME
+import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_VOICE_ASSISTANT
 import com.hubery.byd.auto.manager.KeyDeviceClassifier
 import com.hubery.byd.auto.service.BleDeviceService
 import com.hubery.byd.auto.util.FileLogger
@@ -1152,6 +1153,7 @@ class BleConfigActivity : BaseActivity() {
                     ActionOption("显示/隐藏底部导航栏", 50),
                     ActionOption("打开/关闭空调悬浮窗", 150),
                     ActionOption("调起/隐藏极简空调面板", CMD_MINIMAL_AC_PANEL),
+                    ActionOption("唤起/退出豆包语音", CMD_VOICE_ASSISTANT),
                     ActionOption("分屏", 60),
                     ActionOption("打开三方应用", CMD_OPEN_APP)
                 )

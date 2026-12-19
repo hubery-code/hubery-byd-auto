@@ -249,6 +249,9 @@ class BleDeviceService : Service() {
                 BluetoothKeyManager.CMD_MINIMAL_AC_PANEL -> {
                     FloatMinimalAcWindowManager.toggle(applicationContext)
                 }
+                BluetoothKeyManager.CMD_VOICE_ASSISTANT -> {
+                    com.hubery.byd.auto.voice.FloatVoiceAssistantManager.toggle(applicationContext)
+                }
                 else -> FileLogger.w(TAG, "Unknown BLE action ID: $cmdId")
             }
         } catch (e: NumberFormatException) {
