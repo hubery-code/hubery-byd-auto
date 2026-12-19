@@ -18,7 +18,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.hubery.byd.auto.R
-import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.util.FileLogger
 
@@ -30,7 +29,6 @@ import com.hubery.byd.auto.util.FileLogger
 object FloatVoiceAssistantManager {
 
     private const val TAG = "FloatVoiceAssistant"
-    private const val DEFAULT_NAV_HEIGHT_DP = 60
     private const val ERROR_AUTO_DISMISS_MS = 3_500L
     private const val FADE_IN_MS = 200L
     private const val FADE_OUT_MS = 240L
@@ -320,14 +318,7 @@ object FloatVoiceAssistantManager {
     }
 
     private fun computeBottomMarginPx(ctx: Context): Int {
-        val density = ctx.resources.displayMetrics.density
-        val screenHeight = ctx.resources.displayMetrics.heightPixels
-        val navBounds = FloatNavBarManager.getNavBarTopAndHeightOnScreen()
-        return if (navBounds != null && navBounds.first > 0 && navBounds.first < screenHeight) {
-            (screenHeight - navBounds.first).coerceAtLeast(0)
-        } else {
-            (DEFAULT_NAV_HEIGHT_DP * density).toInt()
-        }
+        return VoiceOverlayBounds.computeBottomOverlayMarginPx(ctx)
     }
 
     private fun clearReferences() {

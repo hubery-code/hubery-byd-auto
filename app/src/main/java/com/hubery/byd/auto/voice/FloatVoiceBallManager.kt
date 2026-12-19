@@ -19,7 +19,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.hubery.byd.auto.R
-import com.hubery.byd.auto.manager.FloatNavBarManager
 import com.hubery.byd.auto.util.FileLogger
 import kotlin.math.abs
 
@@ -30,12 +29,11 @@ import kotlin.math.abs
 object FloatVoiceBallManager {
 
     private const val TAG = "FloatVoiceBall"
-    private const val BALL_SIZE_DP = 54
-    private const val ICON_SIZE_DP = 32
-    private const val EDGE_MARGIN_DP = 12
-    private const val DEFAULT_BOTTOM_OFFSET_DP = 128
-    private const val TOP_SAFE_MARGIN_DP = 24
-    private const val NAV_CLEARANCE_DP = 14
+    private const val BALL_SIZE_DP = 72
+    private const val ICON_SIZE_DP = 44
+    private const val EDGE_MARGIN_DP = 6
+    private const val TOP_SAFE_MARGIN_DP = 32
+    private const val NAV_CLEARANCE_DP = 2
     private const val IDLE_ALPHA = 0.86f
     private const val ACTIVE_ALPHA = 1.0f
 
@@ -112,10 +110,9 @@ object FloatVoiceBallManager {
 
             val metrics = ctx.resources.displayMetrics
             val savedPos = VoiceAssistantConfigStore.loadBallPosition(ctx)
-            val defaultY = (metrics.heightPixels - (DEFAULT_BOTTOM_OFFSET_DP * density).toInt())
-                .coerceIn(minY(ctx), maxY(ctx, ballSizePx))
-            val initialEdgeRight = savedPos?.first ?: false
-            val initialY = (savedPos?.second ?: defaultY).coerceIn(minY(ctx), maxY(ctx, ballSizePx))
+            val defaultY = maxY(ctx, ballSizePx)
+            val initialEdgeRight = savedPos?.edgeRight ?: false
+            val initialY = (savedPos?.yPx ?: defaultY).coerceIn(minY(ctx), maxY(ctx, ballSizePx))
             val initialX = if (initialEdgeRight) {
                 metrics.widthPixels - ballSizePx - edgeMarginPx
             } else {
@@ -306,16 +303,13 @@ object FloatVoiceBallManager {
     }
 
     private fun maxY(ctx: Context, ballSizePx: Int): Int {
-        val density = ctx.resources.displayMetrics.density
-        val screenHeight = ctx.resources.displayMetrics.heightPixels
-        val clearancePx = (NAV_CLEARANCE_DP * density).toInt()
-        val navBounds = FloatNavBarManager.getNavBarTopAndHeightOnScreen()
-        val bottomLimit = if (navBounds != null && navBounds.first > 0 && navBounds.first < screenHeight) {
-            navBounds.first - clearancePx
-        } else {
-            screenHeight - (60 * density).toInt() - clearancePx
-        }
-        return (bottomLimit - ballSizePx).coerceAtLeast(minY(ctx))
+        val clearancePx = (NAV_CLEARANCE_DP * ctx.resources.displayMetrics.density).toInt()
+        return VoiceOverlayBounds.computeBallMaxY(
+            ctx = ctx,
+            minYPx = minY(ctx),
+            ballSizePx = ballSizePx,
+            clearancePx = clearancePx
+        )
     }
 
     private fun startPulse(target: View, scale: Float, durationMs: Long) {

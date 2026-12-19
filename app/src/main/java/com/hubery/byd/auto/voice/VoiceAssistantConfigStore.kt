@@ -16,6 +16,8 @@ object VoiceAssistantConfigStore {
     private const val KEY_USE_QUIC = "use_quic_transport"
     private const val KEY_SHOW_FLOATING_BALL = "show_floating_ball"
     private const val KEY_WAVE_STYLE = "voice_wave_style"
+    private const val KEY_BALL_POS_VERSION = "ball_pos_version"
+    private const val CURRENT_BALL_POS_VERSION = 2
     private const val KEY_BALL_POS_Y = "ball_pos_y"
     private const val KEY_BALL_EDGE_RIGHT = "ball_edge_right"
     private const val KEY_MODEL_VERSION = "model_version"
@@ -139,17 +141,36 @@ object VoiceAssistantConfigStore {
         }
     }
 
-    fun loadBallPosition(context: Context): Pair<Boolean, Int>? {
+    data class BallPosition(val edgeRight: Boolean, val yPx: Int?)
+
+    fun loadBallPosition(context: Context): BallPosition? {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.contains(KEY_BALL_POS_Y)) return null
+        val hasPos = prefs.contains(KEY_BALL_POS_Y) || prefs.contains(KEY_BALL_EDGE_RIGHT)
+        if (!hasPos) return null
         val edgeRight = prefs.getBoolean(KEY_BALL_EDGE_RIGHT, false)
-        val y = prefs.getInt(KEY_BALL_POS_Y, 0)
-        return edgeRight to y
+        val posVersion = prefs.getInt(KEY_BALL_POS_VERSION, 1)
+        if (posVersion < CURRENT_BALL_POS_VERSION) {
+            prefs.edit()
+                .putInt(KEY_BALL_POS_VERSION, CURRENT_BALL_POS_VERSION)
+                .remove(KEY_BALL_POS_Y)
+                .apply()
+            FileLogger.i(
+                TAG,
+                "Migrated ball position schema $posVersion -> $CURRENT_BALL_POS_VERSION (edgeRight=$edgeRight, resetY=true)"
+            )
+            return BallPosition(edgeRight = edgeRight, yPx = null)
+        }
+        return if (prefs.contains(KEY_BALL_POS_Y)) {
+            BallPosition(edgeRight = edgeRight, yPx = prefs.getInt(KEY_BALL_POS_Y, 0))
+        } else {
+            BallPosition(edgeRight = edgeRight, yPx = null)
+        }
     }
 
     fun saveBallPosition(context: Context, edgeRight: Boolean, yPx: Int) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
+            .putInt(KEY_BALL_POS_VERSION, CURRENT_BALL_POS_VERSION)
             .putBoolean(KEY_BALL_EDGE_RIGHT, edgeRight)
             .putInt(KEY_BALL_POS_Y, yPx)
             .apply()

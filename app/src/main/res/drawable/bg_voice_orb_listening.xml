@@ -3,7 +3,7 @@
     <item>
         <shape android:shape="oval">
             <gradient
-                android:gradientRadius="30dp"
+                android:gradientRadius="38dp"
                 android:startColor="#8822D3EE"
                 android:centerColor="#446366F1"
                 android:endColor="#00000000"
@@ -17,7 +17,7 @@
                 android:endColor="#EC4899"
                 android:centerColor="#6366F1"
                 android:startColor="#22D3EE" />
-            <stroke android:width="1.5dp" android:color="#B3FFFFFF" />
+            <stroke android:width="2dp" android:color="#B3FFFFFF" />
         </shape>
     </item>
 </layer-list>
