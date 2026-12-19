@@ -1,7 +1,6 @@
 package com.hubery.byd.auto.sdk
 
 import android.content.Context
-import android.util.Log
 import com.hubery.byd.auto.FakeContext
 import com.hubery.byd.auto.util.FileLogger
 import java.lang.reflect.InvocationTargetException
@@ -9,10 +8,10 @@ import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * BYD SDK 反射工具类
- * 比亚迪车机系统类不在标准 Android SDK 中，需通过反射获取
+ * BYD SDK 反射工具类。
  *
- * 日志策略：所有操作（成功/失败）都记录完整信息，方便车机调试时一次暴露所有问题
+ * 热路径只做一次 Map 查找，不为每次调用构造缓存键或日志字符串；缺失方法按类缓存，
+ * 避免不同 DiLink 版本反复抛出相同异常。
  */
 object BYDReflectUtil {
     private const val TAG = "BYDReflectUtil"
@@ -20,382 +19,267 @@ object BYDReflectUtil {
     private data class MethodKey(
         val clazz: Class<*>,
         val name: String,
-        val paramCount: Int,
-        val isIntParams: Boolean
+        val paramCount: Int
     )
 
-    private val methodCache = ConcurrentHashMap<MethodKey, Method>()
+    private class MethodCache {
+        val zeroArg = ConcurrentHashMap<String, Method>()
+        val int1 = ConcurrentHashMap<String, Method>()
+        val int2 = ConcurrentHashMap<String, Method>()
+        val int3 = ConcurrentHashMap<String, Method>()
+        val int4 = ConcurrentHashMap<String, Method>()
+    }
 
-    private fun resolveIntMethod(clazz: Class<*>, methodName: String, paramCount: Int): Method {
-        val key = MethodKey(clazz, methodName, paramCount, isIntParams = true)
-        return methodCache.getOrPut(key) {
-            val intType = Int::class.javaPrimitiveType!!
-            val paramTypes = Array<Class<*>>(paramCount) { intType }
-            clazz.getMethod(methodName, *paramTypes)
+    private val methodCaches = ConcurrentHashMap<Class<*>, MethodCache>()
+    private val missingMethods = ConcurrentHashMap.newKeySet<MethodKey>()
+    private val listenerClasses = ConcurrentHashMap<String, Class<*>>()
+    private val missingListenerClasses = ConcurrentHashMap.newKeySet<String>()
+    private val listenerMethods = ConcurrentHashMap<Class<*>, ConcurrentHashMap<Class<*>, Method>>()
+    private val reportedMethodFailures = ConcurrentHashMap.newKeySet<Method>()
+
+    private val listenerClassNames = arrayOf(
+        "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+        "bydservice.android.hardware.IBYDAutoListener",
+        "android.hardware.bydauto.AbsBYDAutoListener",
+        "bydservice.android.hardware.bydauto.AbsBYDAutoListener"
+    )
+
+    private fun cacheFor(clazz: Class<*>): MethodCache {
+        methodCaches[clazz]?.let { return it }
+        val created = MethodCache()
+        return methodCaches.putIfAbsent(clazz, created) ?: created
+    }
+
+    private fun methodsFor(cache: MethodCache, paramCount: Int): ConcurrentHashMap<String, Method> {
+        return when (paramCount) {
+            0 -> cache.zeroArg
+            1 -> cache.int1
+            2 -> cache.int2
+            3 -> cache.int3
+            4 -> cache.int4
+            else -> error("Unsupported BYD method arity: $paramCount")
         }
     }
 
-    private fun resolveZeroArgMethod(clazz: Class<*>, methodName: String): Method {
-        val key = MethodKey(clazz, methodName, paramCount = 0, isIntParams = false)
-        return methodCache.getOrPut(key) {
-            clazz.getMethod(methodName)
+    private fun resolveMethod(clazz: Class<*>, methodName: String, paramCount: Int): Method? {
+        val cache = cacheFor(clazz)
+        val methods = methodsFor(cache, paramCount)
+        methods[methodName]?.let { return it }
+
+        synchronized(cache) {
+            methods[methodName]?.let { return it }
+            val key = MethodKey(clazz, methodName, paramCount)
+            if (missingMethods.contains(key)) return null
+
+            return try {
+                val method = if (paramCount == 0) {
+                    clazz.getMethod(methodName)
+                } else {
+                    val intType = Int::class.javaPrimitiveType!!
+                    val paramTypes = Array(paramCount) { intType }
+                    clazz.getMethod(methodName, *paramTypes)
+                }
+                methods.putIfAbsent(methodName, method) ?: method
+            } catch (_: NoSuchMethodException) {
+                missingMethods.add(key)
+                FileLogger.e(
+                    TAG,
+                    "Method not found: ${clazz.name}.$methodName(int x $paramCount)"
+                )
+                null
+            } catch (error: Exception) {
+                missingMethods.add(key)
+                FileLogger.e(
+                    TAG,
+                    "Method lookup failed: ${clazz.name}.$methodName(int x $paramCount)",
+                    error
+                )
+                null
+            }
         }
     }
 
-    /**
-     * 获取 BYDAutoDevice 实例（通过反射调用 getInstance）
-     * 优先尝试传入路径，失败后尝试另一版本路径
-     */
+    /** 获取 BYDAutoDevice 实例，并在新旧包名之间回退。 */
     @JvmStatic
     fun getDeviceInstance(context: Context, className: String): Any? {
-        FileLogger.i(TAG, "========================================")
-        FileLogger.i(TAG, "[getDeviceInstance] Trying class: $className")
-
-        // 先尝试传入的路径
-        var instance = tryGetInstance(context, className)
-        if (instance != null) {
-            FileLogger.i(TAG, "[getDeviceInstance] SUCCESS with path: $className")
-            FileLogger.i(TAG, "========================================")
+        tryGetInstance(context, className)?.let { instance ->
+            FileLogger.i(TAG, "BYD device ready via $className")
             return instance
         }
 
-        // 路径自动转换：旧版 -> 新版 或 新版 -> 旧版
-        var altPath: String? = null
-        if (className.startsWith("bydservice.android.hardware.bydauto.")) {
-            altPath = className.replace("bydservice.android.hardware.bydauto.", "android.hardware.bydauto.")
-        } else if (className.startsWith("android.hardware.bydauto.")) {
-            altPath = className.replace("android.hardware.bydauto.", "bydservice.android.hardware.bydauto.")
+        val altPath = when {
+            className.startsWith("bydservice.android.hardware.bydauto.") ->
+                className.replace("bydservice.android.hardware.bydauto.", "android.hardware.bydauto.")
+            className.startsWith("android.hardware.bydauto.") ->
+                className.replace("android.hardware.bydauto.", "bydservice.android.hardware.bydauto.")
+            else -> null
         }
-
-        if (altPath != null) {
-            FileLogger.i(TAG, "[getDeviceInstance] Primary path failed, trying alt: $altPath")
-            instance = tryGetInstance(context, altPath)
-            if (instance != null) {
-                FileLogger.i(TAG, "[getDeviceInstance] SUCCESS with alt path: $altPath")
-                FileLogger.i(TAG, "========================================")
+        altPath?.let { path ->
+            tryGetInstance(context, path)?.let { instance ->
+                FileLogger.i(TAG, "BYD device ready via $path")
                 return instance
             }
         }
 
-        FileLogger.e(TAG, "[getDeviceInstance] FAILED for: $className")
-        FileLogger.e(TAG, "  Tried paths:")
-        FileLogger.e(TAG, "    1. $className -> FAILED")
-        if (altPath != null) {
-            FileLogger.e(TAG, "    2. $altPath -> FAILED")
-        } else {
-            FileLogger.e(TAG, "    2. (no alt path, prefix not recognized)")
-        }
-        FileLogger.e(TAG, "========================================")
+        FileLogger.e(TAG, "BYD device unavailable: $className")
         return null
     }
 
     private fun tryGetInstance(context: Context, className: String): Any? {
         return try {
-            FileLogger.d(TAG, "  [tryGetInstance] Class.forName($className) ...")
             val clazz = Class.forName(className)
-            FileLogger.d(TAG, "  [tryGetInstance]   -> class loaded OK: ${clazz.name}")
-
-            FileLogger.d(TAG, "  [tryGetInstance] Getting getInstance(Context) static method ...")
-            val method: Method = clazz.getDeclaredMethod("getInstance", Context::class.java)
+            val method = clazz.getDeclaredMethod("getInstance", Context::class.java)
             method.isAccessible = true
-
-            // HACK: Bypass BYD's enforceCallingOrSelfPermission by passing a FakeContext!
-            val fakeContext = FakeContext(context)
-
-            FileLogger.d(TAG, "  [tryGetInstance] Invoking getInstance(fakeContext) ...")
-            val instance = method.invoke(null, fakeContext)
-            FileLogger.d(
-                TAG, "  [tryGetInstance]   -> instance=$instance class=${instance?.javaClass?.name ?: "null"}"
-            )
-            instance
-        } catch (e: ClassNotFoundException) {
-            FileLogger.d(TAG, "  [tryGetInstance]   -> ClassNotFoundException: ${e.message}")
+            method.invoke(null, FakeContext(context))
+        } catch (_: ClassNotFoundException) {
             null
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "  [tryGetInstance]   -> Unexpected ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "Failed to create BYD device from $className", error)
             null
         }
     }
 
-    /**
-     * 调用 int 返回值的 getter 方法（无参数）
-     */
     @JvmStatic
     fun callIntMethod(target: Any?, methodName: String): Int {
-        if (target == null) {
-            FileLogger.w(TAG, "[callIntMethod] target is null, skipping $methodName()")
-            return -1
-        }
+        if (target == null) return -1
+        val method = resolveMethod(target.javaClass, methodName, 0) ?: return -1
         return try {
-            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            val result = resolveIntMethod(target.javaClass, methodName, 0).invoke(target) as Int
-            Log.d(TAG, "[callIntMethod]   -> result=$result")
-            result
-        } catch (e: NoSuchMethodException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> NoSuchMethodException: $methodName() not found in ${target.javaClass.name}",
-                e
-            )
-            -1
-        } catch (e: InvocationTargetException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> InvocationTargetException: $methodName() threw exception",
-                e.cause
-            )
-            -1
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
-            -1
+            method.invoke(target) as Int
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 调用 int 返回值、带1个 int 参数的方法
-     */
     @JvmStatic
     fun callIntMethod(target: Any?, methodName: String, arg1: Int): Int {
-        if (target == null) {
-            FileLogger.w(TAG, "[callIntMethod] target is null, skipping $methodName(int)")
-            return -1
-        }
+        if (target == null) return -1
+        val method = resolveMethod(target.javaClass, methodName, 1) ?: return -1
         return try {
-            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1) ...")
-            val result = resolveIntMethod(target.javaClass, methodName, 1).invoke(target, arg1) as Int
-            Log.d(TAG, "[callIntMethod]   -> result=$result")
-            result
-        } catch (e: NoSuchMethodException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> NoSuchMethodException: $methodName(int) not found in ${target.javaClass.name}",
-                e
-            )
-            -1
-        } catch (e: InvocationTargetException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> InvocationTargetException: $methodName() threw exception",
-                e.cause
-            )
-            -1
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
-            -1
+            method.invoke(target, arg1) as Int
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 调用 int 返回值、带2个 int 参数的方法
-     */
     @JvmStatic
     fun callIntMethod(target: Any?, methodName: String, arg1: Int, arg2: Int): Int {
-        if (target == null) {
-            FileLogger.w(TAG, "[callIntMethod] target is null, skipping $methodName(int,int)")
-            return -1
-        }
+        if (target == null) return -1
+        val method = resolveMethod(target.javaClass, methodName, 2) ?: return -1
         return try {
-            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2) ...")
-            val result = resolveIntMethod(target.javaClass, methodName, 2).invoke(target, arg1, arg2) as Int
-            Log.d(TAG, "[callIntMethod]   -> result=$result")
-            result
-        } catch (e: NoSuchMethodException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> NoSuchMethodException: $methodName(int,int) not found in ${target.javaClass.name}",
-                e
-            )
-            -1
-        } catch (e: InvocationTargetException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> InvocationTargetException: $methodName() threw exception",
-                e.cause
-            )
-            -1
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
-            -1
+            method.invoke(target, arg1, arg2) as Int
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 调用 int 返回值、带3个 int 参数的方法
-     */
     @JvmStatic
     fun callIntMethod(target: Any?, methodName: String, arg1: Int, arg2: Int, arg3: Int): Int {
-        if (target == null) {
-            FileLogger.w(TAG, "[callIntMethod] target is null, skipping $methodName(int,int,int)")
-            return -1
-        }
+        if (target == null) return -1
+        val method = resolveMethod(target.javaClass, methodName, 3) ?: return -1
         return try {
-            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3) ...")
-            val result = resolveIntMethod(target.javaClass, methodName, 3).invoke(target, arg1, arg2, arg3) as Int
-            Log.d(TAG, "[callIntMethod]   -> result=$result")
-            result
-        } catch (e: NoSuchMethodException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> NoSuchMethodException: $methodName(int,int,int) not found in ${target.javaClass.name}",
-                e
-            )
-            -1
-        } catch (e: InvocationTargetException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> InvocationTargetException: $methodName() threw exception",
-                e.cause
-            )
-            -1
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
-            -1
+            method.invoke(target, arg1, arg2, arg3) as Int
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 调用 int 返回值、带4个 int 参数的方法
-     */
     @JvmStatic
     fun callIntMethod(target: Any?, methodName: String, arg1: Int, arg2: Int, arg3: Int, arg4: Int): Int {
-        if (target == null) {
-            FileLogger.w(TAG, "[callIntMethod] target is null, skipping $methodName(intx4)")
-            return -1
-        }
+        if (target == null) return -1
+        val method = resolveMethod(target.javaClass, methodName, 4) ?: return -1
         return try {
-            Log.d(TAG, "[callIntMethod] ${target.javaClass.simpleName}.$methodName($arg1, $arg2, $arg3, $arg4) ...")
-            val result = resolveIntMethod(target.javaClass, methodName, 4).invoke(target, arg1, arg2, arg3, arg4) as Int
-            Log.d(TAG, "[callIntMethod]   -> result=$result")
-            result
-        } catch (e: NoSuchMethodException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> NoSuchMethodException: $methodName(intx4) not found in ${target.javaClass.name}",
-                e
-            )
-            -1
-        } catch (e: InvocationTargetException) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> InvocationTargetException: $methodName() threw exception",
-                e.cause
-            )
-            -1
-        } catch (e: Exception) {
-            FileLogger.e(
-                TAG,
-                "[callIntMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}",
-                e
-            )
-            -1
+            method.invoke(target, arg1, arg2, arg3, arg4) as Int
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 注册监听器（尝试多个可能的监听器基类路径）
-     */
-    @JvmStatic
-    fun registerListener(target: Any?, listener: Any?) {
-        if (target == null) {
-            FileLogger.w(TAG, "[registerListener] target is null, skipping")
-            return
+    private fun reportMethodFailure(method: Method, error: Exception): Int {
+        if (reportedMethodFailures.add(method)) {
+            val cause = if (error is InvocationTargetException) error.cause ?: error else error
+            FileLogger.e(TAG, "BYD method failed: ${method.declaringClass.name}.${method.name}", cause)
         }
-        val listenerClasses = arrayOf(
-            "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
-            "bydservice.android.hardware.IBYDAutoListener",
-            "android.hardware.bydauto.AbsBYDAutoListener",
-            "bydservice.android.hardware.bydauto.AbsBYDAutoListener"
-        )
-        for (listenerClassStr in listenerClasses) {
-            try {
-                FileLogger.d(TAG, "[registerListener] Trying listener class: $listenerClassStr")
-                val lc = Class.forName(listenerClassStr)
-                target.javaClass.getMethod("registerListener", lc).invoke(target, listener)
-                FileLogger.i(TAG, "[registerListener] SUCCESS via: $listenerClassStr")
-                return
-            } catch (e: ClassNotFoundException) {
-                FileLogger.d(TAG, "[registerListener]   -> Listener class not found: $listenerClassStr")
-            } catch (e: NoSuchMethodException) {
-                FileLogger.e(TAG, "[registerListener]   -> NoSuchMethodException for registerListener($listenerClassStr)", e)
-            } catch (e: InvocationTargetException) {
-                FileLogger.e(TAG, "[registerListener]   -> InvocationTargetException", e.cause)
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "[registerListener]   -> Failed: ${e.message}", e)
+        return -1
+    }
+
+    /** 注册监听器，返回是否确实注册成功。 */
+    @JvmStatic
+    fun registerListener(target: Any?, listener: Any?): Boolean {
+        if (target == null || listener == null) return false
+        for (listenerClassName in listenerClassNames) {
+            if (registerListener(target, listener, listenerClassName)) return true
+        }
+        FileLogger.e(TAG, "Listener registration failed for ${target.javaClass.name}")
+        return false
+    }
+
+    /** 使用与动态代理一致的监听器类型注册，避免注册到错误的方法签名。 */
+    @JvmStatic
+    fun registerListener(target: Any?, listener: Any?, listenerClassName: String): Boolean {
+        if (target == null || listener == null) return false
+        return try {
+            val listenerClass = resolveListenerClass(listenerClassName) ?: return false
+            val methods = listenerMethods[target.javaClass]
+                ?: ConcurrentHashMap<Class<*>, Method>().also {
+                    listenerMethods.putIfAbsent(target.javaClass, it)
+                }
+            val method = methods[listenerClass] ?: target.javaClass
+                .getMethod("registerListener", listenerClass)
+                .also { methods.putIfAbsent(listenerClass, it) }
+            method.invoke(target, listener)
+            true
+        } catch (error: Exception) {
+            FileLogger.d(TAG, "Listener registration rejected: $listenerClassName (${error.javaClass.simpleName})")
+            false
+        }
+    }
+
+    private fun resolveListenerClass(className: String): Class<*>? {
+        listenerClasses[className]?.let { return it }
+        synchronized(missingListenerClasses) {
+            listenerClasses[className]?.let { return it }
+            if (missingListenerClasses.contains(className)) return null
+            return try {
+                Class.forName(className).also { listenerClasses[className] = it }
+            } catch (_: ClassNotFoundException) {
+                missingListenerClasses.add(className)
+                null
             }
         }
-        FileLogger.e(TAG, "[registerListener] FAILED on all paths for target=${target.javaClass.name}")
     }
 
-    /**
-     * 调用无返回值的无参方法
-     */
     @JvmStatic
     fun callVoidMethod(target: Any?, methodName: String) {
-        if (target == null) {
-            FileLogger.w(TAG, "[callVoidMethod] target is null, skipping $methodName()")
-            return
-        }
+        if (target == null) return
+        val method = resolveMethod(target.javaClass, methodName, 0) ?: return
         try {
-            Log.d(TAG, "[callVoidMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            resolveZeroArgMethod(target.javaClass, methodName).invoke(target)
-            Log.d(TAG, "[callVoidMethod]   -> done")
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "[callVoidMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            method.invoke(target)
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
         }
     }
 
-    /**
-     * 安全调用 Object 返回值的无参方法
-     */
     @JvmStatic
     fun callObjectMethod(target: Any?, methodName: String): Any? {
-        if (target == null) {
-            FileLogger.w(TAG, "[callObjectMethod] target is null, skipping $methodName()")
-            return null
-        }
+        if (target == null) return null
+        val method = resolveMethod(target.javaClass, methodName, 0) ?: return null
         return try {
-            Log.d(TAG, "[callObjectMethod] ${target.javaClass.simpleName}.$methodName() ...")
-            val result = resolveZeroArgMethod(target.javaClass, methodName).invoke(target)
-            Log.d(TAG, "[callObjectMethod]   -> result=$result")
-            result
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "[callObjectMethod]   -> Failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            method.invoke(target)
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
             null
         }
     }
 
-    /**
-     * 诊断辅助：尝试直接 Class.forName，不调用 getInstance，只检查类是否存在
-     */
     @JvmStatic
     fun checkClassExists(className: String): String {
         return try {
             val clazz = Class.forName(className)
             "EXISTS:${clazz.name}"
-        } catch (e: ClassNotFoundException) {
+        } catch (_: ClassNotFoundException) {
             "NOT_FOUND"
-        } catch (e: Exception) {
-            "ERROR:${e.javaClass.simpleName}:${e.message}"
+        } catch (error: Exception) {
+            "ERROR:${error.javaClass.simpleName}:${error.message}"
         }
     }
 }

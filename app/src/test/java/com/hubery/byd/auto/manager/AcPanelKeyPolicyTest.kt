@@ -39,10 +39,18 @@ class AcPanelKeyPolicyTest {
     }
 
     @Test
+    fun `temperature action classifier excludes fan actions`() {
+        assertTrue(AcPanelKeyPolicy.isTemperatureAction(AcPanelKeyPolicy.Action.TEMP_UP))
+        assertTrue(AcPanelKeyPolicy.isTemperatureAction(AcPanelKeyPolicy.Action.TEMP_DOWN))
+        assertFalse(AcPanelKeyPolicy.isTemperatureAction(AcPanelKeyPolicy.Action.FAN_UP))
+        assertFalse(AcPanelKeyPolicy.isTemperatureAction(AcPanelKeyPolicy.Action.FAN_DOWN))
+    }
+
+    @Test
     fun `volume change bridge ignores duplicates from a recent directional key`() {
-        assertFalse(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_000L, lastDirectionalKeyAt = 9_900L))
-        assertTrue(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_200L, lastDirectionalKeyAt = 9_900L))
-        assertTrue(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_000L, lastDirectionalKeyAt = 0L))
+        assertFalse(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_000L, lastTempKeyEventAt = 9_900L))
+        assertTrue(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_200L, lastTempKeyEventAt = 9_900L))
+        assertTrue(AcPanelKeyPolicy.shouldHandleVolumeChange(now = 10_000L, lastTempKeyEventAt = 0L))
     }
 
     @Test

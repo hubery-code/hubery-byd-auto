@@ -1,0 +1,2 @@
+-keep class com.bytedance.speech.speechengine.SpeechEngineImpl { *; }
+-keep class com.bytedance.speech.speechengine.** { *; }

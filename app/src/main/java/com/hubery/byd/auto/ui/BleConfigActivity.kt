@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -13,13 +14,15 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.ArrayAdapter
-import android.widget.ImageButton
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import androidx.core.widget.ImageViewCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
@@ -43,6 +46,12 @@ class BleConfigActivity : BaseActivity() {
     private lateinit var mappingCount: TextView
     private lateinit var bluetoothStatus: TextView
     private lateinit var bleServiceStatus: TextView
+    private lateinit var btnFilterAll: MaterialButton
+    private lateinit var btnFilterSteering: MaterialButton
+    private lateinit var btnFilterExternal: MaterialButton
+
+    private enum class FilterMode { ALL, STEERING, EXTERNAL }
+    private var currentFilter = FilterMode.ALL
 
     private var listeningDialog: AlertDialog? = null
     private var capturedDeviceName: String? = null
@@ -57,6 +66,7 @@ class BleConfigActivity : BaseActivity() {
                 " model=${Build.MODEL} savedState=${savedInstanceState != null}"
         )
         setContentView(R.layout.activity_ble_config)
+        CockpitNavRailHelper.bind(this, CockpitTab.KEYS)
         bindViews()
         bindActions()
         refreshPageState()
@@ -82,12 +92,48 @@ class BleConfigActivity : BaseActivity() {
         mappingCount = findViewById(R.id.tv_mapping_count)
         bluetoothStatus = findViewById(R.id.tv_ble_page_status)
         bleServiceStatus = findViewById(R.id.tv_ble_service_status)
+        btnFilterAll = findViewById(R.id.btn_filter_all)
+        btnFilterSteering = findViewById(R.id.btn_filter_steering)
+        btnFilterExternal = findViewById(R.id.btn_filter_external)
     }
 
     private fun bindActions() {
-        findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
         findViewById<MaterialButton>(R.id.btn_start_key_capture).setOnClickListener {
             startListeningForKey()
+        }
+        btnFilterAll.setOnClickListener {
+            currentFilter = FilterMode.ALL
+            updateFilterButtons()
+            refreshMappingsList()
+        }
+        btnFilterSteering.setOnClickListener {
+            currentFilter = FilterMode.STEERING
+            updateFilterButtons()
+            refreshMappingsList()
+        }
+        btnFilterExternal.setOnClickListener {
+            currentFilter = FilterMode.EXTERNAL
+            updateFilterButtons()
+            refreshMappingsList()
+        }
+        updateFilterButtons()
+    }
+
+    private fun updateFilterButtons() {
+        val pairs = listOf(
+            btnFilterAll to FilterMode.ALL,
+            btnFilterSteering to FilterMode.STEERING,
+            btnFilterExternal to FilterMode.EXTERNAL
+        )
+        pairs.forEach { (btn, mode) ->
+            val active = mode == currentFilter
+            btn.backgroundTintList = ColorStateList.valueOf(
+                Color.parseColor(if (active) "#2185F7" else "#101A28")
+            )
+            btn.strokeColor = ColorStateList.valueOf(
+                Color.parseColor(if (active) "#5C2B9CFF" else "#26394E")
+            )
+            btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#9BB0C6"))
         }
     }
 
@@ -535,7 +581,7 @@ class BleConfigActivity : BaseActivity() {
                 }
                 logBindingStep(
                     "editor_save_completed",
-                    "mappingCount=${BluetoothKeyManager.getMappings().size}"
+                    "mappingCount=${BluetoothKeyManager.getMappingCount()}"
                 )
 
                 Toast.makeText(
@@ -570,6 +616,7 @@ class BleConfigActivity : BaseActivity() {
 
     private fun refreshMappingsList() {
         mappingListContainer.removeAllViews()
+        CockpitNavRailHelper.refreshKeysBadge(this)
         val mappings = BluetoothKeyManager.getMappings()
             .toList()
             .sortedBy { it.first.lowercase() }
@@ -588,269 +635,154 @@ class BleConfigActivity : BaseActivity() {
             mappings.size,
             mappings.size
         )
-        mappingEmptyState.visibility = if (mappings.isEmpty()) View.VISIBLE else View.GONE
 
-        val directionMappings = mappings.filterNot { it.isExternal }
-        val externalMappings = mappings.filter { it.isExternal }
-
-        if (directionMappings.isNotEmpty()) {
-            addMappingSection(
-                title = getString(R.string.ble_mapping_direction_title),
-                subtitle = getString(R.string.ble_mapping_direction_subtitle),
-                entries = directionMappings,
-                isExternal = false
-            )
+        val visibleEntries = when (currentFilter) {
+            FilterMode.ALL -> mappings
+            FilterMode.STEERING -> mappings.filterNot { it.isExternal }
+            FilterMode.EXTERNAL -> mappings.filter { it.isExternal }
         }
-        if (externalMappings.isNotEmpty()) {
-            addMappingSection(
-                title = getString(R.string.ble_mapping_external_title),
-                subtitle = getString(R.string.ble_mapping_external_subtitle),
-                entries = externalMappings,
-                isExternal = true
-            )
-        }
-    }
+        mappingEmptyState.visibility = if (visibleEntries.isEmpty()) View.VISIBLE else View.GONE
 
-    private fun addMappingSection(
-        title: String,
-        subtitle: String,
-        entries: List<MappingEntry>,
-        isExternal: Boolean
-    ) {
-        val sectionHeader = MaterialCardView(this).apply {
-            radius = dp(12).toFloat()
-            cardElevation = 0f
-            setCardBackgroundColor(
-                Color.parseColor(if (isExternal) "#12313A" else "#1A2442")
-            )
-            strokeColor = Color.parseColor(if (isExternal) "#28606B" else "#394B83")
-            strokeWidth = dp(1)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(54)
-            ).apply {
-                topMargin = if (mappingListContainer.childCount == 0) 0 else dp(8)
-                bottomMargin = dp(9)
+        visibleEntries.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(10)
+                }
             }
+            val leftCard = createMappingRow(pair[0]).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginEnd = dp(5)
+                }
+            }
+            row.addView(leftCard)
+
+            if (pair.size > 1) {
+                val rightCard = createMappingRow(pair[1]).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply {
+                        marginStart = dp(5)
+                    }
+                }
+                row.addView(rightCard)
+            } else {
+                val spacer = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        0,
+                        1f
+                    ).apply {
+                        marginStart = dp(5)
+                    }
+                }
+                row.addView(spacer)
+            }
+            mappingListContainer.addView(row)
         }
-
-        val headerContent = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), 0, dp(12), 0)
-        }
-
-        val marker = TextView(this).apply {
-            text = if (isExternal) "蓝" else "盘"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundResource(
-                if (isExternal) R.drawable.bg_icon_nav else R.drawable.bg_mapping_key
-            )
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-        }
-        headerContent.addView(marker)
-
-        val labels = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), 0, dp(8), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-            )
-        }
-        labels.addView(TextView(this).apply {
-            text = title
-            setTextColor(Color.parseColor("#F1F6FB"))
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        labels.addView(TextView(this).apply {
-            text = subtitle
-            setTextColor(Color.parseColor("#8195A9"))
-            textSize = 10f
-        })
-        headerContent.addView(labels)
-
-        headerContent.addView(TextView(this).apply {
-            text = resources.getQuantityString(
-                R.plurals.ble_mapping_count,
-                entries.size,
-                entries.size
-            )
-            gravity = Gravity.CENTER
-            setTextColor(
-                Color.parseColor(if (isExternal) "#79DCE6" else "#AAB8FF")
-            )
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundResource(R.drawable.bg_mapping_count)
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(30))
-        })
-
-        sectionHeader.addView(headerContent)
-        mappingListContainer.addView(sectionHeader)
-        entries.forEach { mappingListContainer.addView(createMappingRow(it)) }
     }
 
     private fun createMappingRow(entry: MappingEntry): View {
         val parsedKey = entry.parsedKey
+        val card = layoutInflater.inflate(R.layout.item_key_binding_card, null) as MaterialCardView
 
-        val card = MaterialCardView(this).apply {
-            radius = dp(14).toFloat()
-            cardElevation = 0f
-            setCardBackgroundColor(Color.parseColor("#182532"))
-            strokeColor = Color.parseColor("#2D4053")
-            strokeWidth = dp(1)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(9)
+        val iconBox = card.findViewById<FrameLayout>(R.id.fl_binding_icon_box)
+        val iconView = card.findViewById<ImageView>(R.id.iv_binding_device_icon)
+        val deviceNameView = card.findViewById<TextView>(R.id.tv_binding_item_device)
+        val keyCodeView = card.findViewById<TextView>(R.id.tv_binding_item_keycode)
+        val triggerView = card.findViewById<TextView>(R.id.tv_binding_item_trigger)
+        val categoryView = card.findViewById<TextView>(R.id.tv_binding_item_category)
+        val actionView = card.findViewById<TextView>(R.id.tv_binding_item_action)
+        val editButton = card.findViewById<MaterialButton>(R.id.btn_binding_item_edit)
+        val deleteButton = card.findViewById<MaterialButton>(R.id.btn_binding_item_delete)
+
+        if (entry.isExternal) {
+            card.strokeColor = Color.parseColor("#3D7C8BFF")
+            iconBox.setBackgroundResource(R.drawable.bg_cockpit_icon_indigo)
+            iconView.setImageResource(R.drawable.ic_cockpit_bluetooth)
+            ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(Color.parseColor("#B4BEFF")))
+        } else {
+            card.strokeColor = Color.parseColor("#223347")
+            iconBox.setBackgroundResource(R.drawable.bg_cockpit_icon_blue)
+            iconView.setImageResource(R.drawable.ic_cockpit_steering)
+            ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(Color.parseColor("#8FD0FF")))
+        }
+
+        val resolvedDeviceName = if (entry.isExternal) {
+            parsedKey.deviceName
+        } else {
+            getString(R.string.ble_mapping_direction_device)
+        }
+        deviceNameView.text = resolvedDeviceName
+        val typeSubtitle = if (entry.isExternal) {
+            getString(R.string.ble_mapping_external_title)
+        } else {
+            getString(R.string.ble_mapping_direction_title)
+        }
+        keyCodeView.text = "${getString(R.string.ble_mapping_key_code, parsedKey.keyCode)} · $typeSubtitle"
+
+        triggerView.text = parsedKey.clickTypeLabel
+        when (parsedKey.clickType) {
+            CLICK_DOUBLE -> {
+                triggerView.setBackgroundResource(R.drawable.bg_cockpit_pill_blue)
+                triggerView.setTextColor(Color.parseColor("#8FD0FF"))
+            }
+            CLICK_LONG -> {
+                triggerView.setBackgroundResource(R.drawable.bg_cockpit_pill_indigo)
+                triggerView.setTextColor(Color.parseColor("#B4BEFF"))
+            }
+            else -> {
+                triggerView.setBackgroundResource(R.drawable.bg_cockpit_pill_mint)
+                triggerView.setTextColor(Color.parseColor("#7CEAC7"))
             }
         }
 
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(12), dp(12))
-        }
+        categoryView.text = "动作分类：${resolveCategoryLabel(entry.commandId)}"
+        actionView.text = resolveActionLabel(entry.commandId, entry.keyString)
 
-        val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val keyIcon = TextView(this).apply {
-            text = "K"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundResource(R.drawable.bg_mapping_key)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-        }
-        topRow.addView(keyIcon)
-
-        val keyInfo = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), 0, dp(8), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
+        editButton.setOnClickListener { editMapping(entry) }
+        deleteButton.setOnClickListener {
+            MaterialAlertDialogBuilder(
+                this@BleConfigActivity,
+                R.style.ThemeOverlay_Hubery_BindingDialog
             )
-        }
-
-        val deviceName = TextView(this).apply {
-            text = if (entry.isExternal) {
-                parsedKey.deviceName
-            } else {
-                getString(R.string.ble_mapping_direction_device)
-            }
-            setTextColor(Color.parseColor("#F4F8FC"))
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        keyInfo.addView(deviceName)
-
-        val keyCode = TextView(this).apply {
-            text = getString(R.string.ble_mapping_key_code, parsedKey.keyCode)
-            setTextColor(Color.parseColor("#8297AB"))
-            textSize = 11f
-            maxLines = 1
-        }
-        keyInfo.addView(keyCode)
-        topRow.addView(keyInfo)
-
-        val clickType = TextView(this).apply {
-            text = parsedKey.clickTypeLabel
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#AAB8FF"))
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setBackgroundResource(R.drawable.bg_mapping_type)
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(28))
-        }
-        topRow.addView(clickType)
-
-        val editButton = TextView(this).apply {
-            text = getString(R.string.ble_mapping_edit)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#79DCE6"))
-            textSize = 12f
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { editMapping(entry) }
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(36)).apply {
-                marginStart = dp(5)
-            }
-        }
-        topRow.addView(editButton)
-
-        val deleteButton = TextView(this).apply {
-            text = getString(R.string.ble_mapping_delete)
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#FF8F99"))
-            textSize = 12f
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                MaterialAlertDialogBuilder(this@BleConfigActivity)
-                    .setTitle(R.string.ble_delete_dialog_title)
-                    .setMessage(
-                        getString(
-                            R.string.ble_delete_dialog_message,
-                            deviceName.text,
-                            parsedKey.clickTypeLabel
-                        )
+                .setTitle(R.string.ble_delete_dialog_title)
+                .setMessage(
+                    getString(
+                        R.string.ble_delete_dialog_message,
+                        resolvedDeviceName,
+                        parsedKey.clickTypeLabel
                     )
-                    .setPositiveButton(R.string.ble_mapping_delete) { _, _ ->
-                        BluetoothKeyManager.removeMapping(
-                            this@BleConfigActivity,
-                            entry.keyString
-                        )
-                        refreshMappingsList()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(52), dp(36)).apply {
-                marginStart = dp(5)
-            }
+                )
+                .setPositiveButton(R.string.ble_mapping_delete) { _, _ ->
+                    BluetoothKeyManager.removeMapping(
+                        this@BleConfigActivity,
+                        entry.keyString
+                    )
+                    refreshMappingsList()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
-        topRow.addView(deleteButton)
-        content.addView(topRow)
-
-        val action = TextView(this).apply {
-            text = getString(
-                R.string.ble_mapping_action,
-                resolveActionLabel(entry.commandId, entry.keyString)
-            )
-            setTextColor(Color.parseColor("#8FD7FF"))
-            textSize = 12f
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), 0, dp(11), 0)
-            setBackgroundResource(R.drawable.bg_mapping_action)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(31)
-            ).apply {
-                topMargin = dp(9)
-            }
-        }
-        content.addView(action)
-        card.addView(content)
-        card.isClickable = true
-        card.isFocusable = true
         card.setOnClickListener { editMapping(entry) }
         return card
+    }
+
+    private fun resolveCategoryLabel(commandId: Int): String {
+        return ACTION_CATEGORIES
+            .firstOrNull { cat -> cat.actions.any { it.commandId == commandId } }
+            ?.label
+            ?: "系统功能"
     }
 
     private fun editMapping(entry: MappingEntry) {

@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
-    android:layout_marginBottom="8dp"
+    android:layout_height="58dp"
+    android:layout_margin="4dp"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
-    app:cardBackgroundColor="#162330"
-    app:cardCornerRadius="12dp"
+    app:cardBackgroundColor="@color/cockpit_bg_inset"
+    app:cardCornerRadius="13dp"
     app:cardElevation="0dp"
-    app:strokeColor="#283A4B"
+    app:strokeColor="@color/cockpit_border_subtle"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -19,19 +18,19 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingEnd="12dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="10dp">
 
         <ImageView
             android:id="@+id/iv_app_icon"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:contentDescription="@null" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="13dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -41,26 +40,26 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:singleLine="true"
-                android:textColor="#EEF4FA"
-                android:textSize="14sp"
+                android:textColor="@color/cockpit_text_primary"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tv_app_pkg"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:ellipsize="middle"
                 android:singleLine="true"
-                android:textColor="#71869B"
+                android:textColor="@color/cockpit_text_muted"
                 android:textSize="10sp" />
         </LinearLayout>
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/switch_immersive"
+            style="@style/Widget.Hubery.Switch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:showText="false" />
+            android:layout_marginStart="8dp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

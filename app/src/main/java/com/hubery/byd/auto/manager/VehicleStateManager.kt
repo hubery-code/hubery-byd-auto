@@ -1,17 +1,21 @@
 package com.hubery.byd.auto.manager
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoBodyworkDevice
 import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
 import com.hubery.byd.auto.sdk.BYDEventListener
 import com.hubery.byd.auto.util.FileLogger
+import java.util.concurrent.Executors
 
 /**
- * 车辆状态管理器（单例）
+ * 车辆状态管理器（单例）。
  *
- * 统一持有所有车辆设备状态，对外暴露状态快照和监听接口。
- * 通过调用 [init] 启动监听。
+ * SDK 回调只负责合并刷新请求，真正的 Binder 读取在单线程后台执行；导航栏与浮层共享
+ * 同一份设备实例和状态快照，避免重复反射初始化与并发读取。
  */
 class VehicleStateManager private constructor() {
 
@@ -29,9 +33,31 @@ class VehicleStateManager private constructor() {
         }
     }
 
+    @Volatile
     private var mContext: Context? = null
 
-    // ==================== 状态字段（volatile 保证多线程可见） ====================
+    @Volatile
+    private var mListener: OnStateUpdateListener? = null
+
+    @Volatile
+    private var acDeviceInstance: BYDAutoAcDevice? = null
+
+    @Volatile
+    private var bodyworkDeviceInstance: BYDAutoBodyworkDevice? = null
+
+    @Volatile
+    private var acListenerRegistered = false
+
+    @Volatile
+    private var bodyworkListenerRegistered = false
+
+    @Volatile
+    private var destroyed = false
+
+    private var nextAcReconnectAt = 0L
+    private var nextBodyworkReconnectAt = 0L
+
+    val acDevice: BYDAutoAcDevice? get() = acDeviceInstance
 
     @Volatile var acStartState: Int = -1
     @Volatile var acCycleMode: Int = -1
@@ -105,103 +131,201 @@ class VehicleStateManager private constructor() {
         }
     }
 
-    // ==================== 监听器接口 ====================
-    
     interface OnStateUpdateListener {
         fun onAcStateUpdated(state: VehicleStateManager)
         fun onBodyworkUpdated(state: VehicleStateManager)
     }
 
-    private var mListener: OnStateUpdateListener? = null
-    private var acDevice: BYDAutoAcDevice? = null
-    private var bodyworkDevice: BYDAutoBodyworkDevice? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "VehicleStateRefresh").apply { isDaemon = true }
+    }
 
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val healthCheckRunnable = object : Runnable {
-        override fun run() {
-            checkAndHealDevices()
-            handler.postDelayed(this, 5000)
+    private val acCallback = object : BYDEventListener.OnBYDEventCallback {
+        override fun onDataChanged(
+            deviceType: Int,
+            eventType: Int,
+            value: Int,
+            doubleValue: Double,
+            bufData: ByteArray?,
+            data: Any?
+        ) {
+            scheduleAcRefresh()
+        }
+
+        override fun onError(code: Int, msg: String) {
+            FileLogger.e(TAG, "AC error: $code $msg")
         }
     }
 
-    // ==================== 初始化 ====================
+    private val bodyworkCallback = object : BYDEventListener.OnBYDEventCallback {
+        override fun onDataChanged(
+            deviceType: Int,
+            eventType: Int,
+            value: Int,
+            doubleValue: Double,
+            bufData: ByteArray?,
+            data: Any?
+        ) {
+            scheduleBodyworkRefresh()
+        }
 
-    /**
-     * 初始化并启动各设备监听。
-     *
-     * @param context  Application Context
-     * @param listener 状态更新回调，可传 null
-     */
-    fun init(context: Context, listener: OnStateUpdateListener?) {
+        override fun onError(code: Int, msg: String) {
+            FileLogger.e(TAG, "Bodywork error: $code $msg")
+        }
+    }
+
+    private val acRefreshRunnable = Runnable {
+        val ac = acDeviceInstance ?: return@Runnable
+        refreshExecutor.execute {
+            if (destroyed) return@execute
+            try {
+                refreshAcState(ac)
+                val listener = mListener
+                handler.post {
+                    if (!destroyed) listener?.onAcStateUpdated(this)
+                }
+            } catch (error: Exception) {
+                FileLogger.e(TAG, "Failed to refresh AC state", error)
+            }
+        }
+    }
+
+    private val bodyworkRefreshRunnable = Runnable {
+        val body = bodyworkDeviceInstance ?: return@Runnable
+        refreshExecutor.execute {
+            if (destroyed) return@execute
+            try {
+                refreshBodyworkState(body)
+                val listener = mListener
+                handler.post {
+                    if (!destroyed) listener?.onBodyworkUpdated(this)
+                }
+            } catch (error: Exception) {
+                FileLogger.e(TAG, "Failed to refresh bodywork state", error)
+            }
+        }
+    }
+
+    private val healthCheckRunnable = object : Runnable {
+        override fun run() {
+            refreshExecutor.execute {
+                try {
+                    checkAndHealDevices()
+                } catch (error: Exception) {
+                    FileLogger.e(TAG, "Vehicle health check failed", error)
+                } finally {
+                    if (!destroyed) handler.postDelayed(this, 5_000L)
+                }
+            }
+        }
+    }
+
+    fun init(
+        context: Context,
+        listener: OnStateUpdateListener?,
+        acDevice: BYDAutoAcDevice? = null,
+        bodyworkDevice: BYDAutoBodyworkDevice? = null
+    ) {
+        if (destroyed) return
         mContext = context.applicationContext
         mListener = listener
-        setupAcListener()
-        setupBodyworkListener()
-        
-        // Prevent multiple runnables from being posted
+
+        if (acDevice != null && acDeviceInstance !== acDevice) {
+            acDeviceInstance = acDevice
+            acListenerRegistered = false
+        }
+        if (bodyworkDevice != null && bodyworkDeviceInstance !== bodyworkDevice) {
+            bodyworkDeviceInstance = bodyworkDevice
+            bodyworkListenerRegistered = false
+        }
+
+        if (!acListenerRegistered) setupAcListener()
+        if (!bodyworkListenerRegistered) setupBodyworkListener()
+
         handler.removeCallbacks(healthCheckRunnable)
-        handler.postDelayed(healthCheckRunnable, 5000)
+        handler.postDelayed(healthCheckRunnable, 5_000L)
+    }
+
+    private fun scheduleAcRefresh() {
+        if (destroyed) return
+        handler.removeCallbacks(acRefreshRunnable)
+        handler.post(acRefreshRunnable)
+    }
+
+    private fun scheduleBodyworkRefresh() {
+        if (destroyed) return
+        handler.removeCallbacks(bodyworkRefreshRunnable)
+        handler.post(bodyworkRefreshRunnable)
     }
 
     private fun checkAndHealDevices() {
         val context = mContext ?: return
-        
-        // Check AC device
-        acDevice?.let { ac ->
-            val dTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
+        val now = SystemClock.elapsedRealtime()
+
+        acDeviceInstance?.let { ac ->
+            val driverTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
             val fan = ac.getAcWindLevel()
-            if (dTemp == -1 && fan == -1) {
-                FileLogger.w(TAG, "AC device seems dead. Reconnecting...")
+            if ((driverTemp == -1 && fan == -1 || !ac.isAvailable) && now >= nextAcReconnectAt) {
+                nextAcReconnectAt = now + 30_000L
+                FileLogger.w(TAG, "AC device unavailable; reconnecting")
                 ac.reconnect(context)
-                setupAcListener() // re-register listener
+                acListenerRegistered = false
+                setupAcListener()
             }
         }
-        
-        // Check Bodywork device
-        bodyworkDevice?.let { body ->
-            val bat = body.getBatteryCapacity()
-            if (bat == -1) {
-                FileLogger.w(TAG, "Bodywork device seems dead. Reconnecting...")
+
+        bodyworkDeviceInstance?.let { body ->
+            val battery = body.getBatteryCapacity()
+            if ((battery == -1 || !body.isAvailable) && now >= nextBodyworkReconnectAt) {
+                nextBodyworkReconnectAt = now + 30_000L
+                FileLogger.w(TAG, "Bodywork device unavailable; reconnecting")
                 body.reconnect(context)
-                setupBodyworkListener() // re-register listener
+                bodyworkListenerRegistered = false
+                setupBodyworkListener()
             }
         }
     }
 
-    // ==================== 空调监听 ====================
-
     private fun setupAcListener() {
         val context = mContext ?: return
-        if (acDevice == null) {
-            acDevice = BYDAutoAcDevice(context)
-        }
-        val ac = acDevice!!
+        val ac = acDeviceInstance ?: BYDAutoAcDevice(context).also { acDeviceInstance = it }
         if (!ac.isAvailable) {
             FileLogger.e(TAG, "AC device not available")
             return
         }
+        if (acListenerRegistered) return
 
-        val callback = object : BYDEventListener.OnBYDEventCallback {
-            override fun onDataChanged(
-                deviceType: Int, eventType: Int, value: Int,
-                doubleValue: Double, bufData: ByteArray?, data: Any?
-            ) {
-                FileLogger.d(
-                    TAG,
-                    "AC event: deviceType=$deviceType eventType=$eventType value=$value"
-                )
-                refreshAcState(ac)
-                mListener?.onAcStateUpdated(this@VehicleStateManager)
+        if (ac.registerListener(context, acCallback)) {
+            acListenerRegistered = true
+            scheduleAcRefresh()
+            refreshExecutor.execute {
+                if (!destroyed) ac.getAllStatus()
             }
-
-            override fun onError(code: Int, msg: String) {
-                FileLogger.e(TAG, "AC error: $code $msg")
-            }
+        } else {
+            FileLogger.e(TAG, "AC listener registration failed")
         }
+    }
 
-        ac.registerListener(context, callback)
-        refreshAcState(ac) // 强制同步获取一次初始值
-        ac.getAllStatus()
+    private fun setupBodyworkListener() {
+        val context = mContext ?: return
+        val body = bodyworkDeviceInstance
+            ?: BYDAutoBodyworkDevice(context).also { bodyworkDeviceInstance = it }
+        if (!body.isAvailable) {
+            FileLogger.e(TAG, "Bodywork device not available")
+            return
+        }
+        if (bodyworkListenerRegistered) return
+
+        if (body.registerListener(bodyworkCallback, context)) {
+            bodyworkListenerRegistered = true
+            scheduleBodyworkRefresh()
+            refreshExecutor.execute {
+                if (!destroyed) body.getAllStatus()
+            }
+        } else {
+            FileLogger.e(TAG, "Bodywork listener registration failed")
+        }
     }
 
     private fun refreshAcState(ac: BYDAutoAcDevice) {
@@ -227,49 +351,24 @@ class VehicleStateManager private constructor() {
         rearAcLockState = ac.getRearAcLockState()
     }
 
-    // ==================== 车身监听 ====================
-
-    private fun setupBodyworkListener() {
-        val context = mContext ?: return
-        if (bodyworkDevice == null) {
-            bodyworkDevice = BYDAutoBodyworkDevice(context)
-        }
-        val body = bodyworkDevice!!
-        if (!body.isAvailable) {
-            FileLogger.e(TAG, "Bodywork device not available")
-            return
-        }
-
-        val callback = object : BYDEventListener.OnBYDEventCallback {
-            override fun onDataChanged(
-                deviceType: Int, eventType: Int, value: Int,
-                doubleValue: Double, bufData: ByteArray?, data: Any?
-            ) {
-                refreshBodyworkState(body)
-                mListener?.onBodyworkUpdated(this@VehicleStateManager)
-            }
-
-            override fun onError(code: Int, msg: String) {
-                FileLogger.e(TAG, "Bodywork error: $code $msg")
-            }
-        }
-
-        body.registerListener(callback, context)
-        body.getAllStatus()
-    }
-
     private fun refreshBodyworkState(body: BYDAutoBodyworkDevice) {
-        vin = body.getAutoVIN() ?: ""
+        vin = body.getAutoVIN()
         batteryLevel = body.getBatteryCapacity()
         energyType = body.getEnergyType()
         doorLockMain = body.getDoorState(BYDAutoBodyworkDevice.DRIVER_DOOR)
         doorLockPassenger = body.getDoorState(BYDAutoBodyworkDevice.PASSENGER_DOOR)
     }
 
-    // ==================== 销毁 ====================
-
     fun destroy() {
+        destroyed = true
+        handler.removeCallbacks(acRefreshRunnable)
+        handler.removeCallbacks(bodyworkRefreshRunnable)
         handler.removeCallbacks(healthCheckRunnable)
+        mListener = null
+        mContext = null
+        acDeviceInstance = null
+        bodyworkDeviceInstance = null
+        refreshExecutor.shutdownNow()
         sInstance = null
     }
 }

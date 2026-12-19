@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -11,9 +10,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="26dp"
+        android:paddingStart="24dp"
         android:paddingTop="22dp"
-        android:paddingEnd="26dp"
+        android:paddingEnd="24dp"
         android:paddingBottom="8dp">
 
         <TextView
@@ -21,8 +20,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ble_binding_editor_title"
-            android:textColor="#F5F9FD"
-            android:textSize="21sp"
+            android:textColor="@color/cockpit_text_primary"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
@@ -31,17 +30,17 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:text="@string/ble_binding_editor_subtitle"
-            android:textColor="#8498AC"
+            android:textColor="@color/cockpit_text_secondary"
             android:textSize="12sp" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="16dp"
-            app:cardBackgroundColor="#172738"
+            android:layout_height="62dp"
+            android:layout_marginTop="14dp"
+            app:cardBackgroundColor="@color/cockpit_bg_inset"
             app:cardCornerRadius="14dp"
             app:cardElevation="0dp"
-            app:strokeColor="#31516B"
+            app:strokeColor="@color/cockpit_border_subtle"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -50,16 +49,16 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="14dp"
-                android:paddingEnd="16dp">
+                android:paddingEnd="14dp">
 
                 <TextView
                     android:id="@+id/tv_binding_device_badge"
                     android:layout_width="38dp"
                     android:layout_height="38dp"
-                    android:background="@drawable/bg_mapping_key"
+                    android:background="@drawable/bg_cockpit_icon_blue"
                     android:gravity="center"
                     android:text="盘"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/cockpit_blue_text"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -76,7 +75,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:textColor="#F0F6FC"
+                        android:textColor="@color/cockpit_text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -85,19 +84,19 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:textColor="#7F95AA"
+                        android:textColor="@color/cockpit_text_muted"
                         android:textSize="11sp" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:background="@drawable/bg_mapping_type"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_cockpit_pill_mint"
                     android:gravity="center"
-                    android:paddingStart="13dp"
-                    android:paddingEnd="13dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:text="@string/ble_binding_detected"
-                    android:textColor="#AAB8FF"
+                    android:textColor="@color/cockpit_mint_text"
                     android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -106,16 +105,16 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:text="@string/ble_binding_trigger_label"
-            android:textColor="#C8D6E4"
+            android:textColor="@color/cockpit_text_secondary"
             android:textSize="12sp"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/group_binding_click_type"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="48dp"
             android:layout_marginTop="8dp"
             app:selectionRequired="true"
             app:singleSelection="true">
@@ -129,7 +128,7 @@
                 android:text="@string/ble_binding_click_single"
                 android:textAllCaps="false"
                 android:textColor="@color/binding_toggle_text"
-                android:textSize="14sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold"
                 app:backgroundTint="@color/binding_toggle_background"
                 app:strokeColor="@color/binding_toggle_stroke"
@@ -144,7 +143,7 @@
                 android:text="@string/ble_binding_click_double"
                 android:textAllCaps="false"
                 android:textColor="@color/binding_toggle_text"
-                android:textSize="14sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold"
                 app:backgroundTint="@color/binding_toggle_background"
                 app:strokeColor="@color/binding_toggle_stroke"
@@ -159,7 +158,7 @@
                 android:text="@string/ble_binding_click_long"
                 android:textAllCaps="false"
                 android:textColor="@color/binding_toggle_text"
-                android:textSize="14sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold"
                 app:backgroundTint="@color/binding_toggle_background"
                 app:strokeColor="@color/binding_toggle_stroke"
@@ -169,7 +168,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="15dp"
+            android:layout_marginTop="14dp"
             android:baselineAligned="false"
             android:orientation="horizontal">
 
@@ -181,25 +180,25 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="0.82"
                 android:hint="@string/ble_binding_category_label"
-                app:boxBackgroundColor="#172430"
+                app:boxBackgroundColor="#0B131F"
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:boxCornerRadiusBottomStart="12dp"
                 app:boxCornerRadiusTopEnd="12dp"
                 app:boxCornerRadiusTopStart="12dp"
-                app:boxStrokeColor="#486985"
+                app:boxStrokeColor="#334E6B"
                 app:hintTextColor="#8399AE">
 
                 <com.google.android.material.textfield.MaterialAutoCompleteTextView
                     android:id="@+id/dropdown_binding_category"
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="52dp"
                     android:cursorVisible="false"
                     android:inputType="none"
                     android:paddingStart="14dp"
                     android:paddingEnd="10dp"
                     android:popupBackground="@drawable/bg_binding_dropdown"
-                    android:textColor="#ECF3FA"
-                    android:textSize="14sp" />
+                    android:textColor="#F4F8FD"
+                    android:textSize="13.5sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
@@ -210,25 +209,25 @@
                 android:layout_marginStart="6dp"
                 android:layout_weight="1.18"
                 android:hint="@string/ble_binding_action_label"
-                app:boxBackgroundColor="#172430"
+                app:boxBackgroundColor="#0B131F"
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:boxCornerRadiusBottomStart="12dp"
                 app:boxCornerRadiusTopEnd="12dp"
                 app:boxCornerRadiusTopStart="12dp"
-                app:boxStrokeColor="#486985"
+                app:boxStrokeColor="#334E6B"
                 app:hintTextColor="#8399AE">
 
                 <com.google.android.material.textfield.MaterialAutoCompleteTextView
                     android:id="@+id/dropdown_binding_action"
                     android:layout_width="match_parent"
-                    android:layout_height="54dp"
+                    android:layout_height="52dp"
                     android:cursorVisible="false"
                     android:inputType="none"
                     android:paddingStart="14dp"
                     android:paddingEnd="10dp"
                     android:popupBackground="@drawable/bg_binding_dropdown"
-                    android:textColor="#ECF3FA"
-                    android:textSize="14sp" />
+                    android:textColor="#F4F8FD"
+                    android:textSize="13.5sp" />
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
 
@@ -237,7 +236,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="7dp"
-            android:textColor="#71879B"
+            android:textColor="@color/cockpit_text_muted"
             android:textSize="11sp" />
 
         <com.google.android.material.textfield.TextInputLayout
@@ -248,39 +247,39 @@
             android:layout_marginTop="12dp"
             android:hint="@string/ble_binding_app_label"
             android:visibility="gone"
-            app:boxBackgroundColor="#172430"
+            app:boxBackgroundColor="#0B131F"
             app:boxCornerRadiusBottomEnd="12dp"
             app:boxCornerRadiusBottomStart="12dp"
             app:boxCornerRadiusTopEnd="12dp"
             app:boxCornerRadiusTopStart="12dp"
-            app:boxStrokeColor="#486985"
+            app:boxStrokeColor="#334E6B"
             app:hintTextColor="#8399AE">
 
             <com.google.android.material.textfield.MaterialAutoCompleteTextView
                 android:id="@+id/dropdown_binding_app"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="52dp"
                 android:cursorVisible="false"
                 android:inputType="none"
                 android:paddingStart="14dp"
                 android:paddingEnd="10dp"
                 android:popupBackground="@drawable/bg_binding_dropdown"
-                android:textColor="#ECF3FA"
-                android:textSize="14sp" />
+                android:textColor="#F4F8FD"
+                android:textSize="13.5sp" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <TextView
             android:id="@+id/tv_binding_summary"
             android:layout_width="match_parent"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:layout_marginTop="13dp"
             android:background="@drawable/bg_mapping_action"
             android:gravity="center_vertical"
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
             android:text="@string/ble_binding_summary_empty"
-            android:textColor="#8FD7FF"
-            android:textSize="12sp"
+            android:textColor="#96D3FF"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

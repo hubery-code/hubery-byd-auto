@@ -124,6 +124,11 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Hubery.Car" />
         <activity
+            android:name=".ui.VoiceAssistantConfigActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
+        <activity
             android:name=".ui.UpdateActivity"
             android:exported="false"
             android:screenOrientation="landscape"

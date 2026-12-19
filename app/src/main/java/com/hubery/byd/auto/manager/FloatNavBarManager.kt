@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -17,18 +18,26 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
+import com.hubery.byd.auto.sdk.BYDAutoEngineDevice
+import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
+import com.hubery.byd.auto.service.BYDCoreService
 import com.hubery.byd.auto.util.FileLogger
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 @SuppressLint("StaticFieldLeak")
 object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
+    private const val TAG = "FloatNavBarManager"
     private const val ACCESSIBILITY_OVERLAY_TYPE = 2032
+    private const val POLL_INTERVAL_MS = 3_000L
+    private const val POLL_ERROR_LOG_INTERVAL_MS = 30_000L
 
     private var windowManager: WindowManager? = null
     private var floatView: View? = null
     private var currentWindowType = 0
+    private val locationBuffer = IntArray(2)
 
-    private var btnAcToggle: ImageView? = null
     private var btnVentilationToggle: ImageView? = null
     private var btnHeatingToggle: ImageView? = null
     private var btnEngineSound: ImageView? = null
@@ -38,21 +47,47 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
     private var btnFanDown: ImageView? = null
     private var btnFanUp: ImageView? = null
     private var tvFanLevel: TextView? = null
+    private var btnAcCycleMode: ImageView? = null
+    private var btnAcVentilation: ImageView? = null
 
     private var acDevice: BYDAutoAcDevice? = null
-    private var settingDevice: com.hubery.byd.auto.sdk.BYDAutoSettingDevice? = null
-    private var engineDevice: com.hubery.byd.auto.sdk.BYDAutoEngineDevice? = null
+    private var settingDevice: BYDAutoSettingDevice? = null
+    private var engineDevice: BYDAutoEngineDevice? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private val pollExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "NavBarStatePoll").apply { isDaemon = true }
+    }
+    private val pollInFlight = AtomicBoolean(false)
+    private var nextPollErrorLogAt = 0L
     private var prewarmAcPanelRunnable: Runnable? = null
     var isShowing = false
-    
+
+    private var lastTempValue = Int.MIN_VALUE
+    private var lastFanValue = Int.MIN_VALUE
+    private var lastVentIcon = 0
+    private var lastHeatIcon = 0
+    private var lastEngineIcon = 0
+    private var lastCycleIcon = 0
+    private var lastAcVentilationIcon = 0
+
+    private val updateAcUiRunnable = Runnable {
+        updateAcUi(VehicleStateManager.getInstance())
+    }
+
     private val syncRunnable = object : Runnable {
         override fun run() {
-            if (isShowing) {
-                updateAcUi(VehicleStateManager.getInstance())
-                handler.postDelayed(this, 1000)
+            if (!isShowing) return
+            if (pollInFlight.compareAndSet(false, true)) {
+                pollExecutor.execute {
+                    try {
+                        pollNonAcState()
+                    } finally {
+                        pollInFlight.set(false)
+                    }
+                }
             }
+            handler.postDelayed(this, POLL_INTERVAL_MS)
         }
     }
 
@@ -91,11 +126,16 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
         val appContext = actualContext.applicationContext
 
-        acDevice = BYDAutoAcDevice(appContext)
-        settingDevice = com.hubery.byd.auto.sdk.BYDAutoSettingDevice(appContext)
-        engineDevice = com.hubery.byd.auto.sdk.BYDAutoEngineDevice(appContext)
-        
-        VehicleStateManager.getInstance().init(appContext, this)
+        val stateManager = VehicleStateManager.getInstance()
+        acDevice = BYDCoreService.acDevice ?: stateManager.acDevice ?: BYDAutoAcDevice(appContext)
+        settingDevice = BYDCoreService.settingDevice ?: settingDevice ?: BYDAutoSettingDevice(appContext)
+        engineDevice = engineDevice ?: BYDAutoEngineDevice(appContext)
+        stateManager.init(
+            context = appContext,
+            listener = this,
+            acDevice = acDevice,
+            bodyworkDevice = BYDCoreService.bodyworkDevice
+        )
 
         try {
             windowManager = actualContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -122,11 +162,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 PixelFormat.OPAQUE
             )
             
-            // 使用绝对坐标，无视系统任何边距挤压，确保能盖住系统的底层导航栏
-            val realMetrics = android.util.DisplayMetrics()
-            val realHeightPx = heightPx
-            
-            
+            // 使用绝对坐标，确保覆盖系统底层导航栏。
             layoutParams.height = heightPx
             layoutParams.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             layoutParams.y = -heightPx
@@ -148,7 +184,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             btnBack?.setOnClickListener {
                 FileLogger.i("FloatNavBarManager", "Back clicked, sending broadcast")
                 if (com.hubery.byd.auto.service.NavBarAccessibilityService.isRunning) {
-                    context.sendBroadcast(android.content.Intent("com.hubery.byd.auto.ACTION_PERFORM_BACK"))
+                    sendInternalBroadcast(context, "com.hubery.byd.auto.ACTION_PERFORM_BACK")
                 } else {
                     GlobalScope.launch(Dispatchers.IO) {
                         val adb = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(appContext)
@@ -159,7 +195,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             btnHome?.setOnClickListener {
                 FileLogger.i("FloatNavBarManager", "Home clicked, sending broadcast")
                 if (com.hubery.byd.auto.service.NavBarAccessibilityService.isRunning) {
-                    context.sendBroadcast(android.content.Intent("com.hubery.byd.auto.ACTION_PERFORM_HOME"))
+                    sendInternalBroadcast(context, "com.hubery.byd.auto.ACTION_PERFORM_HOME")
                 } else {
                     GlobalScope.launch(Dispatchers.IO) {
                         val adb = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(appContext)
@@ -170,7 +206,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             btnRecents?.setOnClickListener {
                 FileLogger.i("FloatNavBarManager", "Recents clicked, sending broadcast")
                 if (com.hubery.byd.auto.service.NavBarAccessibilityService.isRunning) {
-                    context.sendBroadcast(android.content.Intent("com.hubery.byd.auto.ACTION_PERFORM_RECENTS"))
+                    sendInternalBroadcast(context, "com.hubery.byd.auto.ACTION_PERFORM_RECENTS")
                 } else {
                     GlobalScope.launch(Dispatchers.IO) {
                         val adb = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(appContext)
@@ -180,11 +216,11 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             }
             btnSplit?.setOnClickListener {
                 FileLogger.i("FloatNavBarManager", "Split Screen clicked, sending broadcast")
-                context.sendBroadcast(android.content.Intent("com.hubery.byd.auto.ACTION_PERFORM_SPLIT_SCREEN"))
+                sendInternalBroadcast(context, "com.hubery.byd.auto.ACTION_PERFORM_SPLIT_SCREEN")
             }
             btnLock?.setOnClickListener {
                 FileLogger.i("FloatNavBarManager", "Lock Screen clicked, sending broadcast")
-                context.sendBroadcast(android.content.Intent("com.hubery.byd.auto.ACTION_PERFORM_LOCK_SCREEN"))
+                sendInternalBroadcast(context, "com.hubery.byd.auto.ACTION_PERFORM_LOCK_SCREEN")
             }
 
             // AC Controls
@@ -204,6 +240,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             val manager = windowManager
             if (manager == null) {
                 FileLogger.e("FloatNavBarManager", "WindowManager unavailable, skip nav bar")
+                clearViewReferences()
                 return
             }
             try {
@@ -216,14 +253,17 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                     "Failed to add accessibility overlay; skip nav bar instead of overlapping system bar",
                     e
                 )
+                clearViewReferences()
                 return
             }
 
             isShowing = true
             currentWindowType = layoutParams.type
-            
+            resetRenderCache()
             updateAcUi(VehicleStateManager.getInstance())
-            handler.postDelayed(syncRunnable, 1000)
+            com.hubery.byd.auto.voice.FloatVoiceBallManager.ensureShown(appContext)
+            handler.removeCallbacks(syncRunnable)
+            handler.post(syncRunnable)
             prewarmAcPanelRunnable?.let { handler.removeCallbacks(it) }
             prewarmAcPanelRunnable = Runnable { FloatAcWindowManager.prewarm(appContext) }.also {
                 handler.postDelayed(it, 1_500L)
@@ -232,21 +272,26 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             FileLogger.i("FloatNavBarManager", "Float view added successfully")
         } catch (e: Exception) {
             FileLogger.e("FloatNavBarManager", "Failed to add floating view", e)
+            clearViewReferences()
         }
     }
-    
+
     fun hide() {
         if (!isShowing) return
+        handler.removeCallbacks(syncRunnable)
+        handler.removeCallbacks(updateAcUiRunnable)
+        prewarmAcPanelRunnable?.let { handler.removeCallbacks(it) }
+        prewarmAcPanelRunnable = null
         try {
             windowManager?.removeView(floatView)
-            isShowing = false
-            currentWindowType = 0
-            handler.removeCallbacks(syncRunnable)
-            prewarmAcPanelRunnable?.let { handler.removeCallbacks(it) }
-            prewarmAcPanelRunnable = null
-            floatView = null
         } catch (e: Exception) {
             FileLogger.e("FloatNavBarManager", "Failed to remove float view", e)
+        } finally {
+            isShowing = false
+            currentWindowType = 0
+            floatView = null
+            windowManager = null
+            clearViewReferences()
         }
     }
 
@@ -256,9 +301,8 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
     fun getNavBarTopAndHeightOnScreen(): Pair<Int, Int>? {
         val view = floatView ?: return null
         if (!isShowing || !view.isAttachedToWindow || view.height <= 0) return null
-        val loc = IntArray(2)
-        view.getLocationOnScreen(loc)
-        return loc[1] to view.height
+        view.getLocationOnScreen(locationBuffer)
+        return locationBuffer[1] to view.height
     }
 
     fun reload(context: Context) {
@@ -281,6 +325,10 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 launchApp(context, packageName)
             }
         }
+    }
+
+    private fun sendInternalBroadcast(context: Context, action: String) {
+        context.sendBroadcast(Intent(action).setPackage(context.packageName))
     }
 
     private fun launchApp(context: Context, packageName: String) {
@@ -322,10 +370,9 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         
         btnVentilationToggle?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "Seat Ventilation Toggle clicked")
-            val context = floatView?.context ?: return@setOnClickListener
-            val setting = com.hubery.byd.auto.sdk.BYDAutoSettingDevice(context)
-            
-            // 读取乐观状态，防止硬件回调延迟导致连续点击状态错乱
+            val setting = settingDevice ?: return@setOnClickListener
+
+            // 读取乐观状态，防止硬件回调延迟导致连续点击状态错乱。
             val stateManager = VehicleStateManager.getInstance()
             var currentState = stateManager.seatVentDriver
             if (currentState == -1) {
@@ -351,10 +398,9 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
 
         btnHeatingToggle?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "Seat Heating Toggle clicked")
-            val context = floatView?.context ?: return@setOnClickListener
-            val setting = com.hubery.byd.auto.sdk.BYDAutoSettingDevice(context)
+            val setting = settingDevice ?: return@setOnClickListener
 
-            // 读取乐观状态，防止硬件回调延迟导致连续点击状态错乱
+            // 读取乐观状态，防止硬件回调延迟导致连续点击状态错乱。
             val stateManager = VehicleStateManager.getInstance()
             var currentState = stateManager.seatHeatDriver
             if (currentState == -1) {
@@ -381,10 +427,9 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
         
         btnEngineSound?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "Engine Sound Toggle clicked")
-            val context = floatView?.context ?: return@setOnClickListener
-            val engineDevice = com.hubery.byd.auto.sdk.BYDAutoEngineDevice(context)
-            
-            val currentState = engineDevice.getEngineVoiceSimulatorState()
+            val engine = engineDevice ?: return@setOnClickListener
+
+            val currentState = engine.getEngineVoiceSimulatorState()
             FileLogger.i("FloatNavBarManager", "Current Engine Sound State: $currentState")
             
             val targetState = if (currentState == com.hubery.byd.auto.sdk.BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON) {
@@ -393,14 +438,13 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 com.hubery.byd.auto.sdk.BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON
             }
             
-            engineDevice.setEngineVoiceSimulatorState(targetState)
-            
-            // 乐观更新：根据用户反馈，这里的图标需要取反
-            btnEngineSound?.setImageResource(if (targetState == com.hubery.byd.auto.sdk.BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON) R.drawable.default_quick_panels_engine_voice_w_icon else R.drawable.nav_engine_sound_off)
+            engine.setEngineVoiceSimulatorState(targetState)
+
+            // 乐观更新：根据用户反馈，这里的图标需要取反。
+            updateEngineIcon(targetState)
         }
-        
-        val btnAcCycleMode = floatView?.findViewById<android.widget.ImageView>(R.id.nav_ac_cycle_mode)
-        
+
+        btnAcCycleMode = floatView?.findViewById(R.id.nav_ac_cycle_mode)
         btnAcCycleMode?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "AC Cycle Mode Toggle clicked")
             val state = VehicleStateManager.getInstance()
@@ -410,26 +454,21 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
                 com.hubery.byd.auto.sdk.BYDAutoAcDevice.AC_CYCLEMODE_INLOOP
             }
             
-            // 乐观更新 UI
+            // 乐观更新 UI。
             state.acCycleMode = targetState
-            btnAcCycleMode?.setImageResource(if (targetState == com.hubery.byd.auto.sdk.BYDAutoAcDevice.AC_CYCLEMODE_INLOOP) R.drawable.nav_common_cycle_mode_inner_w_icon else R.drawable.nav_common_cycle_mode_out_w_icon)
-            
-            // 发送指令
+            updateCycleIcon(targetState)
+
             acDevice?.setAcCycleMode(targetState)
         }
-        
-        val btnAcVentilation = floatView?.findViewById<android.widget.ImageView>(R.id.nav_ac_ventilation)
-        
+
+        btnAcVentilation = floatView?.findViewById(R.id.nav_ac_ventilation)
         btnAcVentilation?.setOnClickListener {
             FileLogger.i("FloatNavBarManager", "AC Ventilation Toggle clicked")
             val state = VehicleStateManager.getInstance()
             val targetState = if (state.acVentilationState == 1) 0 else 1
             
-            // 乐观更新
             state.acVentilationState = targetState
-            btnAcVentilation?.setImageResource(if (targetState == 1) R.drawable.free_item_ac_ventilate_s_icon else R.drawable.nav_ac_ventilation_off)
-            
-            // 发送指令
+            updateAcVentilationIcon(targetState)
             acDevice?.setAcVentilationState(targetState)
         }
         
@@ -440,7 +479,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             if (currentTemp < 32) {
                 val newTemp = currentTemp + 1
                 state.acDriverTemp = newTemp
-                tvTemp?.text = "${newTemp}°"
+                renderTemperature(newTemp)
                 
                 acDevice?.setAcTemperature(BYDAutoAcDevice.AREA_DRIVER, newTemp, 1, 1)
             }
@@ -453,7 +492,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             if (currentTemp > 18) {
                 val newTemp = currentTemp - 1
                 state.acDriverTemp = newTemp
-                tvTemp?.text = "${newTemp}°"
+                renderTemperature(newTemp)
                 
                 acDevice?.setAcTemperature(BYDAutoAcDevice.AREA_DRIVER, newTemp, 1, 1)
             }
@@ -466,7 +505,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             if (currentWind < 7) {
                 val newWind = currentWind + 1
                 state.acWindLevel = newWind
-                tvFanLevel?.text = "${newWind}档"
+                renderFanLevel(newWind)
                 
                 acDevice?.setAcWindLevel(newWind)
             }
@@ -479,7 +518,7 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             if (currentWind > 1) {
                 val newWind = currentWind - 1
                 state.acWindLevel = newWind
-                tvFanLevel?.text = "${newWind}档"
+                renderFanLevel(newWind)
                 
                 acDevice?.setAcWindLevel(newWind)
             }
@@ -487,19 +526,22 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
     }
     
     override fun onAcStateUpdated(state: VehicleStateManager) {
-        handler.post { updateAcUi(state) }
+        if (!isShowing) return
+        handler.removeCallbacks(updateAcUiRunnable)
+        handler.post(updateAcUiRunnable)
     }
-    
-    override fun onBodyworkUpdated(state: VehicleStateManager) {
-    }
-    
+
+    override fun onBodyworkUpdated(state: VehicleStateManager) = Unit
+
     private fun updateVentilationIcon(state: Int) {
         val resId = when (state) {
             2 -> R.drawable.nav_seat_vent_1
             3 -> R.drawable.nav_seat_vent_2
             else -> R.drawable.nav_seat_vent_0
         }
-        (btnVentilationToggle as? android.widget.ImageView)?.setImageResource(resId)
+        if (lastVentIcon == resId) return
+        lastVentIcon = resId
+        btnVentilationToggle?.setImageResource(resId)
     }
 
     private fun updateHeatingIcon(state: Int) {
@@ -508,63 +550,120 @@ object FloatNavBarManager : VehicleStateManager.OnStateUpdateListener {
             3 -> R.drawable.nav_seat_heat_2
             else -> R.drawable.nav_seat_heat_0
         }
+        if (lastHeatIcon == resId) return
+        lastHeatIcon = resId
         btnHeatingToggle?.setImageResource(resId)
     }
-    
+
+    private fun updateEngineIcon(state: Int) {
+        val resId = if (state == BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON) {
+            R.drawable.default_quick_panels_engine_voice_w_icon
+        } else {
+            R.drawable.nav_engine_sound_off
+        }
+        if (lastEngineIcon == resId) return
+        lastEngineIcon = resId
+        btnEngineSound?.setImageResource(resId)
+    }
+
+    private fun updateCycleIcon(state: Int) {
+        val resId = if (state == BYDAutoAcDevice.AC_CYCLEMODE_INLOOP) {
+            R.drawable.nav_common_cycle_mode_inner_w_icon
+        } else {
+            R.drawable.nav_common_cycle_mode_out_w_icon
+        }
+        if (lastCycleIcon == resId) return
+        lastCycleIcon = resId
+        btnAcCycleMode?.setImageResource(resId)
+    }
+
+    private fun updateAcVentilationIcon(state: Int) {
+        val resId = if (state == BYDAutoAcDevice.AC_VENTILATION_ON) {
+            R.drawable.free_item_ac_ventilate_s_icon
+        } else {
+            R.drawable.nav_ac_ventilation_off
+        }
+        if (lastAcVentilationIcon == resId) return
+        lastAcVentilationIcon = resId
+        btnAcVentilation?.setImageResource(resId)
+    }
+
+    private fun renderTemperature(value: Int) {
+        if (lastTempValue == value) return
+        lastTempValue = value
+        tvTemp?.text = if (value > 0) "$value°" else "--°"
+    }
+
+    private fun renderFanLevel(value: Int) {
+        if (lastFanValue == value) return
+        lastFanValue = value
+        tvFanLevel?.text = if (value > 0) "${value}档" else "--档"
+    }
+
     private fun updateAcUi(state: VehicleStateManager) {
-        val context = floatView?.context
-        if (context != null) {
-            try {
-                val ac = acDevice ?: return
-                val setting = settingDevice ?: return
-                val engine = engineDevice ?: return
-                
-                state.acDriverTemp = ac.getTemprature(com.hubery.byd.auto.sdk.BYDAutoAcDevice.AREA_DRIVER)
-                state.acWindLevel = ac.getAcWindLevel()
+        if (!isShowing) return
+        renderTemperature(state.acDriverTemp)
+        renderFanLevel(state.acWindLevel)
+        updateVentilationIcon(state.seatVentDriver)
+        updateHeatingIcon(state.seatHeatDriver)
+        updateCycleIcon(state.acCycleMode)
+        updateAcVentilationIcon(state.acVentilationState)
+    }
 
-                if (state.acDriverTemp > 0) {
-                    tvTemp?.text = "${state.acDriverTemp}°"
-                } else {
-                    tvTemp?.text = "--°"
-                }
-                
-                if (state.acWindLevel > 0) {
-                    tvFanLevel?.text = "${state.acWindLevel}档"
-                } else {
-                    tvFanLevel?.text = "--档"
-                }
-                
-                val seatState = setting.getSeatVentilatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER)
-                state.seatVentDriver = seatState
-                updateVentilationIcon(seatState)
+    private fun pollNonAcState() {
+        try {
+            val setting = settingDevice ?: return
+            val state = VehicleStateManager.getInstance()
+            val ventState = setting.getSeatVentilatingState(BYDAutoSettingDevice.SEAT_DRIVER)
+            if (ventState in 1..3) state.seatVentDriver = ventState
 
-                // 座椅加热：SDK 的 getSeatHeatingState 反编译实现读的是固定属性 0，
-                // 读回值不可靠（实测恒为 1），不能用来覆盖用户操作后的乐观状态，
-                // 否则每秒同步都会把图标刷回“关闭”，档位也无法递进。
-                if (state.seatHeatDriver == -1) {
-                    val heatState = setting.getSeatHeatingState(com.hubery.byd.auto.sdk.BYDAutoSettingDevice.SEAT_DRIVER)
-                    if (heatState in 1..3) {
-                        state.seatHeatDriver = heatState
-                    }
-                }
+            // 加热 getter 在部分 SDK 上恒为 1，只在尚无乐观状态时读取一次。
+            if (state.seatHeatDriver == -1) {
+                val heatState = setting.getSeatHeatingState(BYDAutoSettingDevice.SEAT_DRIVER)
+                if (heatState in 1..3) state.seatHeatDriver = heatState
+            }
+
+            val engineState = engineDevice?.getEngineVoiceSimulatorState()
+            handler.post {
+                if (!isShowing) return@post
+                updateVentilationIcon(state.seatVentDriver)
                 updateHeatingIcon(state.seatHeatDriver)
-
-                val engineState = engine.getEngineVoiceSimulatorState()
-                btnEngineSound?.setImageResource(if (engineState == com.hubery.byd.auto.sdk.BYDAutoEngineDevice.ENGINE_VOICE_SIMULATOR_ON) R.drawable.default_quick_panels_engine_voice_w_icon else R.drawable.nav_engine_sound_off)
-
-
-                val acCycleState = ac.getAcCycleMode()
-                state.acCycleMode = acCycleState
-                val btnAcCycleMode = floatView?.findViewById<android.widget.ImageView>(R.id.nav_ac_cycle_mode)
-                btnAcCycleMode?.setImageResource(if (acCycleState == com.hubery.byd.auto.sdk.BYDAutoAcDevice.AC_CYCLEMODE_INLOOP) R.drawable.nav_common_cycle_mode_inner_w_icon else R.drawable.nav_common_cycle_mode_out_w_icon)
-                
-                val acVentState = ac.getAcVentilationState()
-                state.acVentilationState = acVentState
-                val btnAcVentilation = floatView?.findViewById<android.widget.ImageView>(R.id.nav_ac_ventilation)
-                btnAcVentilation?.setImageResource(if (acVentState == 1) R.drawable.free_item_ac_ventilate_s_icon else R.drawable.nav_ac_ventilation_off)
-            } catch (e: Exception) {
-                FileLogger.e("FloatNavBarManager", "Failed to read hardware state for UI sync", e)
+                engineState?.let(::updateEngineIcon)
+            }
+        } catch (error: Exception) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= nextPollErrorLogAt) {
+                nextPollErrorLogAt = now + POLL_ERROR_LOG_INTERVAL_MS
+                FileLogger.e(TAG, "Failed to poll nav bar hardware state", error)
             }
         }
+    }
+
+    private fun resetRenderCache() {
+        lastTempValue = Int.MIN_VALUE
+        lastFanValue = Int.MIN_VALUE
+        lastVentIcon = 0
+        lastHeatIcon = 0
+        lastEngineIcon = 0
+        lastCycleIcon = 0
+        lastAcVentilationIcon = 0
+    }
+
+    private fun clearViewReferences() {
+        floatView = null
+        windowManager = null
+        currentWindowType = 0
+        btnVentilationToggle = null
+        btnHeatingToggle = null
+        btnEngineSound = null
+        btnTempDown = null
+        btnTempUp = null
+        tvTemp = null
+        btnFanDown = null
+        btnFanUp = null
+        tvFanLevel = null
+        btnAcCycleMode = null
+        btnAcVentilation = null
+        resetRenderCache()
     }
 }

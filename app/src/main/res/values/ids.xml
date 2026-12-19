@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="nav_back" type="id" />
+    <item name="nav_voice_assistant" type="id" />
     <item name="nav_home" type="id" />
     <item name="nav_recents" type="id" />
     <item name="nav_lock_screen" type="id" />

@@ -10,6 +10,7 @@ class DiagnosticApplication : Application() {
         super.onCreate()
         FileLogger.init(this)
         AppDiagnostics.initialize(this)
+        com.hubery.byd.auto.voice.DoubaoVoiceEngineManager.prepareEnvironment(this)
     }
 
     override fun onTrimMemory(level: Int) {

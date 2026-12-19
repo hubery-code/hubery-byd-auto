@@ -36,6 +36,7 @@ class BleDeviceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         FileLogger.d(TAG, "BleDeviceService created, starting GATT Server...")
         startGattServer()
     }
@@ -270,6 +271,7 @@ class BleDeviceService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onDestroy() {
+        isRunning = false
         super.onDestroy()
         mAdvertiser?.stopAdvertising(mAdvertiseCallback)
         mGattServer?.close()
@@ -279,6 +281,11 @@ class BleDeviceService : Service() {
 
     companion object {
         private const val TAG = "BleDeviceService"
+
+        @Volatile
+        var isRunning = false
+            internal set
+
         val SERVICE_UUID: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
         val CHARACTERISTIC_UUID: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
     }

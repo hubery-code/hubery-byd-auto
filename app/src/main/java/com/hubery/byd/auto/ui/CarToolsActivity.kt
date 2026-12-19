@@ -12,7 +12,6 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.AppFreezeActionResult
@@ -46,8 +46,17 @@ data class FreezeAppItem(
 class CarToolsActivity : BaseActivity() {
 
     private lateinit var tvAdbStatus: TextView
-    private lateinit var tvSystemInfo: TextView
-    private lateinit var tvPermissionsSummary: TextView
+    private lateinit var tvSpecDilink: TextView
+    private lateinit var tvSpecMcu: TextView
+    private lateinit var tvSpecSoc: TextView
+    private lateinit var tvSpecBl: TextView
+    private lateinit var tvSpecSlot: TextView
+    private lateinit var tvSpecAdb: TextView
+    private lateinit var tvPermSecure: TextView
+    private lateinit var tvPermOverlay: TextView
+    private lateinit var tvPermAcc: TextView
+    private lateinit var tvPermBt: TextView
+    private lateinit var tvPermInstall: TextView
     private lateinit var btnGrantAll: MaterialButton
     private lateinit var btnOpenDevSettings: MaterialButton
     private lateinit var btnRebootNormal: MaterialButton
@@ -67,6 +76,7 @@ class CarToolsActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_car_tools)
+        CockpitNavRailHelper.bind(this, CockpitTab.TOOLS)
 
         bindViews()
         bindActions()
@@ -76,8 +86,17 @@ class CarToolsActivity : BaseActivity() {
 
     private fun bindViews() {
         tvAdbStatus = findViewById(R.id.tv_adb_status)
-        tvSystemInfo = findViewById(R.id.tv_system_info)
-        tvPermissionsSummary = findViewById(R.id.tv_permissions_summary)
+        tvSpecDilink = findViewById(R.id.tv_spec_dilink)
+        tvSpecMcu = findViewById(R.id.tv_spec_mcu)
+        tvSpecSoc = findViewById(R.id.tv_spec_soc)
+        tvSpecBl = findViewById(R.id.tv_spec_bl)
+        tvSpecSlot = findViewById(R.id.tv_spec_slot)
+        tvSpecAdb = findViewById(R.id.tv_spec_adb)
+        tvPermSecure = findViewById(R.id.tv_perm_secure)
+        tvPermOverlay = findViewById(R.id.tv_perm_overlay)
+        tvPermAcc = findViewById(R.id.tv_perm_acc)
+        tvPermBt = findViewById(R.id.tv_perm_bt)
+        tvPermInstall = findViewById(R.id.tv_perm_install)
         btnGrantAll = findViewById(R.id.btn_grant_all)
         btnOpenDevSettings = findViewById(R.id.btn_open_dev_settings)
         btnRebootNormal = findViewById(R.id.btn_reboot_normal)
@@ -90,8 +109,6 @@ class CarToolsActivity : BaseActivity() {
     }
 
     private fun bindActions() {
-        findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
-
         btnGrantAll.setOnClickListener { triggerGrantAllPermissions() }
         btnOpenDevSettings.setOnClickListener { openDeveloperSettings() }
         btnRebootNormal.setOnClickListener { confirmPowerAction(toBootloader = false) }
@@ -143,14 +160,12 @@ class CarToolsActivity : BaseActivity() {
             LocalAdbClient.getInstance(this).resolvedPort.toString()
         }
 
-        tvSystemInfo.text = buildString {
-            appendLine("DiLink 版本：${snapshot.displayOrFallback(snapshot.dilinkVersion)}")
-            appendLine("MCU 版本：${snapshot.displayOrFallback(snapshot.mcuVersion)}")
-            appendLine("SoC / 硬件：$socLabel · $hwLabel")
-            appendLine("Bootloader：$blDetail")
-            appendLine("活动槽位：${snapshot.activeSlotLabel()} · 加密：${snapshot.displayOrFallback(snapshot.cryptoState)}")
-            append("本地 ADB 端口：$adbPortLabel")
-        }
+        tvSpecDilink.text = snapshot.displayOrFallback(snapshot.dilinkVersion)
+        tvSpecMcu.text = snapshot.displayOrFallback(snapshot.mcuVersion)
+        tvSpecSoc.text = "$socLabel · $hwLabel"
+        tvSpecBl.text = blDetail
+        tvSpecSlot.text = "${snapshot.activeSlotLabel()} · ${snapshot.displayOrFallback(snapshot.cryptoState)}"
+        tvSpecAdb.text = "127.0.0.1:$adbPortLabel"
     }
 
     private fun renderPermissionsSummary() {
@@ -175,14 +190,18 @@ class CarToolsActivity : BaseActivity() {
             true
         }
 
-        tvPermissionsSummary.text = buildString {
-            appendLine("系统设置权限：${flagLabel(secureOk)} · 悬浮窗：${flagLabel(overlayOk)}")
-            appendLine("无障碍服务：${flagLabel(accOk)} · 定位/蓝牙：${flagLabel(locationOk && btOk)}")
-            append("安装未知应用：${flagLabel(unknownInstallOk)}")
-        }
+        applyPermPill(tvPermSecure, "系统设置权限", secureOk)
+        applyPermPill(tvPermOverlay, "悬浮窗", overlayOk)
+        applyPermPill(tvPermAcc, "无障碍服务", accOk)
+        applyPermPill(tvPermBt, "定位与蓝牙", locationOk && btOk)
+        applyPermPill(tvPermInstall, "未知来源安装", unknownInstallOk)
     }
 
-    private fun flagLabel(ok: Boolean): String = if (ok) "✓ 已就绪" else "✗ 未就绪"
+    private fun applyPermPill(view: TextView, label: String, ok: Boolean) {
+        view.text = if (ok) "✓ $label" else "✗ $label"
+        view.setBackgroundResource(if (ok) R.drawable.bg_cockpit_pill_mint else R.drawable.bg_cockpit_pill_amber)
+        view.setTextColor(Color.parseColor(if (ok) "#7CEAC7" else "#FFC66D"))
+    }
 
     private fun refreshAdbAndApps() {
         lifecycleScope.launch {
@@ -198,11 +217,13 @@ class CarToolsActivity : BaseActivity() {
             adbConnected = connected
             if (connected) {
                 tvAdbStatus.text = getString(R.string.car_tools_adb_connected, port)
-                tvAdbStatus.setTextColor(Color.parseColor("#83E9BD"))
+                tvAdbStatus.setBackgroundResource(R.drawable.bg_cockpit_pill_mint)
+                tvAdbStatus.setTextColor(Color.parseColor("#7CEAC7"))
                 tvFreezeHint.setText(R.string.car_tools_freeze_hint_ready)
             } else {
                 tvAdbStatus.setText(R.string.car_tools_adb_disconnected)
-                tvAdbStatus.setTextColor(Color.parseColor("#FFB56B"))
+                tvAdbStatus.setBackgroundResource(R.drawable.bg_cockpit_pill_amber)
+                tvAdbStatus.setTextColor(Color.parseColor("#FFC66D"))
                 tvFreezeHint.setText(R.string.car_tools_freeze_hint_no_adb)
             }
 
@@ -272,10 +293,10 @@ class CarToolsActivity : BaseActivity() {
     }
 
     private fun updateFilterButtons() {
-        val activeBg = ColorStateList.valueOf(Color.parseColor("#277C68"))
-        val inactiveBg = ColorStateList.valueOf(Color.parseColor("#1B2836"))
+        val activeBg = ColorStateList.valueOf(Color.parseColor("#1E9E7A"))
+        val inactiveBg = ColorStateList.valueOf(Color.parseColor("#101A28"))
         val activeText = Color.parseColor("#FFFFFF")
-        val inactiveText = Color.parseColor("#AEBBD0")
+        val inactiveText = Color.parseColor("#9BB0C6")
 
         btnFilterAll.backgroundTintList = if (!showDisabledOnly) activeBg else inactiveBg
         btnFilterAll.setTextColor(if (!showDisabledOnly) activeText else inactiveText)
@@ -417,6 +438,7 @@ private class FreezeAppAdapter(
 ) : RecyclerView.Adapter<FreezeAppAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val card: MaterialCardView = view.findViewById(R.id.card_freeze_item_root)
         val icon: ImageView = view.findViewById(R.id.iv_app_icon)
         val name: TextView = view.findViewById(R.id.tv_app_name)
         val pkg: TextView = view.findViewById(R.id.tv_app_pkg)
@@ -437,15 +459,24 @@ private class FreezeAppAdapter(
         holder.pkg.text = item.packageName
 
         if (item.isDisabled) {
+            holder.card.strokeColor = Color.parseColor("#47F5A623")
             holder.state.setText(R.string.car_tools_state_disabled)
-            holder.state.setTextColor(Color.parseColor("#FFB56B"))
+            holder.state.setBackgroundResource(R.drawable.bg_cockpit_pill_amber)
+            holder.state.setTextColor(Color.parseColor("#FFC66D"))
             holder.button.setText(R.string.car_tools_action_restore)
-            holder.button.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#277C68"))
+            holder.button.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E9E7A"))
+            holder.button.strokeWidth = 0
+            holder.button.setTextColor(Color.parseColor("#FFFFFF"))
         } else {
+            holder.card.strokeColor = Color.parseColor("#223347")
             holder.state.setText(R.string.car_tools_state_enabled)
-            holder.state.setTextColor(Color.parseColor("#83E9BD"))
+            holder.state.setBackgroundResource(R.drawable.bg_cockpit_pill_mint)
+            holder.state.setTextColor(Color.parseColor("#7CEAC7"))
             holder.button.setText(R.string.car_tools_action_freeze)
-            holder.button.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#32475D"))
+            holder.button.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2B161B"))
+            holder.button.strokeColor = ColorStateList.valueOf(Color.parseColor("#6B2D36"))
+            holder.button.strokeWidth = (1 * holder.itemView.resources.displayMetrics.density).toInt()
+            holder.button.setTextColor(Color.parseColor("#FF8E97"))
         }
 
         holder.button.setOnClickListener {

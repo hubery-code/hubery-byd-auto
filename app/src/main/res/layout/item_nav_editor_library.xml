@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="150dp"
-    android:layout_height="58dp"
-    app:cardBackgroundColor="#172431"
+    android:id="@+id/card_nav_lib_root"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:layout_marginBottom="6dp"
+    app:cardBackgroundColor="@color/cockpit_bg_inset"
     app:cardCornerRadius="12dp"
     app:cardElevation="0dp"
-    app:strokeColor="#30485E"
+    app:strokeColor="@color/cockpit_border_subtle"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -15,37 +16,49 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="11dp"
+        android:paddingStart="10dp"
         android:paddingEnd="10dp">
 
-        <ImageView
-            android:id="@+id/iv_nav_library_icon"
+        <FrameLayout
+            android:id="@+id/fl_nav_lib_icon_box"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:contentDescription="@null"
-            android:scaleType="centerInside" />
+            android:background="@drawable/bg_cockpit_icon_blue">
+
+            <ImageView
+                android:id="@+id/iv_nav_library_icon"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/tv_nav_library_label"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="9dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="#E4EDF5"
-            android:textSize="11sp"
+            android:singleLine="true"
+            android:textColor="@color/cockpit_text_primary"
+            android:textSize="12.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tv_nav_library_status"
-            android:layout_width="25dp"
+            android:layout_width="wrap_content"
             android:layout_height="25dp"
-            android:background="@drawable/bg_icon_nav"
+            android:background="@drawable/bg_cockpit_pill_blue"
             android:gravity="center"
-            android:text="+"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp"
+            android:minWidth="50dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="+ 添加"
+            android:textColor="@color/cockpit_blue_text"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 

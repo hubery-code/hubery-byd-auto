@@ -8,14 +8,14 @@ import android.view.DragEvent
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.FloatNavBarManager
@@ -33,7 +33,13 @@ import kotlinx.coroutines.withContext
 class NavBarLayoutActivity : BaseActivity() {
 
     private lateinit var capacityView: TextView
-    private lateinit var libraryContainer: LinearLayout
+    private lateinit var capacityProgress: ProgressBar
+    private lateinit var zoneLeftCount: TextView
+    private lateinit var zoneCenterCount: TextView
+    private lateinit var zoneRightCount: TextView
+    private lateinit var systemLibraryContainer: LinearLayout
+    private lateinit var vehicleLibraryContainer: LinearLayout
+    private lateinit var appLibraryContainer: LinearLayout
     private lateinit var saveButton: MaterialButton
     private lateinit var resetButton: MaterialButton
 
@@ -44,6 +50,7 @@ class NavBarLayoutActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_nav_bar_layout)
+        CockpitNavRailHelper.bind(this, CockpitTab.NAVBAR)
 
         bindViews()
         bindActions()
@@ -54,7 +61,13 @@ class NavBarLayoutActivity : BaseActivity() {
 
     private fun bindViews() {
         capacityView = findViewById(R.id.tv_nav_capacity)
-        libraryContainer = findViewById(R.id.nav_editor_library_container)
+        capacityProgress = findViewById(R.id.progress_nav_capacity)
+        zoneLeftCount = findViewById(R.id.tv_zone_left_count)
+        zoneCenterCount = findViewById(R.id.tv_zone_center_count)
+        zoneRightCount = findViewById(R.id.tv_zone_right_count)
+        systemLibraryContainer = findViewById(R.id.nav_editor_lib_system)
+        vehicleLibraryContainer = findViewById(R.id.nav_editor_lib_vehicle)
+        appLibraryContainer = findViewById(R.id.nav_editor_lib_app)
         saveButton = findViewById(R.id.btn_nav_save)
         resetButton = findViewById(R.id.btn_nav_reset)
         zoneContainers[NavBarZone.LEFT] = findViewById(R.id.nav_editor_left_zone)
@@ -63,7 +76,12 @@ class NavBarLayoutActivity : BaseActivity() {
     }
 
     private fun bindActions() {
-        findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
+        findViewById<View>(R.id.tab_navbar_display).setOnClickListener {
+            CockpitNavRailHelper.switchNavBarTab(this, ImmersiveConfigActivity::class.java)
+        }
+        findViewById<View>(R.id.btn_nav_add_app_dashed).setOnClickListener {
+            showAppPicker()
+        }
         resetButton.setOnClickListener {
             setWorkingConfiguration(NavBarCatalog.defaultConfiguration)
             renderEditor()
@@ -167,8 +185,13 @@ class NavBarLayoutActivity : BaseActivity() {
             NavBarCatalog.MAX_WIDTH_UNITS
         )
         capacityView.setTextColor(
-            Color.parseColor(if (used >= NavBarCatalog.MAX_WIDTH_UNITS) "#FFB56B" else "#83E9BD")
+            Color.parseColor(if (used >= NavBarCatalog.MAX_WIDTH_UNITS) "#FFC66D" else "#7CEAC7")
         )
+        capacityProgress.max = NavBarCatalog.MAX_WIDTH_UNITS
+        capacityProgress.progress = used.coerceIn(0, NavBarCatalog.MAX_WIDTH_UNITS)
+        zoneLeftCount.text = "${workingItems.getValue(NavBarZone.LEFT).size} 项"
+        zoneCenterCount.text = "${workingItems.getValue(NavBarZone.CENTER).size} 项"
+        zoneRightCount.text = "${workingItems.getValue(NavBarZone.RIGHT).size} 项"
     }
 
     private fun renderPreview() {
@@ -217,57 +240,49 @@ class NavBarLayoutActivity : BaseActivity() {
         view.setOnLongClickListener {
             startItemDrag(it, NavItemDragPayload(definition.id))
         }
-        view.layoutParams = LinearLayout.LayoutParams(dp(104), dp(56)).apply {
+        view.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            dp(40)
+        ).apply {
             marginEnd = dp(6)
         }
         return view
     }
 
     private fun renderLibrary() {
-        libraryContainer.removeAllViews()
-        val added = currentConfiguration().allItems().toSet()
-        NavBarItemCategory.entries.forEachIndexed { categoryIndex, category ->
-            val categoryTitle = TextView(this).apply {
-                setText(category.labelRes)
-                setTextColor(Color.parseColor("#93A8BC"))
-                textSize = 11f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = if (categoryIndex == 0) 0 else dp(10)
-                    bottomMargin = dp(5)
-                }
-            }
-            libraryContainer.addView(categoryTitle)
+        systemLibraryContainer.removeAllViews()
+        vehicleLibraryContainer.removeAllViews()
+        appLibraryContainer.removeAllViews()
 
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, 0, dp(6), 0)
-            }
-            NavBarCatalog.items
-                .filter { it.category == category }
-                .forEach { definition ->
-                    row.addView(createLibraryItem(definition, definition.id in added))
-                }
-            if (category == NavBarItemCategory.APPLICATION) {
-                row.addView(createAppPickerItem())
+        val allAddedIds = currentConfiguration().allItems()
+        val added = allAddedIds.toSet()
+
+        NavBarCatalog.items
+            .filter { it.category == NavBarItemCategory.SYSTEM }
+            .forEach { definition ->
+                systemLibraryContainer.addView(createLibraryItem(definition, definition.id in added))
             }
 
-            val scroll = HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                addView(row)
+        NavBarCatalog.items
+            .filter { it.category == NavBarItemCategory.VEHICLE }
+            .forEach { definition ->
+                vehicleLibraryContainer.addView(createLibraryItem(definition, definition.id in added))
             }
-            libraryContainer.addView(
-                scroll,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(62)
-                )
-            )
+
+        val addedApps = allAddedIds.mapNotNull { id ->
+            NavBarCatalog.find(id)?.takeIf { it.category == NavBarItemCategory.APPLICATION }
+        }
+        if (addedApps.isEmpty()) {
+            appLibraryContainer.addView(TextView(this).apply {
+                text = "尚未添加应用快捷方式，点击上方虚线框选择车机应用。"
+                setTextColor(Color.parseColor("#667C94"))
+                textSize = 11.5f
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            })
+        } else {
+            addedApps.forEach { definition ->
+                appLibraryContainer.addView(createLibraryItem(definition, isAdded = true))
+            }
         }
     }
 
@@ -275,14 +290,28 @@ class NavBarLayoutActivity : BaseActivity() {
         definition: NavBarItemDefinition,
         isAdded: Boolean
     ): View {
-        val view = layoutInflater.inflate(R.layout.item_nav_editor_library, null)
-        view.findViewById<ImageView>(R.id.iv_nav_library_icon).setImageResource(definition.iconRes)
-        view.findViewById<TextView>(R.id.tv_nav_library_label).setText(definition.labelRes)
-        view.findViewById<TextView>(R.id.tv_nav_library_status).apply {
-            text = if (isAdded) "✓" else "+"
-            alpha = if (isAdded) 0.55f else 1f
+        val view = layoutInflater.inflate(R.layout.item_nav_editor_library, null) as MaterialCardView
+        val iconBox = view.findViewById<View>(R.id.fl_nav_lib_icon_box)
+        val iconView = view.findViewById<ImageView>(R.id.iv_nav_library_icon)
+        setDefinitionIcon(iconView, definition)
+        view.findViewById<TextView>(R.id.tv_nav_library_label).text =
+            NavBarCatalog.displayLabel(this, definition)
+
+        val statusView = view.findViewById<TextView>(R.id.tv_nav_library_status)
+        if (isAdded) {
+            view.strokeColor = Color.parseColor("#3D2FD4A4")
+            iconBox.setBackgroundResource(R.drawable.bg_cockpit_icon_mint)
+            statusView.text = "已添加"
+            statusView.setBackgroundResource(R.drawable.bg_cockpit_pill_mint)
+            statusView.setTextColor(Color.parseColor("#7CEAC7"))
+        } else {
+            view.strokeColor = Color.parseColor("#223347")
+            iconBox.setBackgroundResource(R.drawable.bg_cockpit_icon_blue)
+            statusView.text = "+ 添加"
+            statusView.setBackgroundResource(R.drawable.bg_cockpit_pill_blue)
+            statusView.setTextColor(Color.parseColor("#8FD0FF"))
         }
-        view.alpha = if (isAdded) 0.52f else 1f
+
         view.setOnClickListener {
             if (isAdded) {
                 Toast.makeText(this, R.string.nav_editor_already_added, Toast.LENGTH_SHORT).show()
@@ -295,22 +324,11 @@ class NavBarLayoutActivity : BaseActivity() {
                 startItemDrag(it, NavItemDragPayload(definition.id))
             }
         }
-        view.layoutParams = LinearLayout.LayoutParams(dp(150), dp(58)).apply {
-            marginEnd = dp(8)
-        }
-        return view
-    }
-
-    private fun createAppPickerItem(): View {
-        val view = layoutInflater.inflate(R.layout.item_nav_editor_library, null)
-        view.findViewById<ImageView>(R.id.iv_nav_library_icon)
-            .setImageResource(R.drawable.nav_common_menu_w_icon)
-        view.findViewById<TextView>(R.id.tv_nav_library_label)
-            .setText(R.string.nav_editor_add_app)
-        view.findViewById<TextView>(R.id.tv_nav_library_status).text = "+"
-        view.setOnClickListener { showAppPicker() }
-        view.layoutParams = LinearLayout.LayoutParams(dp(180), dp(58)).apply {
-            marginEnd = dp(8)
+        view.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ).apply {
+            bottomMargin = dp(6)
         }
         return view
     }

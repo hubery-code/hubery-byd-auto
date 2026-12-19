@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cockpit_bg_canvas">#060B13</color>
+    <color name="cockpit_bg_rail">#0A111C</color>
+    <color name="cockpit_bg_card">#101A28</color>
+    <color name="cockpit_bg_card_elevated">#152234</color>
+    <color name="cockpit_bg_inset">#090F19</color>
+    <color name="cockpit_bg_dialog">#0F1927</color>
+    <color name="cockpit_border_subtle">#223347</color>
+    <color name="cockpit_border_strong">#314963</color>
+
+    <color name="cockpit_text_primary">#F4F8FD</color>
+    <color name="cockpit_text_secondary">#9BB0C6</color>
+    <color name="cockpit_text_muted">#667C94</color>
+
+    <color name="cockpit_blue">#2B9CFF</color>
+    <color name="cockpit_blue_text">#8FD0FF</color>
+    <color name="cockpit_cyan">#38BDF8</color>
+    <color name="cockpit_indigo">#7C8BFF</color>
+    <color name="cockpit_indigo_text">#B4BEFF</color>
+    <color name="cockpit_mint">#2FD4A4</color>
+    <color name="cockpit_mint_text">#7CEAC7</color>
+    <color name="cockpit_amber">#F5A623</color>
+    <color name="cockpit_amber_text">#FFC66D</color>
+    <color name="cockpit_coral">#F05A66</color>
+    <color name="cockpit_coral_text">#FF8E97</color>
+</resources>

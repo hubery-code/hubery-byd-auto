@@ -9,6 +9,7 @@ internal object PermissionAutoGrantShell {
     private const val PERM_WRITE_SECURE_SETTINGS = "android.permission.WRITE_SECURE_SETTINGS"
     private const val PERM_ACCESS_FINE_LOCATION = "android.permission.ACCESS_FINE_LOCATION"
     private const val PERM_READ_LOGS = "android.permission.READ_LOGS"
+    private const val PERM_RECORD_AUDIO = "android.permission.RECORD_AUDIO"
     private const val PERM_READ_EXTERNAL_STORAGE = "android.permission.READ_EXTERNAL_STORAGE"
     private const val PERM_WRITE_EXTERNAL_STORAGE = "android.permission.WRITE_EXTERNAL_STORAGE"
     private const val PERM_BLUETOOTH_SCAN = "android.permission.BLUETOOTH_SCAN"
@@ -26,7 +27,8 @@ internal object PermissionAutoGrantShell {
         val permissions = mutableListOf(
             PERM_WRITE_SECURE_SETTINGS,
             PERM_ACCESS_FINE_LOCATION,
-            PERM_READ_LOGS
+            PERM_READ_LOGS,
+            PERM_RECORD_AUDIO
         )
         if (sdkInt < 30) {
             permissions += PERM_READ_EXTERNAL_STORAGE

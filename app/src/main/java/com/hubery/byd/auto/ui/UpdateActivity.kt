@@ -3,9 +3,9 @@ package com.hubery.byd.auto.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
-import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -17,6 +17,8 @@ import com.hubery.byd.auto.BuildConfig
 import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.AppRelease
 import com.hubery.byd.auto.manager.AppUpdateManager
+import com.hubery.byd.auto.manager.DiagnosticReportManager
+import com.hubery.byd.auto.manager.DiagnosticUploadResult
 import com.hubery.byd.auto.manager.SilentInstallResult
 import com.hubery.byd.auto.manager.SystemInstallResult
 import com.hubery.byd.auto.manager.UpdateCheckResult
@@ -35,6 +37,12 @@ class UpdateActivity : BaseActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var progressText: TextView
     private lateinit var primaryButton: MaterialButton
+    private lateinit var recheckButton: MaterialButton
+    private lateinit var uploadDiagnosticsButton: MaterialButton
+    private lateinit var diagnosticUploadStatus: TextView
+    private lateinit var stepDownloadTag: TextView
+    private lateinit var stepVerifyTag: TextView
+    private lateinit var stepInstallTag: TextView
 
     private var release: AppRelease? = null
     private var downloadedFile: File? = null
@@ -53,9 +61,11 @@ class UpdateActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_update)
+        CockpitNavRailHelper.bind(this, CockpitTab.SYSTEM)
         bindViews()
         bindActions()
         renderCurrentVersion()
+        renderLastDiagnosticUpload()
 
         release = UpdatePromptController.getRelease(intent)
         downloadedFile = savedInstanceState
@@ -94,10 +104,21 @@ class UpdateActivity : BaseActivity() {
         progress = findViewById(R.id.progress_update)
         progressText = findViewById(R.id.tv_update_progress)
         primaryButton = findViewById(R.id.btn_update_primary)
+        recheckButton = findViewById(R.id.btn_update_recheck)
+        uploadDiagnosticsButton = findViewById(R.id.btn_upload_diagnostics)
+        diagnosticUploadStatus = findViewById(R.id.tv_diagnostic_upload_status)
+        stepDownloadTag = findViewById(R.id.tv_step_download_tag)
+        stepVerifyTag = findViewById(R.id.tv_step_verify_tag)
+        stepInstallTag = findViewById(R.id.tv_step_install_tag)
     }
 
     private fun bindActions() {
-        findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
+        recheckButton.setOnClickListener {
+            checkForUpdate()
+        }
+        uploadDiagnosticsButton.setOnClickListener {
+            confirmDiagnosticUpload()
+        }
         primaryButton.setOnClickListener {
             val currentRelease = release
             when {
@@ -111,6 +132,76 @@ class UpdateActivity : BaseActivity() {
                     checkForUpdate()
                 }
             }
+        }
+    }
+
+    private fun confirmDiagnosticUpload() {
+        MaterialAlertDialogBuilder(
+            this,
+            R.style.ThemeOverlay_Hubery_BindingDialog
+        )
+            .setTitle(R.string.diagnostic_upload_confirm_title)
+            .setMessage(R.string.diagnostic_upload_confirm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.diagnostic_upload_action) { _, _ ->
+                uploadDiagnostics()
+            }
+            .show()
+    }
+
+    private fun uploadDiagnostics() {
+        uploadDiagnosticsButton.isEnabled = false
+        uploadDiagnosticsButton.alpha = 0.62f
+        diagnosticUploadStatus.setText(R.string.diagnostic_upload_collecting)
+        FileLogger.i(TAG, "Manual diagnostic upload requested")
+
+        lifecycleScope.launch {
+            when (
+                val result = DiagnosticReportManager.createAndUpload(
+                    this@UpdateActivity,
+                    reason = "manual_settings"
+                )
+            ) {
+                is DiagnosticUploadResult.Success -> {
+                    getSharedPreferences(DIAGNOSTIC_PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_LAST_REPORT_ID, result.reportId)
+                        .apply()
+                    diagnosticUploadStatus.text = getString(
+                        R.string.diagnostic_upload_success,
+                        result.reportId.take(8)
+                    )
+                    Toast.makeText(
+                        this@UpdateActivity,
+                        diagnosticUploadStatus.text,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                is DiagnosticUploadResult.Failed -> {
+                    diagnosticUploadStatus.setText(R.string.diagnostic_upload_failed)
+                    Toast.makeText(
+                        this@UpdateActivity,
+                        getString(
+                            R.string.diagnostic_upload_failed_detail,
+                            result.message
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            uploadDiagnosticsButton.isEnabled = true
+            uploadDiagnosticsButton.alpha = 1f
+        }
+    }
+
+    private fun renderLastDiagnosticUpload() {
+        val reportId = getSharedPreferences(DIAGNOSTIC_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_REPORT_ID, null)
+        if (!reportId.isNullOrBlank()) {
+            diagnosticUploadStatus.text = getString(
+                R.string.diagnostic_upload_last,
+                reportId.take(8)
+            )
         }
     }
 
@@ -195,6 +286,8 @@ class UpdateActivity : BaseActivity() {
                 value
             ) { downloaded, total ->
                 runOnUiThread {
+                    stepDownloadTag.text = "STEP 01 · 进行中"
+                    stepDownloadTag.setTextColor(Color.parseColor("#38BDF8"))
                     val percent = if (total > 0) {
                         ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
                     } else {
@@ -240,6 +333,12 @@ class UpdateActivity : BaseActivity() {
         progressText.setText(R.string.update_download_complete)
         primaryButton.isEnabled = true
         primaryButton.setText(R.string.update_install_action)
+        stepDownloadTag.text = "STEP 01 · 已完成"
+        stepDownloadTag.setTextColor(Color.parseColor("#7CEAC7"))
+        stepVerifyTag.text = "STEP 02 · 已校验"
+        stepVerifyTag.setTextColor(Color.parseColor("#7CEAC7"))
+        stepInstallTag.text = "STEP 03 · 待安装"
+        stepInstallTag.setTextColor(Color.parseColor("#38BDF8"))
     }
 
     private fun installDownloadedApk(apkFile: File) {
@@ -365,6 +464,8 @@ class UpdateActivity : BaseActivity() {
     companion object {
         private const val TAG = "UpdateActivity"
         private const val STATE_DOWNLOADED_PATH = "downloaded_path"
+        private const val DIAGNOSTIC_PREFS = "diagnostics"
+        private const val KEY_LAST_REPORT_ID = "last_report_id"
 
         fun createIntent(
             context: Context,

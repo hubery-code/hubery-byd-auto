@@ -141,6 +141,8 @@ object BluetoothKeyManager {
         return keyMappings.toMap()
     }
 
+    fun getMappingCount(): Int = keyMappings.size
+
     fun hasMapping(deviceName: String, keyCode: Int): Boolean {
         val mappingPrefix = "${deviceName}_${keyCode}_"
         return keyMappings.keys.any { it.startsWith(mappingPrefix) }

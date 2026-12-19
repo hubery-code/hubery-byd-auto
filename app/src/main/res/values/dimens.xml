@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="home_content_horizontal_padding">28dp</dimen>
+    <dimen name="home_content_horizontal_padding">20dp</dimen>
     <dimen name="home_main_cards_height">174dp</dimen>
     <dimen name="home_summary_height">76dp</dimen>
+
+    <dimen name="cockpit_rail_width">178dp</dimen>
+    <dimen name="cockpit_stage_padding_h">18dp</dimen>
+    <dimen name="cockpit_stage_padding_v">12dp</dimen>
+    <dimen name="cockpit_card_padding">14dp</dimen>
+    <dimen name="cockpit_header_height">52dp</dimen>
+    <dimen name="cockpit_card_radius">18dp</dimen>
+    <dimen name="cockpit_gap">12dp</dimen>
 </resources>

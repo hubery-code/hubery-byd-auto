@@ -5,6 +5,7 @@ import android.util.Log
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 基于动态代理的 BYD SDK 事件监听器
@@ -50,12 +51,13 @@ class BYDEventListener(private val callback: OnBYDEventCallback?) : InvocationHa
             val event = args[0]
             val ec = event.javaClass
 
-            val deviceType = invokeIntGetter(ec, event, "getDeviceType")
-            val eventType = invokeIntGetter(ec, event, "getEventType")
-            val value = invokeIntGetter(ec, event, "getValue")
-            val doubleValue = invokeDblGetter(ec, event, "getDoubleValue")
-            val bufData = invokeBufGetter(ec, event, "getBufferData")
-            val data = invokeObjGetter(ec, event, "getData")
+            val accessors = accessorsFor(ec)
+            val deviceType = invokeIntGetter(accessors.deviceType, event)
+            val eventType = invokeIntGetter(accessors.eventType, event)
+            val value = invokeIntGetter(accessors.value, event)
+            val doubleValue = invokeDblGetter(accessors.doubleValue, event)
+            val bufData = invokeBufGetter(accessors.bufferData, event)
+            val data = invokeObjGetter(accessors.data, event)
 
             callback.onDataChanged(deviceType, eventType, value, doubleValue, bufData, data)
         } catch (e: Exception) {
@@ -77,39 +79,68 @@ class BYDEventListener(private val callback: OnBYDEventCallback?) : InvocationHa
     companion object {
         private const val TAG = "BYDEventListener"
 
-        private fun invokeIntGetter(clazz: Class<*>, obj: Any, name: String): Int {
-            return try {
-                val r = clazz.getMethod(name).invoke(obj)
-                if (r is Int) r else -1
-            } catch (e: Exception) {
-                Log.w(TAG, "invokeIntGetter $name failed: ${e.message}")
-                -1
-            }
+        private data class EventAccessors(
+            val deviceType: Method?,
+            val eventType: Method?,
+            val value: Method?,
+            val doubleValue: Method?,
+            val bufferData: Method?,
+            val data: Method?
+        )
+
+        private val eventAccessors = ConcurrentHashMap<Class<*>, EventAccessors>()
+
+        private fun accessorsFor(clazz: Class<*>): EventAccessors {
+            eventAccessors[clazz]?.let { return it }
+            val created = EventAccessors(
+                deviceType = findGetter(clazz, "getDeviceType"),
+                eventType = findGetter(clazz, "getEventType"),
+                value = findGetter(clazz, "getValue"),
+                doubleValue = findGetter(clazz, "getDoubleValue"),
+                bufferData = findGetter(clazz, "getBufferData"),
+                data = findGetter(clazz, "getData")
+            )
+            return eventAccessors.putIfAbsent(clazz, created) ?: created
         }
 
-        private fun invokeDblGetter(clazz: Class<*>, obj: Any, name: String): Double {
+        private fun findGetter(clazz: Class<*>, name: String): Method? {
             return try {
-                val r = clazz.getMethod(name).invoke(obj)
-                if (r is Double) r else 0.0
-            } catch (e: Exception) {
-                Log.w(TAG, "invokeDblGetter $name failed: ${e.message}")
-                0.0
-            }
-        }
-
-        private fun invokeBufGetter(clazz: Class<*>, obj: Any, name: String): ByteArray? {
-            return try {
-                val r = clazz.getMethod(name).invoke(obj)
-                if (r is ByteArray) r else null
-            } catch (e: Exception) {
+                clazz.getMethod(name)
+            } catch (_: NoSuchMethodException) {
                 null
             }
         }
 
-        private fun invokeObjGetter(clazz: Class<*>, obj: Any, name: String): Any? {
+        private fun invokeIntGetter(method: Method?, obj: Any): Int {
             return try {
-                clazz.getMethod(name).invoke(obj)
-            } catch (e: Exception) {
+                val value = method?.invoke(obj)
+                if (value is Int) value else -1
+            } catch (_: Exception) {
+                -1
+            }
+        }
+
+        private fun invokeDblGetter(method: Method?, obj: Any): Double {
+            return try {
+                val value = method?.invoke(obj)
+                if (value is Double) value else 0.0
+            } catch (_: Exception) {
+                0.0
+            }
+        }
+
+        private fun invokeBufGetter(method: Method?, obj: Any): ByteArray? {
+            return try {
+                method?.invoke(obj) as? ByteArray
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun invokeObjGetter(method: Method?, obj: Any): Any? {
+            return try {
+                method?.invoke(obj)
+            } catch (_: Exception) {
                 null
             }
         }

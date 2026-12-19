@@ -1,14 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingStart="26dp"
+    android:paddingStart="24dp"
     android:paddingTop="22dp"
-    android:paddingEnd="26dp"
-    android:paddingBottom="8dp">
+    android:paddingEnd="24dp"
+    android:paddingBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,9 +16,9 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_mapping_key">
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:background="@drawable/bg_cockpit_icon_mint">
 
             <ProgressBar
                 android:id="@+id/progress_key_capture"
@@ -27,7 +26,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_gravity="center"
-                android:indeterminateTint="#FFFFFF" />
+                android:indeterminateTint="#7CEAC7" />
 
             <TextView
                 android:id="@+id/tv_key_capture_badge"
@@ -35,8 +34,8 @@
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="✓"
-                android:textColor="#FFFFFF"
-                android:textSize="23sp"
+                android:textColor="@color/cockpit_mint_text"
+                android:textSize="22sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </FrameLayout>
@@ -52,7 +51,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ble_capture_dialog_title"
-                android:textColor="#F5F9FD"
+                android:textColor="@color/cockpit_text_primary"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -60,9 +59,9 @@
                 android:id="@+id/tv_key_capture_state"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="3dp"
                 android:text="@string/ble_capture_waiting_title"
-                android:textColor="#AAB8FF"
+                android:textColor="@color/cockpit_mint_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -71,11 +70,11 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
-        app:cardBackgroundColor="#15222E"
+        android:layout_marginTop="16dp"
+        app:cardBackgroundColor="@color/cockpit_bg_inset"
         app:cardCornerRadius="14dp"
         app:cardElevation="0dp"
-        app:strokeColor="#2B4053"
+        app:strokeColor="@color/cockpit_border_subtle"
         app:strokeWidth="1dp">
 
         <TextView
@@ -83,15 +82,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:minHeight="86dp"
-            android:paddingStart="18dp"
+            android:lineSpacingExtra="4dp"
+            android:minHeight="84dp"
+            android:paddingStart="16dp"
             android:paddingTop="14dp"
-            android:paddingEnd="18dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="14dp"
             android:text="@string/ble_capture_waiting"
-            android:textColor="#A9BBCD"
-            android:textSize="14sp"
-            android:lineSpacingExtra="3dp" />
+            android:textColor="@color/cockpit_text_secondary"
+            android:textSize="13.5sp" />
     </com.google.android.material.card.MaterialCardView>
 
     <TextView
@@ -100,7 +99,7 @@
         android:layout_marginTop="12dp"
         android:gravity="center"
         android:text="@string/ble_capture_cancel_hint"
-        android:textColor="#72869A"
+        android:textColor="@color/cockpit_text_muted"
         android:textSize="11sp" />
 
 </LinearLayout>

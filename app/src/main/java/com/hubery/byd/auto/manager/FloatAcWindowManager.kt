@@ -168,7 +168,7 @@ object FloatAcWindowManager {
     @Volatile
     private var lastCommandTime = 0L
     @Volatile
-    private var lastClimateDirectionalKeyAt = 0L
+    private var lastTempKeyEventAt = 0L
 
     // 当前页签与子页签状态
     private var activeTab = MainTab.CLIMATE
@@ -397,7 +397,7 @@ object FloatAcWindowManager {
 
             showSessionId.incrementAndGet()
             lastCommandTime = 0L
-            lastClimateDirectionalKeyAt = 0L
+            lastTempKeyEventAt = 0L
             resetAutoHideTimer()
 
             root.post { updateCardLayout() }
@@ -423,6 +423,7 @@ object FloatAcWindowManager {
         handler.removeCallbacks(syncRunnable)
         showSessionId.incrementAndGet()
         isShowing = false
+        lastTempKeyEventAt = 0L
         PanoramaKeyManager.onAcPanelHidden()
         try {
             floatView?.let { view ->
@@ -449,49 +450,57 @@ object FloatAcWindowManager {
         val volumeDelta = AcPanelKeyPolicy.volumeTemperatureDelta(event.keyCode)
         if (volumeDelta != null) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
-                if (canHandleClimateKeys()) {
-                    stepTemperature(isLeft = true, delta = volumeDelta)
-                }
+                lastTempKeyEventAt = SystemClock.elapsedRealtime()
+                FileLogger.d(
+                    TAG,
+                    "Directional volume key event keyCode=${event.keyCode} delta=$volumeDelta"
+                )
+                stepTemperature(isLeft = true, delta = volumeDelta)
             }
+            resetAutoHideTimer()
             return true
         }
 
         val action = AcPanelKeyPolicy.actionFor(event.keyCode) ?: return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
-            if (canHandleClimateKeys()) {
-                when (action) {
-                    AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(isLeft = true, delta = +1)
-                    AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(isLeft = true, delta = -1)
-                    AcPanelKeyPolicy.Action.FAN_DOWN -> stepWindLevelBy(delta = -1)
-                    AcPanelKeyPolicy.Action.FAN_UP -> stepWindLevelBy(delta = +1)
-                }
+            if (AcPanelKeyPolicy.isTemperatureAction(action)) {
+                lastTempKeyEventAt = SystemClock.elapsedRealtime()
+            }
+            FileLogger.d(
+                TAG,
+                "Directional key event keyCode=${event.keyCode} action=$action"
+            )
+            when (action) {
+                AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(isLeft = true, delta = +1)
+                AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(isLeft = true, delta = -1)
+                AcPanelKeyPolicy.Action.FAN_DOWN -> stepWindLevelBy(delta = -1)
+                AcPanelKeyPolicy.Action.FAN_UP -> stepWindLevelBy(delta = +1)
             }
         }
+        resetAutoHideTimer()
         return true
     }
 
     fun handleVolumeKeyChange(volumeIncreased: Boolean): Boolean {
         if (!canHandleKeys()) return false
         val now = SystemClock.elapsedRealtime()
-        val shouldStepTemperature = canHandleClimateKeys() && AcPanelKeyPolicy.shouldHandleVolumeChange(
+        val shouldStepTemperature = AcPanelKeyPolicy.shouldHandleVolumeChange(
             now = now,
-            lastDirectionalKeyAt = lastClimateDirectionalKeyAt
+            lastTempKeyEventAt = lastTempKeyEventAt
         )
-        lastClimateDirectionalKeyAt = now
+        FileLogger.d(
+            TAG,
+            "Volume key change volumeIncreased=$volumeIncreased shouldStep=$shouldStepTemperature"
+        )
         if (shouldStepTemperature) {
             stepTemperature(isLeft = true, delta = if (volumeIncreased) +1 else -1)
         }
+        resetAutoHideTimer()
         return true
     }
 
     private fun canHandleKeys(): Boolean {
         return isShowing && !BluetoothKeyManager.isListeningMode
-    }
-
-    private fun canHandleClimateKeys(): Boolean {
-        return canHandleKeys() && activeTab == MainTab.CLIMATE
     }
 
     private fun stepWindLevelBy(delta: Int) {
@@ -1588,7 +1597,7 @@ object FloatAcWindowManager {
 
         val header = readHeaderSnapshot(ac)
         val tabSnapshot = when (tab) {
-            MainTab.CLIMATE -> TabSnapshot.Climate(readClimateSnapshot(ac, dTemp, fan))
+            MainTab.CLIMATE -> TabSnapshot.Climate(readClimateSnapshot(ac, header.acStartState, dTemp, fan))
             MainTab.SEAT_THERMAL -> TabSnapshot.SeatThermal(readSeatThermalSnapshot(ac))
             MainTab.MASSAGE -> TabSnapshot.Massage(readMassageSnapshot(massageRear))
             MainTab.PURIFIER -> TabSnapshot.Purifier(readPurifierSnapshot(ac))
@@ -1634,6 +1643,7 @@ object FloatAcWindowManager {
 
     private fun readClimateSnapshot(
         ac: BYDAutoAcDevice,
+        acStartState: Int,
         driverTemp: Int,
         windLevel: Int
     ): ClimateSnapshot {
@@ -1647,7 +1657,7 @@ object FloatAcWindowManager {
             }
         }
         return ClimateSnapshot(
-            acStartState = ac.getAcStartState(),
+            acStartState = acStartState,
             acControlMode = ac.getAcControlMode(),
             acCompressorMode = ac.getAcCompressorMode(),
             acMaxCooling = ac.getAcMaxCoolingState(),

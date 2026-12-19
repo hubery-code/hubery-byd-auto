@@ -14,6 +14,20 @@ internal object PanoramaKeyPolicy {
     private const val UI_KEY_RIGHT = 3004
 
     private const val EXTERNAL_VOLUME_KEY_GUARD_MS = 500L
+    private const val AC_ALIAS_BURST_DEDUP_MS = 60L
+
+    data class AcVolumeBurstState(
+        val lastTriggerAt: Long = 0L,
+        val lastTriggerStream: Int = -1,
+        val lastTriggerIncreased: Boolean = false
+    )
+
+    data class AcVolumeDecision(
+        val shouldTriggerAc: Boolean,
+        val volumeIncreased: Boolean,
+        val restoreTargetVolume: Int?,
+        val nextBurstState: AcVolumeBurstState
+    )
 
     private val keyToUiKey = mapOf(
         KEYCODE_PAN_FRONT to UI_KEY_FRONT,
@@ -52,5 +66,57 @@ internal object PanoramaKeyPolicy {
         return previousExtra.takeIf { it >= 0 }
             ?: lastKnown?.takeIf { it >= 0 }
             ?: baseline?.takeIf { it >= 0 }
+    }
+
+    fun evaluateAcVolumeChange(
+        streamType: Int,
+        newVolume: Int,
+        previousVolume: Int?,
+        baselineVolume: Int?,
+        now: Long,
+        burstState: AcVolumeBurstState
+    ): AcVolumeDecision {
+        val lockedBaseline = baselineVolume ?: previousVolume ?: return AcVolumeDecision(
+            shouldTriggerAc = false,
+            volumeIncreased = false,
+            restoreTargetVolume = null,
+            nextBurstState = burstState
+        )
+        if (newVolume == lockedBaseline) {
+            return AcVolumeDecision(
+                shouldTriggerAc = false,
+                volumeIncreased = false,
+                restoreTargetVolume = null,
+                nextBurstState = burstState
+            )
+        }
+        val volumeIncreased = if (previousVolume != null && newVolume != previousVolume) {
+            newVolume > previousVolume
+        } else {
+            newVolume > lockedBaseline
+        }
+        val isAliasedSiblingEcho = burstState.lastTriggerAt > 0L &&
+            streamType != burstState.lastTriggerStream &&
+            volumeIncreased == burstState.lastTriggerIncreased &&
+            now >= burstState.lastTriggerAt &&
+            now - burstState.lastTriggerAt < AC_ALIAS_BURST_DEDUP_MS
+        if (isAliasedSiblingEcho) {
+            return AcVolumeDecision(
+                shouldTriggerAc = false,
+                volumeIncreased = volumeIncreased,
+                restoreTargetVolume = lockedBaseline,
+                nextBurstState = burstState
+            )
+        }
+        return AcVolumeDecision(
+            shouldTriggerAc = true,
+            volumeIncreased = volumeIncreased,
+            restoreTargetVolume = lockedBaseline,
+            nextBurstState = AcVolumeBurstState(
+                lastTriggerAt = now,
+                lastTriggerStream = streamType,
+                lastTriggerIncreased = volumeIncreased
+            )
+        )
     }
 }

@@ -34,15 +34,19 @@ internal object AcPanelKeyPolicy {
         else -> null
     }
 
+    fun isTemperatureAction(action: Action): Boolean {
+        return action == Action.TEMP_UP || action == Action.TEMP_DOWN
+    }
+
     fun volumeTemperatureDelta(keyCode: Int): Int? = when (keyCode) {
         KeyEvent.KEYCODE_VOLUME_UP -> +1
         KeyEvent.KEYCODE_VOLUME_DOWN -> -1
         else -> null
     }
 
-    fun shouldHandleVolumeChange(now: Long, lastDirectionalKeyAt: Long): Boolean {
-        return lastDirectionalKeyAt <= 0L ||
-            now < lastDirectionalKeyAt ||
-            now - lastDirectionalKeyAt >= VOLUME_BRIDGE_GUARD_MS
+    fun shouldHandleVolumeChange(now: Long, lastTempKeyEventAt: Long): Boolean {
+        return lastTempKeyEventAt <= 0L ||
+            now < lastTempKeyEventAt ||
+            now - lastTempKeyEventAt >= VOLUME_BRIDGE_GUARD_MS
     }
 }

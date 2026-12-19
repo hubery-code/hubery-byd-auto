@@ -112,6 +112,7 @@ object PermissionAutoGrantManager {
                     }
                     backgroundHardened.set(true)
                     RotationManager.ensureApplied(appContext)
+                    com.hubery.byd.auto.voice.FloatVoiceBallManager.ensureShown(appContext)
                 } else {
                     FileLogger.d(TAG, "AppOps and background whitelist already applied")
                 }

@@ -1,0 +1,652 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_car_home"
+    android:orientation="horizontal">
+
+    <include layout="@layout/view_cockpit_nav_rail" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/cockpit_stage_padding_h"
+        android:paddingTop="@dimen/cockpit_stage_padding_v"
+        android:paddingEnd="@dimen/cockpit_stage_padding_h"
+        android:paddingBottom="@dimen/cockpit_stage_padding_v">
+
+        <!-- Stage Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/cockpit_header_height"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/voice_title"
+                    android:textColor="@color/cockpit_text_primary"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:text="@string/voice_subtitle"
+                    android:textColor="@color/cockpit_text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_voice_cfg_test"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/voice_cfg_test"
+                android:textColor="#FFFFFF"
+                android:textSize="12.5sp"
+                app:backgroundTint="@color/cockpit_blue"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
+        <!-- Scrollable settings content -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="16dp">
+
+                <!-- Status Overview Card -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:cardBackgroundColor="@color/cockpit_bg_card"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="@color/cockpit_border_subtle"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="运行状态"
+                            android:textColor="@color/cockpit_text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tv_voice_env_status"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_cockpit_pill_amber"
+                                android:paddingStart="10dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="4dp"
+                                android:text="Frontier 检测中"
+                                android:textColor="@color/cockpit_amber_text"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_voice_mic_status"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_cockpit_pill_amber"
+                                android:paddingStart="10dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="4dp"
+                                android:text="麦克风检测中"
+                                android:textColor="@color/cockpit_amber_text"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tv_voice_aec_status"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_cockpit_pill_mint"
+                                android:paddingStart="10dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="10dp"
+                                android:paddingBottom="4dp"
+                                android:text="AEC 模型已就绪"
+                                android:textColor="@color/cockpit_mint_text"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_voice_request_mic"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="申请麦克风权限"
+                                android:textColor="@color/cockpit_blue_text"
+                                android:textSize="11.5sp"
+                                app:cornerRadius="10dp"
+                                app:strokeColor="@color/cockpit_border_strong" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_voice_session_diag"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="当前会话：待机 · 最近 log_id：暂无"
+                            android:textColor="@color/cockpit_text_muted"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Two-column Settings Grid -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <!-- Left: Credentials & Connection -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        app:cardBackgroundColor="@color/cockpit_bg_card"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/cockpit_border_subtle"
+                        app:strokeWidth="1dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="凭据与连接"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="火山引擎 API Key（留空则使用构建时 local.properties）"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <EditText
+                                    android:id="@+id/et_voice_api_key"
+                                    android:layout_width="0dp"
+                                    android:layout_height="40dp"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:hint="请输入新版控制台 API Key"
+                                    android:inputType="textPassword"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:singleLine="true"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textColorHint="@color/cockpit_text_muted"
+                                    android:textSize="12.5sp" />
+
+                                <TextView
+                                    android:id="@+id/btn_voice_toggle_key_vis"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="40dp"
+                                    android:layout_marginStart="6dp"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:gravity="center"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:text="显示"
+                                    android:textColor="@color/cockpit_blue_text"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="音色预设（也可直接修改下方音色 ID）"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <Spinner
+                                android:id="@+id/sp_voice_preset"
+                                android:layout_width="match_parent"
+                                android:layout_height="40dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp" />
+
+                            <EditText
+                                android:id="@+id/et_voice_id"
+                                android:layout_width="match_parent"
+                                android:layout_height="40dp"
+                                android:layout_marginTop="6dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:hint="zh_female_vv_jupiter_bigtts"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:singleLine="true"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textColorHint="@color/cockpit_text_muted"
+                                android:textSize="12.5sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="使用 QUIC Frontier 通道（可选，默认走稳定 WebSocket）"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textSize="12.5sp" />
+
+                                <com.google.android.material.switchmaterial.SwitchMaterial
+                                    android:id="@+id/switch_voice_quic"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    app:thumbTint="@color/cockpit_switch_thumb"
+                                    app:trackTint="@color/cockpit_switch_track" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="显示可拖拽语音悬浮按钮"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textSize="12.5sp" />
+
+                                <com.google.android.material.switchmaterial.SwitchMaterial
+                                    android:id="@+id/switch_voice_floating_ball"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    app:thumbTint="@color/cockpit_switch_thumb"
+                                    app:trackTint="@color/cockpit_switch_track" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="音波样式（点击下拉实时预览）"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <Spinner
+                                android:id="@+id/sp_voice_wave_style"
+                                android:layout_width="match_parent"
+                                android:layout_height="38dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp" />
+
+                            <FrameLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="68dp"
+                                android:layout_marginTop="6dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:clipToOutline="true">
+
+                                <com.hubery.byd.auto.voice.VoiceWaveView
+                                    android:id="@+id/preview_voice_wave"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_gravity="bottom|center_horizontal"
+                                    android:layout_marginBottom="10dp"
+                                    android:background="@drawable/bg_voice_subtitle_pill"
+                                    android:paddingStart="12dp"
+                                    android:paddingTop="3dp"
+                                    android:paddingEnd="12dp"
+                                    android:paddingBottom="3dp"
+                                    android:text="好的，请问是左前还是左后？"
+                                    android:textColor="#FFFFFFFF"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold" />
+                            </FrameLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:orientation="horizontal">
+
+                                <EditText
+                                    android:id="@+id/et_voice_model"
+                                    android:layout_width="110dp"
+                                    android:layout_height="38dp"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:hint="1.2.6.1"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:singleLine="true"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textColorHint="@color/cockpit_text_muted"
+                                    android:textSize="12sp" />
+
+                                <EditText
+                                    android:id="@+id/et_voice_address"
+                                    android:layout_width="0dp"
+                                    android:layout_height="38dp"
+                                    android:layout_marginStart="6dp"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:hint="wss://openspeech.bytedance.com"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:singleLine="true"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textColorHint="@color/cockpit_text_muted"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <EditText
+                                android:id="@+id/et_voice_frontier_url"
+                                android:layout_width="match_parent"
+                                android:layout_height="38dp"
+                                android:layout_marginTop="6dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:hint="wss://frontier.voice.cn-beijing.volces.com/api/v3/duplex/realtime/dialogue"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:singleLine="true"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textColorHint="@color/cockpit_text_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Right: Vehicle Control & Conversation Behavior -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        app:cardBackgroundColor="@color/cockpit_bg_card"
+                        app:cardCornerRadius="16dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/cockpit_border_subtle"
+                        app:strokeWidth="1dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="车控与对话行为"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="启用语音车控（Function Calling）"
+                                        android:textColor="@color/cockpit_text_primary"
+                                        android:textSize="12.5sp" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="车窗/天窗/空调/座椅/导航；说“左边车窗”会追问左前或左后"
+                                        android:textColor="@color/cockpit_text_muted"
+                                        android:textSize="10.5sp" />
+                                </LinearLayout>
+
+                                <com.google.android.material.switchmaterial.SwitchMaterial
+                                    android:id="@+id/switch_voice_tools"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    app:thumbTint="@color/cockpit_switch_thumb"
+                                    app:trackTint="@color/cockpit_switch_track" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="允许语音控制门锁（安全开关）"
+                                        android:textColor="@color/cockpit_text_primary"
+                                        android:textSize="12.5sp" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="默认关闭，防止误触发全车解锁或落锁"
+                                        android:textColor="@color/cockpit_text_muted"
+                                        android:textSize="10.5sp" />
+                                </LinearLayout>
+
+                                <com.google.android.material.switchmaterial.SwitchMaterial
+                                    android:id="@+id/switch_voice_door_lock"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    app:thumbTint="@color/cockpit_switch_thumb"
+                                    app:trackTint="@color/cockpit_switch_track" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="呼出后主动打招呼"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textSize="12.5sp" />
+
+                                <com.google.android.material.switchmaterial.SwitchMaterial
+                                    android:id="@+id/switch_voice_greeting"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    app:thumbTint="@color/cockpit_switch_thumb"
+                                    app:trackTint="@color/cockpit_switch_track" />
+                            </LinearLayout>
+
+                            <EditText
+                                android:id="@+id/et_voice_greeting"
+                                android:layout_width="match_parent"
+                                android:layout_height="38dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:hint="你好，我在呢"
+                                android:paddingStart="10dp"
+                                android:paddingEnd="10dp"
+                                android:singleLine="true"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textColorHint="@color/cockpit_text_muted"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="空闲自动挂断时长（节省静音计费）"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <Spinner
+                                android:id="@+id/sp_voice_idle_timeout"
+                                android:layout_width="match_parent"
+                                android:layout_height="38dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="补充系统提示词（可选）"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <EditText
+                                android:id="@+id/et_voice_instructions"
+                                android:layout_width="match_parent"
+                                android:layout_height="68dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:gravity="top|start"
+                                android:hint="例如：用轻松幽默的语气回复"
+                                android:padding="10dp"
+                                android:textColor="@color/cockpit_text_primary"
+                                android:textColorHint="@color/cockpit_text_muted"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <!-- Footer action bar -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="end|center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_voice_cfg_reset"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/voice_cfg_reset"
+                        android:textColor="@color/cockpit_text_secondary"
+                        android:textSize="12.5sp"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/cockpit_border_strong" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_voice_cfg_save"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="10dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/voice_cfg_save"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12.5sp"
+                        app:backgroundTint="@color/cockpit_mint"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

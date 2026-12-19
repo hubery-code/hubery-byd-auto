@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="104dp"
-    android:layout_height="56dp"
-    app:cardBackgroundColor="#1A2A39"
-    app:cardCornerRadius="11dp"
+    android:layout_width="wrap_content"
+    android:layout_height="40dp"
+    app:cardBackgroundColor="#172436"
+    app:cardCornerRadius="10dp"
     app:cardElevation="0dp"
-    app:strokeColor="#3D5870"
+    app:strokeColor="#385370"
     app:strokeWidth="1dp">
 
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -20,32 +19,33 @@
 
         <ImageView
             android:id="@+id/iv_nav_item_icon"
-            android:layout_width="25dp"
-            android:layout_height="25dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:contentDescription="@null"
             android:scaleType="centerInside" />
 
         <TextView
             android:id="@+id/tv_nav_item_label"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:layout_weight="1"
             android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="#E7F0F8"
-            android:textSize="10sp"
+            android:maxWidth="72dp"
+            android:singleLine="true"
+            android:textColor="#ECF4FD"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btn_nav_item_remove"
-            android:layout_width="24dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/bg_cockpit_pill_neutral"
             android:gravity="center"
             android:text="×"
-            android:textColor="#8499AD"
-            android:textSize="18sp" />
+            android:textColor="#9BB0C6"
+            android:textSize="13sp" />
     </LinearLayout>
 
 </com.google.android.material.card.MaterialCardView>

@@ -315,8 +315,8 @@ class BYDAutoAcDevice(context: Context) {
      * @param context  Context，用于加载 bydservice.jar 中的类
      * @param callback 事件回调
      */
-    fun registerListener(context: Context, callback: BYDEventListener.OnBYDEventCallback) {
-        if (!isAvailable) return
+    fun registerListener(context: Context, callback: BYDEventListener.OnBYDEventCallback): Boolean {
+        if (!isAvailable) return false
         // 优先尝试 bydservice，其次尝试 framework 内置的 android.hardware
         val listenerClassNames = arrayOf(
             "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
@@ -325,14 +325,14 @@ class BYDAutoAcDevice(context: Context) {
             "android.hardware.IBYDAutoListener"
         )
         for (lcn in listenerClassNames) {
-            val proxy = BYDEventListener.createProxy(context, lcn, callback)
-            if (proxy != null) {
-                BYDReflectUtil.registerListener(mDevice, proxy)
+            val proxy = BYDEventListener.createProxy(context, lcn, callback) ?: continue
+            if (BYDReflectUtil.registerListener(mDevice, proxy, lcn)) {
                 FileLogger.i(TAG, "registerListener OK via $lcn")
-                return
+                return true
             }
         }
         FileLogger.e(TAG, "registerListener FAILED: no suitable listener class found")
+        return false
     }
 
     /**

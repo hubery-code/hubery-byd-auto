@@ -186,8 +186,8 @@ class BYDAutoBodyworkDevice(context: Context) {
      * @param callback 事件回调
      * @param context  Context，用于加载 bydservice.jar 中的类
      */
-    fun registerListener(callback: BYDEventListener.OnBYDEventCallback, context: Context) {
-        if (!isAvailable) return
+    fun registerListener(callback: BYDEventListener.OnBYDEventCallback, context: Context): Boolean {
+        if (!isAvailable) return false
         val listenerClassNames = arrayOf(
             "bydservice.android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
             "bydservice.android.hardware.IBYDAutoListener",
@@ -195,14 +195,14 @@ class BYDAutoBodyworkDevice(context: Context) {
             "android.hardware.IBYDAutoListener"
         )
         for (lcn in listenerClassNames) {
-            val proxy = BYDEventListener.createProxy(context, lcn, callback)
-            if (proxy != null) {
-                BYDReflectUtil.registerListener(mDevice, proxy)
+            val proxy = BYDEventListener.createProxy(context, lcn, callback) ?: continue
+            if (BYDReflectUtil.registerListener(mDevice, proxy, lcn)) {
                 FileLogger.i(TAG, "registerListener OK via $lcn")
-                return
+                return true
             }
         }
-        FileLogger.e(TAG, "registerListener FAILED: proxy creation returned null")
+        FileLogger.e(TAG, "registerListener FAILED: no suitable listener class found")
+        return false
     }
 
     companion object {

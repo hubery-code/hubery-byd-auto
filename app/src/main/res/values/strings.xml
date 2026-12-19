@@ -163,6 +163,7 @@
     <string name="nav_editor_remove">移除%1$s</string>
 
     <string name="nav_item_back">返回</string>
+    <string name="nav_item_voice_assistant">豆包语音</string>
     <string name="nav_item_home">主页</string>
     <string name="nav_item_recents">最近任务</string>
     <string name="nav_item_lock_screen">锁屏</string>
@@ -302,4 +303,30 @@
     <string name="car_tools_freeze_confirm_msg">将执行 pm disable-user --user 0 %1$s 停用该应用，不会卸载数据，后续可随时在此恢复。</string>
     <string name="car_tools_restore_confirm_title">确认恢复“%1$s”？</string>
     <string name="car_tools_restore_confirm_msg">将重新启用 %1$s 使其恢复正常启动与运行。</string>
+
+    <string name="voice_title">豆包语音助手</string>
+    <string name="voice_subtitle">端到端全双工实时对话与自然语言车控</string>
+    <string name="voice_nav_rail_label">豆包语音</string>
+    <string name="voice_status_idle">点击说话</string>
+    <string name="voice_status_connecting">正在连接豆包…</string>
+    <string name="voice_status_listening">聆听中 · 可随时插话</string>
+    <string name="voice_status_speaking">豆包回复中…</string>
+    <string name="voice_status_tool_executing">正在执行车控…</string>
+    <string name="voice_status_muted">麦克风已静音</string>
+    <string name="voice_status_error">连接异常</string>
+    <string name="voice_hint_need_key">尚未配置火山引擎 API Key，请前往设置页填写</string>
+    <string name="voice_hint_need_mic">缺少麦克风录音权限，请先授权后再启动对话</string>
+    <string name="voice_hint_listening">例如：“打开左边车窗” 或 “今天天气怎么样”</string>
+    <string name="voice_action_open_settings">去配置</string>
+    <string name="voice_action_mute">静音</string>
+    <string name="voice_action_unmute">收音</string>
+    <string name="voice_action_interrupt">打断</string>
+    <string name="voice_action_close">关闭</string>
+    <string name="voice_action_settings">设置</string>
+    <string name="voice_cfg_save">保存配置</string>
+    <string name="voice_cfg_reset">恢复默认</string>
+    <string name="voice_cfg_test">立即呼出豆包测试</string>
+    <string name="voice_cfg_saved">豆包语音配置已保存</string>
+    <string name="voice_cfg_reset_done">已恢复默认语音配置</string>
+    <string name="voice_cfg_need_key_toast">请先填写 API Key 再测试对话</string>
 </resources>

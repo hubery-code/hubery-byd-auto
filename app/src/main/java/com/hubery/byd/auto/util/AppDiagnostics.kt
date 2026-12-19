@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 object AppDiagnostics {
@@ -31,6 +32,9 @@ object AppDiagnostics {
     private const val MAX_CRASH_FILES = 10
 
     private val initialized = AtomicBoolean(false)
+    private val maintenanceExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "AppDiagnosticsIo").apply { isDaemon = true }
+    }
 
     @Volatile
     private var appContext: Context? = null
@@ -40,15 +44,24 @@ object AppDiagnostics {
         appContext = application.applicationContext
         installCrashHandler(application)
         registerActivityLifecycleLogging(application)
-        cleanupCrashFiles(application)
 
         FileLogger.i(
             TAG,
             "Process started version=${BuildConfig.VERSION_NAME}" +
-                "(${BuildConfig.VERSION_CODE}) pid=${Process.myPid()}" +
-                " previousCrashFiles=${getCrashFiles(application).size}"
+                "(${BuildConfig.VERSION_CODE}) pid=${Process.myPid()}"
         )
-        FileLogger.i(TAG, "Compatibility snapshot:\n${buildCompatibilitySummary(application)}")
+        maintenanceExecutor.execute {
+            try {
+                cleanupCrashFiles(application)
+                FileLogger.i(
+                    TAG,
+                    "Process diagnostics ready previousCrashFiles=${getCrashFiles(application).size}"
+                )
+                FileLogger.i(TAG, "Compatibility snapshot:\n${buildCompatibilitySummary(application)}")
+            } catch (error: Exception) {
+                FileLogger.e(TAG, "Background diagnostics failed", error)
+            }
+        }
     }
 
     fun installId(context: Context): String {
@@ -177,7 +190,7 @@ object AppDiagnostics {
                 "settings.accessibilityServiceEnabled=" +
                     accessibilityServices.contains(BuildConfig.APPLICATION_ID)
             )
-            appendLine("binding.mappingCount=${BluetoothKeyManager.getMappings().size}")
+            appendLine("binding.mappingCount=${BluetoothKeyManager.getMappingCount()}")
             appendLine(bluetoothSummary)
             VehicleSystemInfo.capture().toDiagnosticLines().forEach { line ->
                 appendLine(line)

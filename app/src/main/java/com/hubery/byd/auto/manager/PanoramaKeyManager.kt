@@ -48,6 +48,13 @@ object PanoramaKeyManager {
 
     private const val FOREGROUND_FALLBACK_MS = 500L
     private const val VOLUME_DIALOG_DISMISS_DELAY_MS = 80L
+    private const val RESTORE_ECHO_WINDOW_MS = 350L
+    private const val STREAM_BLUETOOTH_SCO = 6
+
+    private data class PendingVolumeRestore(
+        val targetVolume: Int,
+        val expiresAt: Long
+    )
 
     private val volumeStreams = intArrayOf(
         AudioManager.STREAM_VOICE_CALL,
@@ -55,7 +62,10 @@ object PanoramaKeyManager {
         AudioManager.STREAM_RING,
         AudioManager.STREAM_MUSIC,
         AudioManager.STREAM_ALARM,
-        AudioManager.STREAM_NOTIFICATION
+        AudioManager.STREAM_NOTIFICATION,
+        STREAM_BLUETOOTH_SCO,
+        AudioManager.STREAM_DTMF,
+        AudioManager.STREAM_ACCESSIBILITY
     )
 
     // 车辆影像的窗口标题就是应用名，作为 root 节点不可用时的兜底。
@@ -75,9 +85,8 @@ object PanoramaKeyManager {
     private var volumeReceiverService: AccessibilityService? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lastKnownVolumeByStream = mutableMapOf<Int, Int>()
-
-    @Volatile
-    private var ignoreVolumeChangeUntil = 0L
+    private val pendingRestoreByStream = mutableMapOf<Int, PendingVolumeRestore>()
+    private var pendingDismissVolumeDialogRunnable: Runnable? = null
 
     @Volatile
     private var lastVolumeKeyAt = 0L
@@ -88,6 +97,8 @@ object PanoramaKeyManager {
     @Volatile
     private var acPanelVolumeBaseline: Map<Int, Int> = emptyMap()
 
+    private var acVolumeBurstState = PanoramaKeyPolicy.AcVolumeBurstState()
+
     fun onAcPanelShown(context: Context) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val snapshot = volumeStreams.map { streamType ->
@@ -95,10 +106,14 @@ object PanoramaKeyManager {
         }.filterNotNull().toMap()
         acPanelVolumeBaseline = snapshot
         lastKnownVolumeByStream.putAll(snapshot)
+        acVolumeBurstState = PanoramaKeyPolicy.AcVolumeBurstState()
+        pendingRestoreByStream.clear()
     }
 
     fun onAcPanelHidden() {
         acPanelVolumeBaseline = emptyMap()
+        acVolumeBurstState = PanoramaKeyPolicy.AcVolumeBurstState()
+        cancelPendingDismissVolumeDialog()
     }
 
     /**
@@ -127,6 +142,8 @@ object PanoramaKeyManager {
     }
 
     fun onServiceDestroyed() {
+        cancelPendingDismissVolumeDialog()
+        pendingRestoreByStream.clear()
         unregisterVolumeReceiver()
     }
 
@@ -156,14 +173,61 @@ object PanoramaKeyManager {
                         " effectivePrevious=$previousVolume new=$newVolume"
                 )
                 lastKnownVolumeByStream[streamType] = newVolume
-                if (previousVolume == null || newVolume == previousVolume) {
-                    return
-                }
                 if (BluetoothKeyManager.isListeningMode) {
                     return
                 }
                 val now = SystemClock.elapsedRealtime()
-                if (now < ignoreVolumeChangeUntil) {
+                val pendingRestore = pendingRestoreByStream[streamType]
+                if (pendingRestore != null) {
+                    if (now < pendingRestore.expiresAt && newVolume == pendingRestore.targetVolume) {
+                        pendingRestoreByStream.remove(streamType)
+                        FileLogger.d(TAG, "Ignored restore echo stream=$streamType volume=$newVolume")
+                        return
+                    }
+                    if (now >= pendingRestore.expiresAt) {
+                        pendingRestoreByStream.remove(streamType)
+                    }
+                }
+                if (FloatMinimalAcWindowManager.isShowing || FloatAcWindowManager.isShowing) {
+                    val baseline = acPanelVolumeBaseline[streamType]
+                        ?: previousVolume?.also {
+                            acPanelVolumeBaseline = acPanelVolumeBaseline + (streamType to it)
+                        }
+                    val decision = PanoramaKeyPolicy.evaluateAcVolumeChange(
+                        streamType = streamType,
+                        newVolume = newVolume,
+                        previousVolume = previousVolume,
+                        baselineVolume = baseline,
+                        now = now,
+                        burstState = acVolumeBurstState
+                    )
+                    acVolumeBurstState = decision.nextBurstState
+                    FileLogger.d(
+                        TAG,
+                        "AC volume bridge stream=$streamType prev=$previousVolume baseline=$baseline" +
+                            " new=$newVolume trigger=${decision.shouldTriggerAc}" +
+                            " inc=${decision.volumeIncreased} restore=${decision.restoreTargetVolume}"
+                    )
+                    if (decision.shouldTriggerAc) {
+                        FloatMinimalAcWindowManager.handleVolumeKeyChange(decision.volumeIncreased) ||
+                            FloatAcWindowManager.handleVolumeKeyChange(decision.volumeIncreased)
+                    }
+                    val restoreTarget = decision.restoreTargetVolume
+                    if (restoreTarget != null) {
+                        val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        val currentVolume = audioManager?.let {
+                            runCatching { it.getStreamVolume(streamType) }.getOrNull()
+                        }
+                        if (currentVolume != restoreTarget) {
+                            restoreVolume(service, streamType, restoreTarget)
+                        } else {
+                            lastKnownVolumeByStream[streamType] = restoreTarget
+                            dismissVolumeDialog(service)
+                        }
+                    }
+                    return
+                }
+                if (previousVolume == null || newVolume == previousVolume) {
                     return
                 }
                 if (streamType == AudioManager.STREAM_MUSIC && isPanoramaVisible(service)) {
@@ -175,14 +239,6 @@ object PanoramaKeyManager {
                     lastVolumeKeyAt = now
                     val uiKey = PanoramaKeyPolicy.uiKeyForVolumeChange(newVolume > previousVolume)
                     sendPanoramaKey(service, streamType, uiKey)
-                    restoreVolume(service, streamType, previousVolume)
-                    return
-                }
-                if (FloatMinimalAcWindowManager.isShowing || FloatAcWindowManager.isShowing) {
-                    if (streamType == AudioManager.STREAM_MUSIC) {
-                        FloatMinimalAcWindowManager.handleVolumeKeyChange(newVolume > previousVolume) ||
-                            FloatAcWindowManager.handleVolumeKeyChange(newVolume > previousVolume)
-                    }
                     restoreVolume(service, streamType, previousVolume)
                     return
                 }
@@ -217,34 +273,49 @@ object PanoramaKeyManager {
     private fun restoreVolume(
         service: AccessibilityService,
         streamType: Int,
-        previousVolume: Int
+        targetVolume: Int
     ) {
         try {
             val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            ignoreVolumeChangeUntil = SystemClock.elapsedRealtime() + 300L
-            lastKnownVolumeByStream[streamType] = previousVolume
-            acPanelVolumeBaseline = acPanelVolumeBaseline + (streamType to previousVolume)
-            audioManager.setStreamVolume(streamType, previousVolume, 0)
+            pendingRestoreByStream[streamType] = PendingVolumeRestore(
+                targetVolume = targetVolume,
+                expiresAt = SystemClock.elapsedRealtime() + RESTORE_ECHO_WINDOW_MS
+            )
+            lastKnownVolumeByStream[streamType] = targetVolume
+            if (acPanelVolumeBaseline.isNotEmpty()) {
+                acPanelVolumeBaseline = acPanelVolumeBaseline + (streamType to targetVolume)
+            }
+            audioManager.setStreamVolume(streamType, targetVolume, 0)
             dismissVolumeDialog(service)
-            FileLogger.d(TAG, "Restored stream=$streamType volume=$previousVolume")
+            FileLogger.d(TAG, "Restored stream=$streamType volume=$targetVolume")
         } catch (error: Exception) {
             FileLogger.e(TAG, "Failed to restore volume stream=$streamType", error)
         }
+    }
+
+    private fun cancelPendingDismissVolumeDialog() {
+        pendingDismissVolumeDialogRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingDismissVolumeDialogRunnable = null
     }
 
     private fun dismissVolumeDialog(service: AccessibilityService) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return
         }
+        cancelPendingDismissVolumeDialog()
         val intent = Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
-        mainHandler.postDelayed({
+        runCatching { service.sendBroadcast(intent) }
+        val runnable = Runnable {
+            pendingDismissVolumeDialogRunnable = null
             try {
                 service.sendBroadcast(intent)
                 FileLogger.d(TAG, "Dismissed system volume dialog")
             } catch (error: Exception) {
                 FileLogger.d(TAG, "Failed to dismiss system volume dialog: ${error.message}")
             }
-        }, VOLUME_DIALOG_DISMISS_DELAY_MS)
+        }
+        pendingDismissVolumeDialogRunnable = runnable
+        mainHandler.postDelayed(runnable, VOLUME_DIALOG_DISMISS_DELAY_MS)
     }
 
     /**

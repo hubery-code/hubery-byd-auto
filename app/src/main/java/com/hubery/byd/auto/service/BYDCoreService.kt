@@ -50,6 +50,7 @@ class BYDCoreService : Service() {
         
         // 触发一次性的提权流程 (GuardianService 将负责兜底)
         com.hubery.byd.auto.manager.NavBarRecoveryManager.ensureNavBarShown(this)
+        com.hubery.byd.auto.voice.FloatVoiceBallManager.ensureShown(this)
     }
 
     private fun startBleDeviceService() {

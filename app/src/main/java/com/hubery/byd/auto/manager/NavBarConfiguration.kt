@@ -251,7 +251,7 @@ object NavBarConfigurationStore {
     private const val KEY_LEFT = "nav_bar_layout_left"
     private const val KEY_CENTER = "nav_bar_layout_center"
     private const val KEY_RIGHT = "nav_bar_layout_right"
-    private const val CURRENT_VERSION = 1
+    private const val CURRENT_VERSION = 3
 
     fun load(context: Context): NavBarConfiguration {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -259,12 +259,27 @@ object NavBarConfigurationStore {
             return NavBarCatalog.defaultConfiguration
         }
 
+        val storedVersion = prefs.getInt(KEY_VERSION, 1)
         val raw = NavBarConfiguration(
             left = decode(prefs.getString(KEY_LEFT, null)),
             center = decode(prefs.getString(KEY_CENTER, null)),
             right = decode(prefs.getString(KEY_RIGHT, null))
         )
-        return sanitize(raw)
+        val sanitized = sanitize(raw)
+        val migrated = migrate(storedVersion, sanitized)
+        if (storedVersion < CURRENT_VERSION) {
+            save(context, migrated)
+        }
+        return migrated
+    }
+
+    internal fun migrate(
+        storedVersion: Int,
+        configuration: NavBarConfiguration
+    ): NavBarConfiguration {
+        // v3 removes the legacy dock voice_assistant item (now a draggable floating orb);
+        // sanitize() already strips unknown item IDs, so migrate() simply returns as-is.
+        return configuration
     }
 
     fun save(context: Context, configuration: NavBarConfiguration) {

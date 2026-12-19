@@ -34,7 +34,7 @@ object FloatMinimalAcWindowManager {
     private var floatView: FrameLayout? = null
     private var tvTemp: TextView? = null
     private var tvFan: TextView? = null
-    private var lastClimateDirectionalKeyAt = 0L
+    private var lastTempKeyEventAt = 0L
 
     @Volatile
     var isShowing = false
@@ -87,7 +87,7 @@ object FloatMinimalAcWindowManager {
             wm.addView(root, createLayoutParams())
             isShowing = true
             PanoramaKeyManager.onAcPanelShown(appCtx)
-            lastClimateDirectionalKeyAt = 0L
+            lastTempKeyEventAt = 0L
             resetAutoHideTimer()
             FileLogger.i(TAG, "Minimal AC panel added successfully")
         } catch (error: Exception) {
@@ -104,6 +104,7 @@ object FloatMinimalAcWindowManager {
         handler.removeCallbacks(autoHideRunnable)
         if (!isShowing) return
         isShowing = false
+        lastTempKeyEventAt = 0L
         PanoramaKeyManager.onAcPanelHidden()
         try {
             floatView?.let { view ->
@@ -130,7 +131,11 @@ object FloatMinimalAcWindowManager {
         val volumeDelta = AcPanelKeyPolicy.volumeTemperatureDelta(event.keyCode)
         if (volumeDelta != null) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
+                lastTempKeyEventAt = SystemClock.elapsedRealtime()
+                FileLogger.d(
+                    TAG,
+                    "Directional volume key event keyCode=${event.keyCode} delta=$volumeDelta"
+                )
                 stepTemperature(delta = volumeDelta)
             }
             resetAutoHideTimer()
@@ -140,7 +145,13 @@ object FloatMinimalAcWindowManager {
         val action = AcPanelKeyPolicy.actionFor(event.keyCode) ?: return false
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (event.repeatCount == 0) {
-                lastClimateDirectionalKeyAt = SystemClock.elapsedRealtime()
+                if (AcPanelKeyPolicy.isTemperatureAction(action)) {
+                    lastTempKeyEventAt = SystemClock.elapsedRealtime()
+                }
+                FileLogger.d(
+                    TAG,
+                    "Directional key event keyCode=${event.keyCode} action=$action"
+                )
                 when (action) {
                     AcPanelKeyPolicy.Action.TEMP_UP -> stepTemperature(delta = +1)
                     AcPanelKeyPolicy.Action.TEMP_DOWN -> stepTemperature(delta = -1)
@@ -158,9 +169,12 @@ object FloatMinimalAcWindowManager {
         val now = SystemClock.elapsedRealtime()
         val shouldStepTemperature = AcPanelKeyPolicy.shouldHandleVolumeChange(
             now = now,
-            lastDirectionalKeyAt = lastClimateDirectionalKeyAt
+            lastTempKeyEventAt = lastTempKeyEventAt
         )
-        lastClimateDirectionalKeyAt = now
+        FileLogger.d(
+            TAG,
+            "Volume key change volumeIncreased=$volumeIncreased shouldStep=$shouldStepTemperature"
+        )
         if (shouldStepTemperature) {
             stepTemperature(delta = if (volumeIncreased) +1 else -1)
         }
