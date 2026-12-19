@@ -58,6 +58,7 @@ object DoubaoVoiceEngineManager {
     private const val END_SESSION_AUDIO_DELAY_MS = 350L
     private const val END_SESSION_FALLBACK_MS = 6_000L
     private const val POST_CLOSE_ACTION_DELAY_MS = 120L
+    private const val POST_REPLY_AUDIO_DELAY_MS = 250L
 
     fun interface StateListener {
         fun onSnapshotChanged(snapshot: VoiceUiSnapshot)
@@ -107,6 +108,9 @@ object DoubaoVoiceEngineManager {
     private var engineRunning: Boolean = false
     private var pendingCloseAfterReply: Boolean = false
     private val pendingPostCloseActions = mutableListOf<() -> Unit>()
+    private var pendingReleaseAudioFocusAfterReply: Boolean = false
+    private val pendingPostReplyActions = mutableListOf<() -> Unit>()
+    private var pendingPostReplyRunnable: Runnable? = null
 
     private var userDraftBuffer = StringBuilder()
     private var assistantDraftBuffer = StringBuilder()
@@ -129,6 +133,14 @@ object DoubaoVoiceEngineManager {
         if (isTokenActive(token) && pendingCloseAfterReply) {
             FileLogger.i(TAG, "End-session fallback timer fired")
             stopSession("对话已结束")
+        }
+    }
+
+    private val fallbackPostReplyRunnable = Runnable {
+        val token = currentToken
+        if (isTokenActive(token) && !pendingCloseAfterReply) {
+            FileLogger.i(TAG, "Post-reply fallback timer fired")
+            flushPendingPostReplyOnWorker(token)
         }
     }
 
@@ -295,6 +307,7 @@ object DoubaoVoiceEngineManager {
         currentToken = token
         pendingCloseAfterReply = false
         pendingPostCloseActions.clear()
+        clearPendingPostReplyState()
         userDraftBuffer.setLength(0)
         assistantDraftBuffer.setLength(0)
         lastConfirmedUserText = ""
@@ -451,10 +464,15 @@ object DoubaoVoiceEngineManager {
         mainHandler.removeCallbacks(fallbackCloseRunnable)
         val wasPendingClose = pendingCloseAfterReply
         pendingCloseAfterReply = false
-        val postCloseActions = if (wasPendingClose && pendingPostCloseActions.isNotEmpty()) {
-            pendingPostCloseActions.toList()
-        } else {
-            emptyList()
+        val postReplyActions = pendingPostReplyActions.toList()
+        clearPendingPostReplyState()
+        val deferredActions = buildList {
+            if (wasPendingClose && pendingPostCloseActions.isNotEmpty()) {
+                addAll(pendingPostCloseActions)
+            }
+            if (postReplyActions.isNotEmpty()) {
+                addAll(postReplyActions)
+            }
         }
         pendingPostCloseActions.clear()
         currentToken = 0
@@ -462,10 +480,10 @@ object DoubaoVoiceEngineManager {
         destroyEngineInternal()
         abandonAudioFocus()
 
-        if (postCloseActions.isNotEmpty()) {
+        if (deferredActions.isNotEmpty()) {
             workerHandler.postDelayed({
                 if (closingToken != sessionToken.get()) return@postDelayed
-                postCloseActions.forEach { action ->
+                deferredActions.forEach { action ->
                     runCatching { action() }
                         .onFailure { error ->
                             FileLogger.w(TAG, "Post-close action failed: ${error.message}")
@@ -515,6 +533,7 @@ object DoubaoVoiceEngineManager {
         mainHandler.removeCallbacks(fallbackCloseRunnable)
         pendingCloseAfterReply = false
         pendingPostCloseActions.clear()
+        clearPendingPostReplyState()
         destroyEngineInternal()
         abandonAudioFocus()
         publishSnapshot(
@@ -676,6 +695,18 @@ object DoubaoVoiceEngineManager {
                         )
                     }
                     resetIdleTimer()
+                    if (pendingReleaseAudioFocusAfterReply || pendingPostReplyActions.isNotEmpty()) {
+                        workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+                        pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
+                        val runnable = Runnable {
+                            pendingPostReplyRunnable = null
+                            if (isTokenActive(token) && !pendingCloseAfterReply) {
+                                flushPendingPostReplyOnWorker(token)
+                            }
+                        }
+                        pendingPostReplyRunnable = runnable
+                        workerHandler.postDelayed(runnable, POST_REPLY_AUDIO_DELAY_MS)
+                    }
                 }
             }
             is SeeduplexDownlinkEvent.FunctionCallRequested -> {
@@ -685,6 +716,9 @@ object DoubaoVoiceEngineManager {
                 assistantDraftBuffer.setLength(0)
                 updateSnapshot { it.copy(state = VoiceSessionState.LISTENING) }
                 resetIdleTimer()
+                if (!pendingCloseAfterReply && (pendingReleaseAudioFocusAfterReply || pendingPostReplyActions.isNotEmpty())) {
+                    flushPendingPostReplyOnWorker(token)
+                }
             }
             is SeeduplexDownlinkEvent.ErrorEvent -> {
                 FileLogger.e(TAG, "Downlink error code=${event.code} msg=${event.message}")
@@ -734,6 +768,8 @@ object DoubaoVoiceEngineManager {
             val badgeText = outcomes.joinToString(" · ") { it.badgeText }
             val shouldClose = outcomes.any { it.shouldCloseSessionAfterReply }
             val postCloseActions = outcomes.mapNotNull { it.postCloseAction }
+            val shouldReleaseFocus = outcomes.any { it.shouldReleaseAudioFocusAfterReply }
+            val postReplyActions = outcomes.mapNotNull { it.postReplyAction }
             val payload = SeeduplexProtocol.buildToolOutputCreatePayload(outcomes.map { it.output })
 
             workerHandler.post {
@@ -746,12 +782,23 @@ object DoubaoVoiceEngineManager {
                     )
                 }
                 if (shouldClose) {
+                    clearPendingPostReplyState()
                     pendingCloseAfterReply = true
                     if (postCloseActions.isNotEmpty()) {
                         pendingPostCloseActions.addAll(postCloseActions)
                     }
+                    if (postReplyActions.isNotEmpty()) {
+                        pendingPostCloseActions.addAll(postReplyActions)
+                    }
                     mainHandler.removeCallbacks(fallbackCloseRunnable)
                     mainHandler.postDelayed(fallbackCloseRunnable, END_SESSION_FALLBACK_MS)
+                } else if (shouldReleaseFocus || postReplyActions.isNotEmpty()) {
+                    pendingReleaseAudioFocusAfterReply = pendingReleaseAudioFocusAfterReply || shouldReleaseFocus
+                    if (postReplyActions.isNotEmpty()) {
+                        pendingPostReplyActions.addAll(postReplyActions)
+                    }
+                    workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+                    workerHandler.postDelayed(fallbackPostReplyRunnable, END_SESSION_FALLBACK_MS)
                 }
                 val engine = speechEngine
                 if (engine != null && engineRunning) {
@@ -803,6 +850,47 @@ object DoubaoVoiceEngineManager {
             .build()
         audioFocusRequest = req
         runCatching { manager.requestAudioFocus(req) }
+    }
+
+    private fun clearPendingPostReplyState() {
+        workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+        pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingPostReplyRunnable = null
+        pendingReleaseAudioFocusAfterReply = false
+        pendingPostReplyActions.clear()
+    }
+
+    private fun flushPendingPostReplyOnWorker(token: Int) {
+        if (!isTokenActive(token)) return
+        workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+        pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingPostReplyRunnable = null
+
+        val shouldReleaseFocus = pendingReleaseAudioFocusAfterReply
+        pendingReleaseAudioFocusAfterReply = false
+        val actions = if (pendingPostReplyActions.isNotEmpty()) {
+            pendingPostReplyActions.toList()
+        } else {
+            emptyList()
+        }
+        pendingPostReplyActions.clear()
+
+        if (shouldReleaseFocus) {
+            abandonAudioFocus()
+            FileLogger.i(TAG, "Released audio focus after reply while keeping voice session active")
+        }
+        if (actions.isNotEmpty()) {
+            val delayMs = if (shouldReleaseFocus) POST_CLOSE_ACTION_DELAY_MS else 0L
+            workerHandler.postDelayed({
+                if (sessionToken.get() != token && currentToken != 0) return@postDelayed
+                actions.forEach { action ->
+                    runCatching { action() }
+                        .onFailure { error ->
+                            FileLogger.w(TAG, "Post-reply action failed: ${error.message}")
+                        }
+                }
+            }, delayMs)
+        }
     }
 
     private fun abandonAudioFocus() {

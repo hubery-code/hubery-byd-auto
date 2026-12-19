@@ -251,7 +251,9 @@ data class VehicleOpResult(
     val ok: Boolean,
     val message: String,
     val closeSessionAfterReply: Boolean = false,
-    val postCloseAction: (() -> Unit)? = null
+    val postCloseAction: (() -> Unit)? = null,
+    val releaseAudioFocusAfterReply: Boolean = false,
+    val postReplyAction: (() -> Unit)? = null
 )
 
 interface VehicleControlBackend {

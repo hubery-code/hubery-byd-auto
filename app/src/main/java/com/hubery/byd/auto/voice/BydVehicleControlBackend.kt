@@ -791,8 +791,9 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         return VehicleOpResult(
             ok = true,
             message = summary,
-            closeSessionAfterReply = true,
-            postCloseAction = {
+            closeSessionAfterReply = false,
+            releaseAudioFocusAfterReply = true,
+            postReplyAction = {
                 SodaMusicVoiceController.scheduleOperationAfterWarmup(
                     context = appContext,
                     launchedAtMs = launchedAtMs,
@@ -822,8 +823,9 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
                 VehicleOpResult(
                     ok = true,
                     message = "即将为您${action.displayName}",
-                    closeSessionAfterReply = true,
-                    postCloseAction = {
+                    closeSessionAfterReply = false,
+                    releaseAudioFocusAfterReply = true,
+                    postReplyAction = {
                         CarMediaController.dispatchMediaKey(appContext, keyCode)
                     }
                 )

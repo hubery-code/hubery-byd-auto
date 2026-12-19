@@ -32,6 +32,9 @@ class SeeduplexProtocolTest {
         assertTrue(prompt.contains("open_app"))
         assertTrue(prompt.contains("play_music"))
         assertTrue(prompt.contains("control_media"))
+        assertTrue(prompt.contains("保持语音助手在线"))
+        assertFalse(prompt.contains("点歌后对话会自动结束"))
+        assertFalse(prompt.contains("发起播放或切歌后对话会自动结束"))
         assertTrue(prompt.contains("未开放车门锁"))
     }
 

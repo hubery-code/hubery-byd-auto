@@ -243,17 +243,18 @@ class VoiceVehicleToolExecutorTest {
     }
 
     @Test
-    fun `executes control_media with postCloseAction passthrough and validates set_volume`() {
-        var postCloseInvoked = false
-        val postClose = { postCloseInvoked = true }
+    fun `executes control_media with postReplyAction passthrough and validates set_volume`() {
+        var postReplyInvoked = false
+        val postReply = { postReplyInvoked = true }
         val backend = FakeBackend(
             mediaResultOverride = { action, _, _ ->
                 if (action == MediaAction.NEXT || action == MediaAction.PLAY || action == MediaAction.PREVIOUS) {
                     VehicleOpResult(
                         ok = true,
                         message = "即将为您${action.displayName}",
-                        closeSessionAfterReply = true,
-                        postCloseAction = postClose
+                        closeSessionAfterReply = false,
+                        releaseAudioFocusAfterReply = true,
+                        postReplyAction = postReply
                     )
                 } else {
                     VehicleOpResult(ok = true, message = "已${action.displayName}")
@@ -267,9 +268,10 @@ class VoiceVehicleToolExecutorTest {
             allowDoorLock = false
         )
         assertTrue(nextOutcome.ok)
-        assertTrue(nextOutcome.shouldCloseSessionAfterReply)
-        nextOutcome.postCloseAction?.invoke()
-        assertTrue(postCloseInvoked)
+        assertFalse(nextOutcome.shouldCloseSessionAfterReply)
+        assertTrue(nextOutcome.shouldReleaseAudioFocusAfterReply)
+        nextOutcome.postReplyAction?.invoke()
+        assertTrue(postReplyInvoked)
 
         val pauseOutcome = executor.execute(
             VoiceToolCallRequest("c2", "control_media", """{"action":"pause"}"""),
@@ -277,7 +279,8 @@ class VoiceVehicleToolExecutorTest {
         )
         assertTrue(pauseOutcome.ok)
         assertFalse(pauseOutcome.shouldCloseSessionAfterReply)
-        assertEquals(null, pauseOutcome.postCloseAction)
+        assertFalse(pauseOutcome.shouldReleaseAudioFocusAfterReply)
+        assertEquals(null, pauseOutcome.postReplyAction)
 
         val volMissing = executor.execute(
             VoiceToolCallRequest("c3", "control_media", """{"action":"set_volume"}"""),
@@ -341,15 +344,16 @@ class VoiceVehicleToolExecutorTest {
     }
 
     @Test
-    fun `executes play_music modes, validates missing params, and passes postCloseAction`() {
-        var postCloseInvoked = false
+    fun `executes play_music modes, validates missing params, and passes postReplyAction`() {
+        var postReplyInvoked = false
         val backend = FakeBackend(
             playMusicResultOverride = { req ->
                 VehicleOpResult(
                     ok = true,
                     message = "即将在汽水音乐播放(${req.mode.id})",
-                    closeSessionAfterReply = true,
-                    postCloseAction = { postCloseInvoked = true }
+                    closeSessionAfterReply = false,
+                    releaseAudioFocusAfterReply = true,
+                    postReplyAction = { postReplyInvoked = true }
                 )
             }
         )
@@ -360,13 +364,14 @@ class VoiceVehicleToolExecutorTest {
             allowDoorLock = false
         )
         assertTrue(songAndArtist.ok)
-        assertTrue(songAndArtist.shouldCloseSessionAfterReply)
+        assertFalse(songAndArtist.shouldCloseSessionAfterReply)
+        assertTrue(songAndArtist.shouldReleaseAudioFocusAfterReply)
         assertEquals(MusicPlayMode.SEARCH, backend.lastPlayMusic?.mode)
         assertEquals("晴天", backend.lastPlayMusic?.song)
         assertEquals("周杰伦", backend.lastPlayMusic?.artist)
         assertEquals("汽水音乐", backend.lastPlayMusic?.app)
-        songAndArtist.postCloseAction?.invoke()
-        assertTrue(postCloseInvoked)
+        songAndArtist.postReplyAction?.invoke()
+        assertTrue(postReplyInvoked)
 
         val artistOnly = executor.execute(
             VoiceToolCallRequest("m2", "play_music", """{"mode":"search","artist":"林俊杰"}"""),
@@ -455,10 +460,16 @@ class VoiceVehicleToolExecutorTest {
 
     @Test
     fun `executes control_system_ui including split screen apps, home, lock screen, and validates invalid action`() {
+        var lockPostCloseInvoked = false
         val backend = FakeBackend(
             systemUiResultOverride = { action, _, _ ->
                 if (action == SystemUiAction.LOCK_SCREEN) {
-                    VehicleOpResult(true, "即将为您息屏", closeSessionAfterReply = true)
+                    VehicleOpResult(
+                        ok = true,
+                        message = "即将为您息屏",
+                        closeSessionAfterReply = true,
+                        postCloseAction = { lockPostCloseInvoked = true }
+                    )
                 } else {
                     VehicleOpResult(true, "已${action.displayName}")
                 }
@@ -493,6 +504,8 @@ class VoiceVehicleToolExecutorTest {
         )
         assertTrue(lock.ok)
         assertTrue(lock.shouldCloseSessionAfterReply)
+        lock.postCloseAction?.invoke()
+        assertTrue(lockPostCloseInvoked)
 
         val acPanel = executor.execute(
             VoiceToolCallRequest("s5", "control_system_ui", """{"action":"open_ac_panel"}"""),

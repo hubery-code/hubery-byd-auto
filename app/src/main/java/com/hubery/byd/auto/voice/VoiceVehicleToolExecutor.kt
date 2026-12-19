@@ -7,7 +7,9 @@ data class VoiceToolExecutionOutcome(
     val ok: Boolean,
     val badgeText: String,
     val shouldCloseSessionAfterReply: Boolean = false,
-    val postCloseAction: (() -> Unit)? = null
+    val postCloseAction: (() -> Unit)? = null,
+    val shouldReleaseAudioFocusAfterReply: Boolean = false,
+    val postReplyAction: (() -> Unit)? = null
 )
 
 class VoiceVehicleToolExecutor(
@@ -136,7 +138,16 @@ class VoiceVehicleToolExecutor(
         val firstApp = args.optNonBlankString("first_app")
         val secondApp = args.optNonBlankString("second_app")
         val op = backend.controlSystemUi(action, firstApp, secondApp)
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executeVehicleFeature(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
@@ -151,7 +162,16 @@ class VoiceVehicleToolExecutor(
             return outcome(callId, false, "请至少指定一个车辆扩展功能参数", "功能参数为空")
         }
         val op = backend.controlVehicleFeature(request)
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executeNavigate(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
@@ -170,14 +190,32 @@ class VoiceVehicleToolExecutor(
             return outcome(callId, false, "缺少目的地或搜索关键词 destination", "导航目的地缺失")
         }
         val op = backend.navigateTo(action, destination)
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executeOpenApp(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
         val appName = args.optNonBlankString("app_name")
             ?: return outcome(callId, false, "缺少应用名称参数 app_name", "应用名称缺失")
         val op = backend.openApp(appName)
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executePlayMusic(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
@@ -207,7 +245,16 @@ class VoiceVehicleToolExecutor(
                 app = app
             )
         )
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executeControlMedia(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
@@ -221,7 +268,16 @@ class VoiceVehicleToolExecutor(
         }
         val step = args.optIntOrNull("step")
         val op = backend.controlMedia(action, volumePercent, step)
-        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+        return outcome(
+            callId,
+            op.ok,
+            op.message,
+            op.message,
+            op.closeSessionAfterReply,
+            op.postCloseAction,
+            op.releaseAudioFocusAfterReply,
+            op.postReplyAction
+        )
     }
 
     private fun executeQueryStatus(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
@@ -258,7 +314,9 @@ class VoiceVehicleToolExecutor(
         detail: String,
         badgeText: String,
         shouldCloseSessionAfterReply: Boolean = false,
-        postCloseAction: (() -> Unit)? = null
+        postCloseAction: (() -> Unit)? = null,
+        shouldReleaseAudioFocusAfterReply: Boolean = false,
+        postReplyAction: (() -> Unit)? = null
     ): VoiceToolExecutionOutcome {
         val payload = JSONObject()
             .put("ok", ok)
@@ -269,7 +327,9 @@ class VoiceVehicleToolExecutor(
             ok = ok,
             badgeText = badgeText,
             shouldCloseSessionAfterReply = shouldCloseSessionAfterReply,
-            postCloseAction = postCloseAction
+            postCloseAction = postCloseAction,
+            shouldReleaseAudioFocusAfterReply = shouldReleaseAudioFocusAfterReply,
+            postReplyAction = postReplyAction
         )
     }
 
