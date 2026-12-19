@@ -34,7 +34,7 @@ object FloatVoiceBallManager {
     private const val EDGE_MARGIN_DP = 6
     private const val TOP_SAFE_MARGIN_DP = 32
     private const val NAV_CLEARANCE_DP = 2
-    private const val IDLE_ALPHA = 0.86f
+    private const val IDLE_ALPHA = 0.94f
     private const val ACTIVE_ALPHA = 1.0f
 
     private val handler = Handler(Looper.getMainLooper())

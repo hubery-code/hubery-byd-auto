@@ -1,72 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="32dp"
-    android:height="32dp"
-    android:viewportWidth="32"
-    android:viewportHeight="32">
-    <!-- Outer soft ring -->
-    <path
-        android:pathData="M16,2 A14,14 0 1,1 15.999,2 Z"
-        android:strokeWidth="1.5"
-        android:strokeAlpha="0.55">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="28"
-                android:endY="28"
-                android:startX="4"
-                android:startY="4"
-                android:type="linear">
-                <item android:color="#38BDF8" android:offset="0" />
-                <item android:color="#7C8BFF" android:offset="0.5" />
-                <item android:color="#F472B6" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Core glowing orb -->
-    <path android:pathData="M16,5.5 A10.5,10.5 0 1,1 15.999,5.5 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="26"
-                android:endY="26"
-                android:startX="6"
-                android:startY="6"
-                android:type="linear">
-                <item android:color="#193860" android:offset="0" />
-                <item android:color="#2E2A6E" android:offset="0.55" />
-                <item android:color="#4A1F4A" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Swirling Siri-like wave ribbons -->
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="44"
+    android:viewportHeight="44">
+
+    <!-- Symmetrical calm 5-bar rounded soundwave (matches Scheme A) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M8.5,16.5 C10.8,11.5 14.5,11.5 16,16 C17.5,20.5 21.2,20.5 23.5,15.5"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:endX="23.5"
-                android:endY="16"
-                android:startX="8.5"
-                android:startY="16"
-                android:type="linear">
-                <item android:color="#38BDF8" android:offset="0" />
-                <item android:color="#A78BFA" android:offset="0.5" />
-                <item android:color="#FB7185" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M9.5,14.5 C12,18.5 14.6,18.5 16,16 C17.4,13.5 20,13.5 22.5,17.5"
-        android:strokeAlpha="0.85"
-        android:strokeColor="#67E8F9"
-        android:strokeWidth="1.4"
-        android:strokeLineCap="round" />
-    <!-- Top specular highlight -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillAlpha="0.32"
-        android:pathData="M11.5,10.2 C13.2,8.4 15.8,7.9 18.2,8.5 C16.3,9.2 13.7,10.1 11.5,10.2 Z" />
+        android:pathData="M10.8,20.9 L10.8,23.1 M16.4,17.0 L16.4,27.0 M22.0,13.9 L22.0,30.1 M27.6,17.0 L27.6,27.0 M33.2,20.9 L33.2,23.1"
+        android:strokeAlpha="0.94"
+        android:strokeColor="#F4F8FD"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
 </vector>
