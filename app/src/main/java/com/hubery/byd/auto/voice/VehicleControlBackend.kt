@@ -49,7 +49,9 @@ enum class SunroofAction(val id: String, val verb: String) {
 
 enum class SeatTarget(val id: String, val displayName: String) {
     DRIVER("driver", "主驾座椅"),
-    PASSENGER("passenger", "副驾座椅");
+    PASSENGER("passenger", "副驾座椅"),
+    REAR_LEFT("rear_left", "左后座椅"),
+    REAR_RIGHT("rear_right", "右后座椅");
 
     companion object {
         fun fromId(raw: String): SeatTarget? = entries.firstOrNull { it.id == raw.trim().lowercase() }
@@ -58,10 +60,23 @@ enum class SeatTarget(val id: String, val displayName: String) {
 
 enum class SeatFeature(val id: String, val displayName: String) {
     VENTILATION("ventilation", "通风"),
-    HEATING("heating", "加热");
+    HEATING("heating", "加热"),
+    MASSAGE("massage", "按摩");
 
     companion object {
         fun fromId(raw: String): SeatFeature? = entries.firstOrNull { it.id == raw.trim().lowercase() }
+    }
+}
+
+enum class MassageMode(val id: String, val sdkCode: Int, val displayName: String) {
+    WAVE("wave", 2, "波浪"),
+    PULSE("pulse", 3, "脉冲"),
+    STRETCH("stretch", 4, "舒展"),
+    WAIST("waist", 5, "腰部"),
+    SHOULDER("shoulder", 6, "肩部");
+
+    companion object {
+        fun fromId(raw: String): MassageMode? = entries.firstOrNull { it.id == raw.trim().lowercase() }
     }
 }
 
@@ -78,7 +93,10 @@ enum class StatusScope(val id: String) {
     ALL("all"),
     AC("ac"),
     BODYWORK("bodywork"),
-    BATTERY("battery");
+    BATTERY("battery"),
+    TYRE("tyre"),
+    PM25("pm25"),
+    FEATURES("features");
 
     companion object {
         fun fromId(raw: String): StatusScope =
@@ -142,31 +160,90 @@ enum class NavAction(val id: String, val displayName: String) {
     }
 }
 
+enum class SystemUiAction(val id: String, val displayName: String) {
+    HOME("home", "回到桌面"),
+    BACK("back", "返回上一页"),
+    RECENTS("recents", "打开最近任务"),
+    SPLIT_SCREEN("split_screen", "切换分屏"),
+    LOCK_SCREEN("lock_screen", "息屏"),
+    SHOW_NAV_BAR("show_nav_bar", "显示导航栏"),
+    HIDE_NAV_BAR("hide_nav_bar", "隐藏导航栏"),
+    OPEN_AC_PANEL("open_ac_panel", "打开空调面板"),
+    CLOSE_AC_PANEL("close_ac_panel", "关闭空调面板"),
+    OPEN_MINIMAL_AC_PANEL("open_minimal_ac_panel", "打开极简空调浮窗"),
+    CLOSE_MINIMAL_AC_PANEL("close_minimal_ac_panel", "关闭极简空调浮窗"),
+    FORCE_LANDSCAPE_ON("force_landscape_on", "开启强制横屏"),
+    FORCE_LANDSCAPE_OFF("force_landscape_off", "关闭强制横屏");
+
+    companion object {
+        fun fromId(raw: String): SystemUiAction? =
+            entries.firstOrNull { it.id == raw.trim().lowercase() }
+    }
+}
+
+data class VehicleFeatureRequest(
+    val engineSound: Boolean? = null,
+    val engineSoundSource: Int? = null,
+    val steeringWheelHeating: Boolean? = null,
+    val daytimeLight: Boolean? = null,
+    val energyFeedback: String? = null // "standard" / "large"
+) {
+    fun hasAnyField(): Boolean {
+        return engineSound != null ||
+            engineSoundSource != null ||
+            steeringWheelHeating != null ||
+            daytimeLight != null ||
+            energyFeedback != null
+    }
+}
+
 data class AcControlRequest(
     val power: Boolean? = null,
     val rearPower: Boolean? = null,
     val driverTemp: Int? = null,
     val passengerTemp: Int? = null,
+    val driverTempDelta: Int? = null,
+    val passengerTempDelta: Int? = null,
     val windLevel: Int? = null,
+    val windLevelDelta: Int? = null,
     val cycleMode: String? = null, // "inner" / "outer"
-    val windMode: String? = null,  // "face" / "foot" / "face_foot" / "defrost"
+    val windMode: String? = null,  // "face" / "foot" / "face_foot" / "defrost" / "foot_defrost" / "face_foot_defrost" / "face_defrost"
     val autoMode: Boolean? = null,
     val defrostFront: Boolean? = null,
     val defrostRear: Boolean? = null,
-    val ventilation: Boolean? = null
+    val ventilation: Boolean? = null,
+    val compressor: Boolean? = null,
+    val maxCooling: Boolean? = null,
+    val dualZoneSync: Boolean? = null,
+    val rearWindLevel: Int? = null,
+    val rearLock: Boolean? = null,
+    val quickClean: Boolean? = null,
+    val autoClean: Boolean? = null,
+    val anion: Boolean? = null
 ) {
     fun hasAnyField(): Boolean {
         return power != null ||
             rearPower != null ||
             driverTemp != null ||
             passengerTemp != null ||
+            driverTempDelta != null ||
+            passengerTempDelta != null ||
             windLevel != null ||
+            windLevelDelta != null ||
             cycleMode != null ||
             windMode != null ||
             autoMode != null ||
             defrostFront != null ||
             defrostRear != null ||
-            ventilation != null
+            ventilation != null ||
+            compressor != null ||
+            maxCooling != null ||
+            dualZoneSync != null ||
+            rearWindLevel != null ||
+            rearLock != null ||
+            quickClean != null ||
+            autoClean != null ||
+            anion != null
     }
 }
 
@@ -181,7 +258,9 @@ interface VehicleControlBackend {
     fun controlWindow(target: WindowTarget, action: WindowAction): VehicleOpResult
     fun controlSunroof(part: SunroofPart, action: SunroofAction): VehicleOpResult
     fun controlAc(request: AcControlRequest): VehicleOpResult
-    fun controlSeat(seat: SeatTarget, feature: SeatFeature, level: Int): VehicleOpResult
+    fun controlSeat(seat: SeatTarget, feature: SeatFeature, level: Int?, massageMode: MassageMode? = null): VehicleOpResult
+    fun controlSystemUi(action: SystemUiAction, firstApp: String? = null, secondApp: String? = null): VehicleOpResult
+    fun controlVehicleFeature(request: VehicleFeatureRequest): VehicleOpResult
     fun navigatePreset(destination: NavPreset): VehicleOpResult
     fun navigateTo(action: NavAction, destination: String? = null): VehicleOpResult
     fun openApp(appName: String): VehicleOpResult

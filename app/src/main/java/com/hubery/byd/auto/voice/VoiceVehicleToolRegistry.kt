@@ -8,6 +8,8 @@ object VoiceVehicleToolRegistry {
     const val TOOL_CONTROL_SUNROOF = "control_sunroof"
     const val TOOL_CONTROL_AC = "control_ac"
     const val TOOL_CONTROL_SEAT = "control_seat"
+    const val TOOL_CONTROL_SYSTEM_UI = "control_system_ui"
+    const val TOOL_CONTROL_VEHICLE_FEATURE = "control_vehicle_feature"
     const val TOOL_NAVIGATE_PRESET = "navigate_preset"
     const val TOOL_NAVIGATE_TO = "navigate_to"
     const val TOOL_OPEN_APP = "open_app"
@@ -23,6 +25,8 @@ object VoiceVehicleToolRegistry {
         tools.put(controlSunroofTool())
         tools.put(controlAcTool())
         tools.put(controlSeatTool())
+        tools.put(controlSystemUiTool())
+        tools.put(controlVehicleFeatureTool())
         tools.put(navigatePresetTool())
         tools.put(navigateToTool())
         tools.put(openAppTool())
@@ -96,9 +100,12 @@ object VoiceVehicleToolRegistry {
         val properties = JSONObject()
             .put("power", JSONObject().put("type", "boolean").put("description", "前排空调开关，true=开，false=关。"))
             .put("rear_power", JSONObject().put("type", "boolean").put("description", "后排空调开关，true=开，false=关。"))
-            .put("driver_temp", JSONObject().put("type", "integer").put("description", "主驾目标温度，范围 18~32。"))
-            .put("passenger_temp", JSONObject().put("type", "integer").put("description", "副驾目标温度，范围 18~32。"))
+            .put("driver_temp", JSONObject().put("type", "integer").put("description", "主驾目标温度，范围 17~33。"))
+            .put("passenger_temp", JSONObject().put("type", "integer").put("description", "副驾目标温度，范围 17~33。"))
+            .put("driver_temp_delta", JSONObject().put("type", "integer").put("description", "主驾相对调温（如 +1=升高1度，-2=降低2度）。"))
+            .put("passenger_temp_delta", JSONObject().put("type", "integer").put("description", "副驾相对调温（如 +1=升高1度，-2=降低2度）。"))
             .put("wind_level", JSONObject().put("type", "integer").put("description", "风量档位，范围 1~7。"))
+            .put("wind_level_delta", JSONObject().put("type", "integer").put("description", "相对风量调节（如 +1=风大一点，-1=风小一点）。"))
             .put(
                 "cycle_mode",
                 JSONObject()
@@ -110,17 +117,38 @@ object VoiceVehicleToolRegistry {
                 "wind_mode",
                 JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("face", "foot", "face_foot", "defrost")))
-                    .put("description", "出风模式：face=吹面，foot=吹脚，face_foot=吹面吹脚，defrost=除霜除雾。")
+                    .put(
+                        "enum",
+                        JSONArray(
+                            listOf(
+                                "face",
+                                "foot",
+                                "face_foot",
+                                "defrost",
+                                "foot_defrost",
+                                "face_foot_defrost",
+                                "face_defrost"
+                            )
+                        )
+                    )
+                    .put("description", "出风模式：face=吹面，foot=吹脚，face_foot=吹面吹脚，defrost=除霜除雾，foot_defrost=吹脚除霜，face_foot_defrost=全面除霜，face_defrost=吹面除霜。")
             )
             .put("auto_mode", JSONObject().put("type", "boolean").put("description", "true=自动空调，false=手动空调。"))
             .put("defrost_front", JSONObject().put("type", "boolean").put("description", "前挡除霜开关。"))
             .put("defrost_rear", JSONObject().put("type", "boolean").put("description", "后挡除霜开关。"))
             .put("ventilation", JSONObject().put("type", "boolean").put("description", "空调通风开关。"))
+            .put("compressor", JSONObject().put("type", "boolean").put("description", "A/C 压缩机制冷开关。"))
+            .put("max_cooling", JSONObject().put("type", "boolean").put("description", "最大制冷开关。"))
+            .put("dual_zone_sync", JSONObject().put("type", "boolean").put("description", "温区同步开关：true=主副驾同步，false=双区独立温控。"))
+            .put("rear_wind_level", JSONObject().put("type", "integer").put("description", "后排空调风量档位，范围 1~7。"))
+            .put("rear_lock", JSONObject().put("type", "boolean").put("description", "后排空调按键锁开关。"))
+            .put("quick_clean", JSONObject().put("type", "boolean").put("description", "快速净化开关。"))
+            .put("auto_clean", JSONObject().put("type", "boolean").put("description", "自动净化开关。"))
+            .put("anion", JSONObject().put("type", "boolean").put("description", "负离子发生器开关。"))
 
         return functionTool(
             name = TOOL_CONTROL_AC,
-            description = "控制车辆空调（开关、后排空调、主副驾温度、风量、内外循环、吹风模式、自动/手动、前后除霜、通风）。至少传一个需要调整的字段。",
+            description = "控制车辆空调与净化（开关、后排空调、主副驾温度及相对调温、风量及相对调风、内外循环、出风模式、自动/手动、前后除霜、通风、A/C压缩机、最大制冷、温区同步、后排风量与后排锁、快速/自动净化、负离子）。至少传一个需要调整的字段。",
             properties = properties,
             required = emptyList()
         )
@@ -132,28 +160,109 @@ object VoiceVehicleToolRegistry {
                 "seat",
                 JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("driver", "passenger")))
-                    .put("description", "座椅位置：driver=主驾，passenger=副驾。")
+                    .put("enum", JSONArray(listOf("driver", "passenger", "rear_left", "rear_right")))
+                    .put("description", "座椅位置：driver=主驾，passenger=副驾，rear_left=左后，rear_right=右后。")
             )
             .put(
                 "feature",
                 JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("ventilation", "heating")))
-                    .put("description", "功能：ventilation=通风，heating=加热。")
+                    .put("enum", JSONArray(listOf("ventilation", "heating", "massage")))
+                    .put("description", "功能：ventilation=通风，heating=加热，massage=按摩。")
             )
             .put(
                 "level",
                 JSONObject()
                     .put("type", "integer")
-                    .put("description", "档位：0=关闭，1=一档/低档，2=二档/高档。")
+                    .put("description", "档位：通风/加热为 0=关闭,1=一档,2=二档；按摩为 0=关闭,1~3=强度档位。")
+            )
+            .put(
+                "massage_mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("wave", "pulse", "stretch", "waist", "shoulder")))
+                    .put("description", "可选按摩模式：wave=波浪，pulse=脉冲，stretch=舒展，waist=腰部，shoulder=肩部。仅 feature=massage 时有效。")
             )
 
         return functionTool(
             name = TOOL_CONTROL_SEAT,
-            description = "控制主驾或副驾座椅通风与加热档位。",
+            description = "控制四门座椅（主驾、副驾、左后、右后）的通风、加热与按摩（含按摩模式）。",
             properties = properties,
-            required = listOf("seat", "feature", "level")
+            required = listOf("seat", "feature")
+        )
+    }
+
+    private fun controlSystemUiTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put(
+                        "enum",
+                        JSONArray(
+                            listOf(
+                                "home",
+                                "back",
+                                "recents",
+                                "split_screen",
+                                "lock_screen",
+                                "show_nav_bar",
+                                "hide_nav_bar",
+                                "open_ac_panel",
+                                "close_ac_panel",
+                                "open_minimal_ac_panel",
+                                "close_minimal_ac_panel",
+                                "force_landscape_on",
+                                "force_landscape_off"
+                            )
+                        )
+                    )
+                    .put(
+                        "description",
+                        "动作：home=回到桌面，back=返回上一页，recents=打开最近任务，split_screen=切换分屏（可配合 first_app/second_app），lock_screen=息屏/锁屏，show_nav_bar=显示自定义导航栏，hide_nav_bar=隐藏自定义导航栏，open_ac_panel=打开空调面板，close_ac_panel=关闭空调面板，open_minimal_ac_panel=打开极简空调浮窗，close_minimal_ac_panel=关闭极简空调浮窗，force_landscape_on=开启强制横屏，force_landscape_off=关闭强制横屏。"
+                    )
+            )
+            .put(
+                "first_app",
+                JSONObject()
+                    .put("type", "string")
+                    .put("description", "可选，分屏时的第一个应用名称（如“高德地图”）。仅 action=split_screen 时有效。")
+            )
+            .put(
+                "second_app",
+                JSONObject()
+                    .put("type", "string")
+                    .put("description", "可选，分屏时的第二个应用名称（如“汽水音乐”）。仅 action=split_screen 时有效。")
+            )
+
+        return functionTool(
+            name = TOOL_CONTROL_SYSTEM_UI,
+            description = "执行车机系统与界面操作：回到桌面、返回、最近任务、分屏（支持指定双应用如高德+汽水音乐分屏）、息屏/锁屏、显示或隐藏导航栏、打开或关闭空调面板/极简空调浮窗、开启或关闭强制横屏。禁止用 open_app 去找“分屏”或“桌面”。",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun controlVehicleFeatureTool(): JSONObject {
+        val properties = JSONObject()
+            .put("engine_sound", JSONObject().put("type", "boolean").put("description", "引擎模拟音（模拟声浪）开关，true=开，false=关。"))
+            .put("engine_sound_source", JSONObject().put("type", "integer").put("description", "引擎模拟音音源编号，范围 1~3。"))
+            .put("steering_wheel_heating", JSONObject().put("type", "boolean").put("description", "方向盘加热开关，true=开，false=关。"))
+            .put("daytime_light", JSONObject().put("type", "boolean").put("description", "日间行车灯开关，true=开，false=关。"))
+            .put(
+                "energy_feedback",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("standard", "large")))
+                    .put("description", "能量回馈强度：standard=标准，large=较大。")
+            )
+
+        return functionTool(
+            name = TOOL_CONTROL_VEHICLE_FEATURE,
+            description = "控制车辆扩展功能：引擎模拟音（模拟声浪）开关与音源、方向盘加热、日间行车灯、能量回馈模式。禁止用 open_app 去找“模拟音”或“模拟声”。至少传一个字段。",
+            properties = properties,
+            required = emptyList()
         )
     }
 
@@ -193,7 +302,7 @@ object VoiceVehicleToolRegistry {
 
         return functionTool(
             name = TOOL_NAVIGATE_TO,
-            description = "使用车机高德地图导航到任意目的地、搜索附近地点，或退出当前导航。",
+            description = "使用车机高德地图搜索任意目的地、搜索附近地点（如充电站/加油站/停车场），或退出当前导航。不要把“重新规划路线”等操作语句当作地点名。",
             properties = properties,
             required = listOf("action")
         )
@@ -302,13 +411,13 @@ object VoiceVehicleToolRegistry {
                 "scope",
                 JSONObject()
                     .put("type", "string")
-                    .put("enum", JSONArray(listOf("all", "ac", "bodywork", "battery")))
-                    .put("description", "查询范围：all=综合，ac=空调，bodywork=车门车身，battery=电量。")
+                    .put("enum", JSONArray(listOf("all", "ac", "bodywork", "battery", "tyre", "pm25", "features")))
+                    .put("description", "查询范围：all=综合，ac=空调，bodywork=车门后备箱引擎盖，battery=电量，tyre=四轮胎压，pm25=车内外PM2.5与负离子，features=模拟音/方向盘加热/日行灯/能量回馈。")
             )
 
         return functionTool(
             name = TOOL_QUERY_STATUS,
-            description = "查询当前车辆空调、车门或电量状态。",
+            description = "查询当前车辆空调、车门车身、电量、胎压、PM2.5或模拟音等扩展功能状态。",
             properties = properties,
             required = emptyList()
         )

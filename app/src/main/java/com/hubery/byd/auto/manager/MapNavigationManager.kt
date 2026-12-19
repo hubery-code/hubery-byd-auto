@@ -54,22 +54,39 @@ object MapNavigationManager {
         return URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
     }
 
+    internal fun isChargingKeyword(keyword: String): Boolean {
+        return keyword.trim().contains("充电")
+    }
+
     internal fun buildKeywordNaviUri(scheme: String, destination: String): String {
         val encoded = encodeQueryParam(destination)
-        return if (scheme == "androidamap") {
-            "androidamap://keywordNavi?sourceApplication=$SOURCE_APP&keyword=$encoded&style=2"
-        } else {
-            "$scheme://keywordNavi?sourceApplication=$SOURCE_APP&keyword=$encoded&keywords=$encoded&style=2"
+        return when (scheme) {
+            "bydautomap" -> "bydautomap://searchBase?sourceApplication=$SOURCE_APP&keyword=$encoded"
+            "androidamap" -> "androidamap://keywordNavi?sourceApplication=$SOURCE_APP&keyword=$encoded&style=2"
+            else -> "$scheme://keywordNavi?sourceApplication=$SOURCE_APP&keyword=$encoded&keywords=$encoded&style=2"
         }
     }
 
     internal fun buildSearchNearbyUri(scheme: String, keyword: String): String {
-        val encoded = encodeQueryParam(keyword)
+        val trimmed = keyword.trim()
+        if (scheme == "bydautomap") {
+            return if (isChargingKeyword(trimmed)) {
+                "bydautomap://launch_go_charge"
+            } else {
+                val effectiveQuery = if (trimmed.contains("附近")) trimmed else "附近$trimmed"
+                "bydautomap://searchBase?sourceApplication=$SOURCE_APP&keyword=${encodeQueryParam(effectiveQuery)}"
+            }
+        }
+        val encoded = encodeQueryParam(trimmed)
         return "$scheme://arroundpoi?sourceApplication=$SOURCE_APP&keywords=$encoded&dev=0"
     }
 
     internal fun buildExitNaviUri(scheme: String): String {
         return "$scheme://naviExit?sourceApplication=$SOURCE_APP"
+    }
+
+    fun isBydAutoMapTarget(context: Context): Boolean {
+        return findInstalledTarget(context)?.scheme == "bydautomap"
     }
 
     fun navigateHome(context: Context): Boolean {

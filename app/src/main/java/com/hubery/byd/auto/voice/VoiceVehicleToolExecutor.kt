@@ -30,6 +30,8 @@ class VoiceVehicleToolExecutor(
             VoiceVehicleToolRegistry.TOOL_CONTROL_SUNROOF -> executeSunroof(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_CONTROL_AC -> executeAc(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_CONTROL_SEAT -> executeSeat(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_CONTROL_SYSTEM_UI -> executeSystemUi(call.callId, args)
+            VoiceVehicleToolRegistry.TOOL_CONTROL_VEHICLE_FEATURE -> executeVehicleFeature(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_NAVIGATE_PRESET -> executeNavigate(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_NAVIGATE_TO -> executeNavigateTo(call.callId, args)
             VoiceVehicleToolRegistry.TOOL_OPEN_APP -> executeOpenApp(call.callId, args)
@@ -79,13 +81,24 @@ class VoiceVehicleToolExecutor(
             rearPower = args.optBooleanOrNull("rear_power"),
             driverTemp = args.optIntOrNull("driver_temp"),
             passengerTemp = args.optIntOrNull("passenger_temp"),
+            driverTempDelta = args.optIntOrNull("driver_temp_delta"),
+            passengerTempDelta = args.optIntOrNull("passenger_temp_delta"),
             windLevel = args.optIntOrNull("wind_level"),
+            windLevelDelta = args.optIntOrNull("wind_level_delta"),
             cycleMode = args.optNonBlankString("cycle_mode"),
             windMode = args.optNonBlankString("wind_mode"),
             autoMode = args.optBooleanOrNull("auto_mode"),
             defrostFront = args.optBooleanOrNull("defrost_front"),
             defrostRear = args.optBooleanOrNull("defrost_rear"),
-            ventilation = args.optBooleanOrNull("ventilation")
+            ventilation = args.optBooleanOrNull("ventilation"),
+            compressor = args.optBooleanOrNull("compressor"),
+            maxCooling = args.optBooleanOrNull("max_cooling"),
+            dualZoneSync = args.optBooleanOrNull("dual_zone_sync"),
+            rearWindLevel = args.optIntOrNull("rear_wind_level"),
+            rearLock = args.optBooleanOrNull("rear_lock"),
+            quickClean = args.optBooleanOrNull("quick_clean"),
+            autoClean = args.optBooleanOrNull("auto_clean"),
+            anion = args.optBooleanOrNull("anion")
         )
         if (!request.hasAnyField()) {
             return outcome(callId, false, "请至少指定一个空调控制参数", "空调参数为空")
@@ -100,10 +113,45 @@ class VoiceVehicleToolExecutor(
         val feature = SeatFeature.fromId(args.optString("feature"))
             ?: return outcome(callId, false, "缺少或不支持的座椅功能 feature", "座椅参数无效")
         val level = args.optIntOrNull("level")
-            ?: return outcome(callId, false, "缺少座椅档位 level（0~2）", "座椅档位缺失")
+        val massageMode = args.optNonBlankString("massage_mode")?.let { raw ->
+            MassageMode.fromId(raw)
+                ?: return outcome(callId, false, "不支持的按摩模式 massage_mode：$raw", "按摩模式无效")
+        }
+        if (feature != SeatFeature.MASSAGE && level == null) {
+            return outcome(callId, false, "缺少座椅档位 level（0~2）", "座椅档位缺失")
+        }
+        if (feature == SeatFeature.MASSAGE && level == null && massageMode == null) {
+            return outcome(callId, false, "请指定按摩档位 level（0~3）或按摩模式 massage_mode", "按摩参数缺失")
+        }
 
-        val op = backend.controlSeat(seat, feature, level)
+        val op = backend.controlSeat(seat, feature, level, massageMode)
         return outcome(callId, op.ok, op.message, op.message)
+    }
+
+    private fun executeSystemUi(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val rawAction = args.optNonBlankString("action")
+            ?: return outcome(callId, false, "缺少系统界面动作 action", "系统动作缺失")
+        val action = SystemUiAction.fromId(rawAction)
+            ?: return outcome(callId, false, "不支持的系统界面动作 action：$rawAction", "系统动作无效")
+        val firstApp = args.optNonBlankString("first_app")
+        val secondApp = args.optNonBlankString("second_app")
+        val op = backend.controlSystemUi(action, firstApp, secondApp)
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
+    }
+
+    private fun executeVehicleFeature(callId: String, args: JSONObject): VoiceToolExecutionOutcome {
+        val request = VehicleFeatureRequest(
+            engineSound = args.optBooleanOrNull("engine_sound"),
+            engineSoundSource = args.optIntOrNull("engine_sound_source"),
+            steeringWheelHeating = args.optBooleanOrNull("steering_wheel_heating"),
+            daytimeLight = args.optBooleanOrNull("daytime_light"),
+            energyFeedback = args.optNonBlankString("energy_feedback")
+        )
+        if (!request.hasAnyField()) {
+            return outcome(callId, false, "请至少指定一个车辆扩展功能参数", "功能参数为空")
+        }
+        val op = backend.controlVehicleFeature(request)
+        return outcome(callId, op.ok, op.message, op.message, op.closeSessionAfterReply, op.postCloseAction)
     }
 
     private fun executeNavigate(callId: String, args: JSONObject): VoiceToolExecutionOutcome {

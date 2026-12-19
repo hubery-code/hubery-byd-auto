@@ -11,12 +11,16 @@ class VoiceVehicleToolExecutorTest {
     private class FakeBackend(
         private val opResult: VehicleOpResult = VehicleOpResult(true, "执行成功"),
         private val mediaResultOverride: ((MediaAction, Int?, Int?) -> VehicleOpResult)? = null,
-        private val playMusicResultOverride: ((MusicPlayRequest) -> VehicleOpResult)? = null
+        private val playMusicResultOverride: ((MusicPlayRequest) -> VehicleOpResult)? = null,
+        private val systemUiResultOverride: ((SystemUiAction, String?, String?) -> VehicleOpResult)? = null
     ) : VehicleControlBackend {
         var lastWindow: Pair<WindowTarget, WindowAction>? = null
         var lastSunroof: Pair<SunroofPart, SunroofAction>? = null
         var lastAc: AcControlRequest? = null
-        var lastSeat: Triple<SeatTarget, SeatFeature, Int>? = null
+        var lastSeat: Triple<SeatTarget, SeatFeature, Int?>? = null
+        var lastMassageMode: MassageMode? = null
+        var lastSystemUi: Triple<SystemUiAction, String?, String?>? = null
+        var lastVehicleFeature: VehicleFeatureRequest? = null
         var lastNav: NavPreset? = null
         var lastNavTo: Pair<NavAction, String?>? = null
         var lastOpenApp: String? = null
@@ -40,8 +44,28 @@ class VoiceVehicleToolExecutorTest {
             return opResult
         }
 
-        override fun controlSeat(seat: SeatTarget, feature: SeatFeature, level: Int): VehicleOpResult {
+        override fun controlSeat(
+            seat: SeatTarget,
+            feature: SeatFeature,
+            level: Int?,
+            massageMode: MassageMode?
+        ): VehicleOpResult {
             lastSeat = Triple(seat, feature, level)
+            lastMassageMode = massageMode
+            return opResult
+        }
+
+        override fun controlSystemUi(
+            action: SystemUiAction,
+            firstApp: String?,
+            secondApp: String?
+        ): VehicleOpResult {
+            lastSystemUi = Triple(action, firstApp, secondApp)
+            return systemUiResultOverride?.invoke(action, firstApp, secondApp) ?: opResult
+        }
+
+        override fun controlVehicleFeature(request: VehicleFeatureRequest): VehicleOpResult {
+            lastVehicleFeature = request
             return opResult
         }
 
@@ -427,5 +451,153 @@ class VoiceVehicleToolExecutorTest {
             assertFalse(outcome.shouldCloseSessionAfterReply)
             assertEquals(expected, backend.lastMedia?.first)
         }
+    }
+
+    @Test
+    fun `executes control_system_ui including split screen apps, home, lock screen, and validates invalid action`() {
+        val backend = FakeBackend(
+            systemUiResultOverride = { action, _, _ ->
+                if (action == SystemUiAction.LOCK_SCREEN) {
+                    VehicleOpResult(true, "即将为您息屏", closeSessionAfterReply = true)
+                } else {
+                    VehicleOpResult(true, "已${action.displayName}")
+                }
+            }
+        )
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val splitApps = executor.execute(
+            VoiceToolCallRequest("s1", "control_system_ui", """{"action":"split_screen","first_app":"高德地图","second_app":"汽水音乐"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(splitApps.ok)
+        assertEquals(Triple(SystemUiAction.SPLIT_SCREEN, "高德地图", "汽水音乐"), backend.lastSystemUi)
+
+        val home = executor.execute(
+            VoiceToolCallRequest("s2", "control_system_ui", """{"action":"home"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(home.ok)
+        assertEquals(SystemUiAction.HOME, backend.lastSystemUi?.first)
+
+        val back = executor.execute(
+            VoiceToolCallRequest("s3", "control_system_ui", """{"action":"back"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(back.ok)
+        assertEquals(SystemUiAction.BACK, backend.lastSystemUi?.first)
+
+        val lock = executor.execute(
+            VoiceToolCallRequest("s4", "control_system_ui", """{"action":"lock_screen"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(lock.ok)
+        assertTrue(lock.shouldCloseSessionAfterReply)
+
+        val acPanel = executor.execute(
+            VoiceToolCallRequest("s5", "control_system_ui", """{"action":"open_ac_panel"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(acPanel.ok)
+        assertEquals(SystemUiAction.OPEN_AC_PANEL, backend.lastSystemUi?.first)
+
+        val forceLand = executor.execute(
+            VoiceToolCallRequest("s6", "control_system_ui", """{"action":"force_landscape_on"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(forceLand.ok)
+        assertEquals(SystemUiAction.FORCE_LANDSCAPE_ON, backend.lastSystemUi?.first)
+
+        val invalid = executor.execute(
+            VoiceToolCallRequest("s7", "control_system_ui", """{"action":"reboot"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(invalid.ok)
+    }
+
+    @Test
+    fun `executes control_vehicle_feature and validates empty request`() {
+        val backend = FakeBackend(VehicleOpResult(true, "执行成功"))
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val empty = executor.execute(
+            VoiceToolCallRequest("f0", "control_vehicle_feature", "{}"),
+            allowDoorLock = false
+        )
+        assertFalse(empty.ok)
+
+        val engine = executor.execute(
+            VoiceToolCallRequest("f1", "control_vehicle_feature", """{"engine_sound":true,"engine_sound_source":2}"""),
+            allowDoorLock = false
+        )
+        assertTrue(engine.ok)
+        assertEquals(true, backend.lastVehicleFeature?.engineSound)
+        assertEquals(2, backend.lastVehicleFeature?.engineSoundSource)
+
+        val wheel = executor.execute(
+            VoiceToolCallRequest("f2", "control_vehicle_feature", """{"steering_wheel_heating":true,"daytime_light":false,"energy_feedback":"large"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(wheel.ok)
+        assertEquals(true, backend.lastVehicleFeature?.steeringWheelHeating)
+        assertEquals(false, backend.lastVehicleFeature?.daytimeLight)
+        assertEquals("large", backend.lastVehicleFeature?.energyFeedback)
+    }
+
+    @Test
+    fun `executes expanded seat massage, rear seat, ac deltas, clean air, and new status scopes`() {
+        val backend = FakeBackend(VehicleOpResult(true, "执行成功"))
+        val executor = VoiceVehicleToolExecutor(backend)
+
+        val rearVent = executor.execute(
+            VoiceToolCallRequest("sr1", "control_seat", """{"seat":"rear_left","feature":"ventilation","level":1}"""),
+            allowDoorLock = false
+        )
+        assertTrue(rearVent.ok)
+        assertEquals(Triple(SeatTarget.REAR_LEFT, SeatFeature.VENTILATION, 1), backend.lastSeat)
+
+        val massageModeOnly = executor.execute(
+            VoiceToolCallRequest("sm1", "control_seat", """{"seat":"driver","feature":"massage","massage_mode":"wave"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(massageModeOnly.ok)
+        assertEquals(Triple(SeatTarget.DRIVER, SeatFeature.MASSAGE, null), backend.lastSeat)
+        assertEquals(MassageMode.WAVE, backend.lastMassageMode)
+
+        val massageEmpty = executor.execute(
+            VoiceToolCallRequest("sm2", "control_seat", """{"seat":"driver","feature":"massage"}"""),
+            allowDoorLock = false
+        )
+        assertFalse(massageEmpty.ok)
+
+        val acExt = executor.execute(
+            VoiceToolCallRequest(
+                "ac1",
+                "control_ac",
+                """{"driver_temp_delta":-2,"wind_level_delta":1,"compressor":true,"max_cooling":false,"quick_clean":true,"auto_clean":false,"anion":true,"dual_zone_sync":true,"rear_wind_level":3,"rear_lock":true}"""
+            ),
+            allowDoorLock = false
+        )
+        assertTrue(acExt.ok)
+        assertEquals(-2, backend.lastAc?.driverTempDelta)
+        assertEquals(1, backend.lastAc?.windLevelDelta)
+        assertEquals(true, backend.lastAc?.compressor)
+        assertEquals(false, backend.lastAc?.maxCooling)
+        assertEquals(true, backend.lastAc?.quickClean)
+        assertEquals(false, backend.lastAc?.autoClean)
+        assertEquals(true, backend.lastAc?.anion)
+        assertEquals(true, backend.lastAc?.dualZoneSync)
+        assertEquals(3, backend.lastAc?.rearWindLevel)
+        assertEquals(true, backend.lastAc?.rearLock)
+
+        listOf("tyre" to StatusScope.TYRE, "pm25" to StatusScope.PM25, "features" to StatusScope.FEATURES)
+            .forEachIndexed { idx, (raw, expected) ->
+                val st = executor.execute(
+                    VoiceToolCallRequest("qs$idx", "query_vehicle_status", """{"scope":"$raw"}"""),
+                    allowDoorLock = false
+                )
+                assertTrue(st.ok)
+                assertEquals(expected, backend.lastScope)
+            }
     }
 }
