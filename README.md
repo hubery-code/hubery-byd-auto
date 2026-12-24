@@ -16,25 +16,40 @@
 | compileSdk / targetSdk | 34 |
 | minSdk | 26 |
 | Gradle / AGP | 8.5 / 8.2.0 |
-| 当前版本 | 1.7.18 (26) |
-| Debug APK | `app/build/outputs/apk/debug/hubery-byd-auto-1.7.18-26-debug.apk` |
+| 当前版本 | 2.0.0 (20000) |
+| 社区版 Debug APK | `app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000-communityDebug.apk` |
 
-APK 命名规则：`hubery-byd-auto-<versionName>-<versionCode>-<buildType>.apk`，版本值读取自 `gradle.properties`。
+APK 命名规则：`hubery-byd-auto-<versionName>-<versionCode>-<variantName>.apk`，版本值读取自 `gradle.properties`。
 
 ## 构建与测试
 
 ```powershell
-.\gradlew.bat testDebugUnitTest
-.\gradlew.bat assembleDebug
-adb install -r app/build/outputs/apk/debug/hubery-byd-auto-1.7.18-26-debug.apk
+.\gradlew.bat test
+.\gradlew.bat assembleCommunityDebug
+adb install -r app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000-communityDebug.apk
 ```
+
+官方版使用 `.\gradlew.bat assembleOfficialRelease` 构建（需要先配置 release 签名，见下文）。
+
+## 渠道与发布
+
+项目按 `distribution` 维度分为两个 product flavor，共用包名 `com.hubery.byd.auto`：
+
+| Flavor | 用途 | 默认行为 |
+|---|---|---|
+| `community` | 开源社区构建 | 升级服务器、诊断上传、豆包 Key 均默认留空，相关功能需用户自行配置 |
+| `official` | 作者私有签名发布 | 通过本地 `local.properties` 或环境变量注入升级地址、诊断配置、豆包 Key |
+
+- 两个渠道共用包名，但签名不同时无法互相覆盖安装，可防止自编译包冒充官方包。
+- 官方版发布时建议在 `update.signing.cert.sha256` 固定官方签名证书指纹，`AppUpdateManager` 会在安装前校验下载 APK 的签名证书。
+- 社区版未配置 `update.signing.cert.sha256` 时跳过签名校验，方便自行分发。
 
 ## 车机安装
 
 优先使用 `adb install -r`。如果车机 ADB 直连安装中断或失败，先拷贝到 `/data/local/tmp`，再在车机本地执行安装：
 
 ```powershell
-adb push app/build/outputs/apk/debug/hubery-byd-auto-1.7.18-26-debug.apk /data/local/tmp/hubery-byd-auto.apk
+adb push app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000-communityDebug.apk /data/local/tmp/hubery-byd-auto.apk
 adb shell pm install -r /data/local/tmp/hubery-byd-auto.apk
 ```
 
@@ -60,6 +75,13 @@ diagnostic.upload.url=http://<your-host>/api/v1/diagnostics
 diagnostic.upload.token=
 # 版本检查与 APK 下载服务器（可选，留空则禁用在线升级）
 update.base.url=http://<your-host>
+# 官方 APK 签名证书 SHA-256，用于校验更新包（可选，留空跳过校验）
+update.signing.cert.sha256=
+# Release 签名（官方版发布用）
+release.keystore.path=
+release.keystore.storePassword=
+release.keystore.keyAlias=
+release.keystore.keyPassword=
 # 固定 debug 签名密钥（可选，留空则使用 Android 默认 debug 签名）
 debug.keystore.path=
 # 如密钥不是默认密码，可补充以下三项
@@ -67,6 +89,8 @@ debug.keystore.storePassword=android
 debug.keystore.keyAlias=androiddebugkey
 debug.keystore.keyPassword=android
 ```
+
+模板见 [local.properties.example](local.properties.example)。上述配置也支持同名环境变量（如 `RELEASE_KEYSTORE_PATH`、`DOUBAO_API_KEY`），环境变量优先级高于 `local.properties`，适合 CI 注入。
 
 对应地址或 Key 留空时，诊断上传和在线升级会返回“未配置”提示，不影响其他功能。
 

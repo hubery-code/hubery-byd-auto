@@ -1,6 +1,8 @@
 package com.hubery.byd.auto.manager
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
 import com.hubery.byd.auto.BuildConfig
 import com.hubery.byd.auto.util.FileLogger
@@ -51,7 +53,8 @@ object AppUpdateManager {
             "$UPDATE_BASE_URL/api/v1/releases/latest" +
                 "?packageName=${BuildConfig.APPLICATION_ID}" +
                 "&versionCode=${BuildConfig.VERSION_CODE}" +
-                "&versionName=${URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")}"
+                "&versionName=${URLEncoder.encode(BuildConfig.VERSION_NAME, "UTF-8")}" +
+                "&channel=${URLEncoder.encode(BuildConfig.CHANNEL, "UTF-8")}"
         )
 
         try {
@@ -155,6 +158,9 @@ object AppUpdateManager {
                 if (!actualSha256.equals(release.sha256, ignoreCase = true)) {
                     throw IOException("APK 校验失败，请重新下载")
                 }
+                if (!verifyApkSignature(context, partial)) {
+                    throw IOException("APK 签名校验失败，请重新下载")
+                }
 
                 target.delete()
                 if (!partial.renameTo(target)) {
@@ -214,6 +220,41 @@ object AppUpdateManager {
         require(url.host == UPDATE_HOST) { "APK 下载地址无效" }
         require(url.port == -1 || url.port == 80) { "APK 下载端口无效" }
         return url
+    }
+
+    private fun verifyApkSignature(context: Context, apkFile: File): Boolean {
+        val expected = BuildConfig.UPDATE_SIGNING_CERT_SHA256
+            .replace(":", "")
+            .replace(" ", "")
+            .lowercase()
+        if (expected.isEmpty()) return true
+
+        val packageManager = context.packageManager
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageArchiveInfo(
+                apkFile.absolutePath,
+                PackageManager.GET_SIGNATURES
+            )
+        } ?: return false
+        if (archiveInfo.packageName != context.packageName) return false
+
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            archiveInfo.signatures
+        } ?: return false
+        return signatures.any { signature ->
+            MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) } == expected
+        }
     }
 
     private fun openConnection(url: URL, readTimeout: Int): HttpURLConnection {

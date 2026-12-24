@@ -8,17 +8,29 @@ def localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localProperties.load(it) }
 }
+def configValue = { String propertyName, String envName ->
+    def value = System.getenv(envName)
+    if (value == null || value.trim().isEmpty()) {
+        value = localProperties.getProperty(propertyName)
+    }
+    return (value ?: "").trim()
+}
 def buildConfigString = { String value ->
     (value ?: "")
         .trim()
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 }
-def doubaoDefaultApiKey = buildConfigString(localProperties.getProperty("doubao.api.key"))
-def diagnosticUploadToken = buildConfigString(localProperties.getProperty("diagnostic.upload.token"))
-def diagnosticUploadUrl = buildConfigString(localProperties.getProperty("diagnostic.upload.url"))
-def updateBaseUrl = buildConfigString(localProperties.getProperty("update.base.url"))
-def debugKeystorePath = (localProperties.getProperty("debug.keystore.path") ?: "").trim()
+def doubaoDefaultApiKey = buildConfigString(configValue("doubao.api.key", "DOUBAO_API_KEY"))
+def diagnosticUploadToken = buildConfigString(configValue("diagnostic.upload.token", "DIAGNOSTIC_UPLOAD_TOKEN"))
+def diagnosticUploadUrl = buildConfigString(configValue("diagnostic.upload.url", "DIAGNOSTIC_UPLOAD_URL"))
+def updateBaseUrl = buildConfigString(configValue("update.base.url", "UPDATE_BASE_URL"))
+def updateSigningCertSha256 = buildConfigString(configValue("update.signing.cert.sha256", "UPDATE_SIGNING_CERT_SHA256"))
+def debugKeystorePath = configValue("debug.keystore.path", "DEBUG_KEYSTORE_PATH")
+def releaseKeystorePath = configValue("release.keystore.path", "RELEASE_KEYSTORE_PATH")
+def releaseStorePassword = configValue("release.keystore.storePassword", "RELEASE_STORE_PASSWORD")
+def releaseKeyAlias = configValue("release.keystore.keyAlias", "RELEASE_KEY_ALIAS")
+def releaseKeyPassword = configValue("release.keystore.keyPassword", "RELEASE_KEY_PASSWORD")
 
 android {
     namespace 'com.hubery.byd.auto'
@@ -34,8 +46,23 @@ android {
         buildConfigField "String", "DIAGNOSTIC_UPLOAD_URL", "\"${diagnosticUploadUrl}\""
         buildConfigField "String", "DOUBAO_DEFAULT_API_KEY", "\"${doubaoDefaultApiKey}\""
         buildConfigField "String", "UPDATE_BASE_URL", "\"${updateBaseUrl}\""
+        buildConfigField "String", "UPDATE_SIGNING_CERT_SHA256", "\"${updateSigningCertSha256}\""
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+    }
+
+    flavorDimensions "distribution"
+    productFlavors {
+        community {
+            dimension "distribution"
+            buildConfigField "String", "CHANNEL", "\"community\""
+            buildConfigField "boolean", "OFFICIAL_BUILD", "false"
+        }
+        official {
+            dimension "distribution"
+            buildConfigField "String", "CHANNEL", "\"official\""
+            buildConfigField "boolean", "OFFICIAL_BUILD", "true"
         }
     }
 
@@ -46,6 +73,14 @@ android {
                 storePassword localProperties.getProperty("debug.keystore.storePassword", "android")
                 keyAlias localProperties.getProperty("debug.keystore.keyAlias", "androiddebugkey")
                 keyPassword localProperties.getProperty("debug.keystore.keyPassword", "android")
+            }
+        }
+        if (releaseKeystorePath) {
+            release {
+                storeFile rootProject.file(releaseKeystorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }
@@ -59,6 +94,9 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseKeystorePath) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     compileOptions {

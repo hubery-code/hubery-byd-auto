@@ -1,0 +1,29 @@
+# 本地配置模板：复制为 local.properties 后按需填写。
+# local.properties 已被 .gitignore 忽略，不要提交真实密钥。
+# 也可以改用同名环境变量（见每项括号中的环境变量名），环境变量优先级高于 local.properties。
+
+# 豆包语音默认 API Key（可选，DOUBAO_API_KEY）
+doubao.api.key=
+
+# 诊断日志上传地址与 token（可选，留空则禁用上传；DIAGNOSTIC_UPLOAD_URL / DIAGNOSTIC_UPLOAD_TOKEN）
+diagnostic.upload.url=
+diagnostic.upload.token=
+
+# 版本检查与 APK 下载服务器（可选，留空则禁用在线升级；UPDATE_BASE_URL）
+update.base.url=
+
+# 官方 APK 签名证书 SHA-256，用于校验下载的更新包（可选，UPDATE_SIGNING_CERT_SHA256）
+# 格式可为 XX:XX:... 或连续 64 位十六进制；留空则不校验（社区版默认留空）
+update.signing.cert.sha256=
+
+# Release 签名（官方发布用；RELEASE_KEYSTORE_PATH / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD）
+release.keystore.path=
+release.keystore.storePassword=
+release.keystore.keyAlias=
+release.keystore.keyPassword=
+
+# 固定 debug 签名（可选，DEBUG_KEYSTORE_PATH；留空使用 Android 默认 debug 签名）
+debug.keystore.path=
+debug.keystore.storePassword=android
+debug.keystore.keyAlias=androiddebugkey
+debug.keystore.keyPassword=android
