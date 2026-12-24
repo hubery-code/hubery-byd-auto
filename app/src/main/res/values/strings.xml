@@ -276,7 +276,9 @@
     <string name="car_tools_grant_all">一键静默授全权 + 后台白名单</string>
     <string name="car_tools_grant_running">正在通过本地 ADB 授予权限…</string>
     <string name="car_tools_grant_done">权限与后台白名单已刷新</string>
-    <string name="car_tools_open_dev_settings">打开开发者选项</string>
+    <string name="car_tools_open_dev_settings">打开 ADB 开关</string>
+    <string name="car_tools_open_setup_guide">初始化向导</string>
+    <string name="setup_guide_adb_disconnected">● 本地 ADB 未连接</string>
     <string name="car_tools_dev_settings_unavailable">当前系统无法打开开发者选项，请前往系统设置手动开启</string>
     <string name="car_tools_maint_label">系统维护</string>
     <string name="car_tools_maint_title">重启与引导控制</string>

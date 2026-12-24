@@ -100,6 +100,11 @@
         </activity>
 
         <activity android:name=".ui.AcControlActivity" android:screenOrientation="landscape" />
+        <activity
+            android:name=".ui.SetupGuideActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Hubery.Car" />
         <activity android:name=".ui.BodyworkActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.HardwareTestActivity" android:screenOrientation="landscape" />
         <activity android:name=".ui.RuleConfigActivity" android:screenOrientation="landscape" />

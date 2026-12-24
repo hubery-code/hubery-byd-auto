@@ -16,6 +16,16 @@ internal object PermissionAutoGrantShell {
     private const val PERM_BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT"
     private const val PERM_BLUETOOTH_ADVERTISE = "android.permission.BLUETOOTH_ADVERTISE"
 
+    private val ERROR_MARKERS = listOf(
+        "error:",
+        "exception",
+        "not a changeable permission type",
+        "failure [",
+        "permission denial",
+        "unknown operation",
+        "operation not allowed"
+    )
+
     fun requireValidPackageName(packageName: String): String {
         require(PACKAGE_NAME_REGEX.matches(packageName)) {
             "Invalid package name: $packageName"
@@ -70,4 +80,16 @@ internal object PermissionAutoGrantShell {
         commands += "dumpsys deviceidle whitelist +$validPkg"
         return commands
     }
+
+    /**
+     * ADB shell 命令成功时通常返回空串；只有明确的错误文本才算失败。
+     * 注意不能把空输出当失败，否则 settings put / appops set 会被误判。
+     */
+    fun isCommandOutputFailure(output: String?): Boolean {
+        if (output.isNullOrBlank()) return false
+        return output.lineSequence().any { line ->
+            ERROR_MARKERS.any { marker -> line.contains(marker, ignoreCase = true) }
+        }
+    }
+
 }

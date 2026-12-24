@@ -1,6 +1,5 @@
 package com.hubery.byd.auto.ui
 
-import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.DialogInterface
@@ -21,7 +20,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
@@ -37,6 +35,7 @@ import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_COMPANY
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_NAVIGATE_HOME
 import com.hubery.byd.auto.manager.BluetoothKeyManager.CMD_VOICE_ASSISTANT
 import com.hubery.byd.auto.manager.KeyDeviceClassifier
+import com.hubery.byd.auto.manager.SetupStatusChecker
 import com.hubery.byd.auto.service.BleDeviceService
 import com.hubery.byd.auto.util.FileLogger
 
@@ -139,19 +138,7 @@ class BleConfigActivity : BaseActivity() {
     }
 
     private fun refreshPageState() {
-        val bluetoothGranted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED &&
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.BLUETOOTH_CONNECT
-                ) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.BLUETOOTH_ADVERTISE
-                ) == PackageManager.PERMISSION_GRANTED)
+        val bluetoothGranted = SetupStatusChecker.isBluetoothReady(this)
 
         bluetoothStatus.text = getString(
             if (bluetoothGranted) {

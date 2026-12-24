@@ -55,4 +55,22 @@ class PermissionAutoGrantShellTest {
     fun `rejects unsafe package name`() {
         PermissionAutoGrantShell.buildRuntimePermissionGrants("com.bad;rm -rf /", 29)
     }
+
+    @Test
+    fun `empty command output is success but explicit errors are failures`() {
+        assertFalse(PermissionAutoGrantShell.isCommandOutputFailure(null))
+        assertFalse(PermissionAutoGrantShell.isCommandOutputFailure(""))
+        assertFalse(PermissionAutoGrantShell.isCommandOutputFailure("Success"))
+
+        assertTrue(
+            PermissionAutoGrantShell.isCommandOutputFailure(
+                "Error: java.lang.SecurityException: Permission Denial"
+            )
+        )
+        assertTrue(
+            PermissionAutoGrantShell.isCommandOutputFailure(
+                "Failure [not a changeable permission type]"
+            )
+        )
+    }
 }

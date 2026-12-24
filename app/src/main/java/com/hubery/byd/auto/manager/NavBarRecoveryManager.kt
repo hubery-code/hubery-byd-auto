@@ -5,6 +5,10 @@ import android.os.Handler
 import android.os.Looper
 import com.hubery.byd.auto.service.NavBarAccessibilityService
 import com.hubery.byd.auto.util.FileLogger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 负责在开机或进入 App 时，确保导航栏一定能被显示出来。
@@ -29,6 +33,7 @@ object NavBarRecoveryManager {
     private const val BIND_STUCK_WAIT_MS = 10_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var isRecovering = false
 
     fun ensureNavBarShown(context: Context) {
@@ -70,9 +75,13 @@ object NavBarRecoveryManager {
 
     private fun startGrantAndWait(context: Context, forceToggle: Boolean) {
         PermissionAutoGrantManager.startAutoGrantProcess(context, forceToggle, object : PermissionAutoGrantManager.Callback {
-            override fun onGrantFinished(accessibilityServiceInSettings: Boolean) {
-                FileLogger.i(TAG, "Auto-grant finished, forceToggle=$forceToggle, serviceInSettings=$accessibilityServiceInSettings")
-                if (!accessibilityServiceInSettings) {
+            override fun onGrantFinished(result: PermissionAutoGrantManager.GrantResult) {
+                FileLogger.i(
+                    TAG,
+                    "Auto-grant finished, forceToggle=$forceToggle, adb=${result.adbConnected}, " +
+                        "serviceInSettings=${result.accessibilityInSettings}"
+                )
+                if (!result.accessibilityInSettings) {
                     FileLogger.e(TAG, "Failed to add service to settings, trying overlay fallback")
                     showNavBarFallback(context)
                     isRecovering = false
@@ -148,44 +157,50 @@ object NavBarRecoveryManager {
     private fun scheduleForceStopRelaunch(context: Context) {
         mainHandler.postDelayed({
             FileLogger.i(TAG, "Scheduling detached force-stop + relaunch via local ADB")
-            try {
-                val adbCmd = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(context.applicationContext)
-                val connected = adbCmd.generateConnection()
-                FileLogger.i(TAG, "Local ADB connection for relaunch: $connected")
-                if (connected) {
-                    val output = adbCmd.exec(
-                        NavBarRecoveryShell.buildDetachedRelaunchCommand(),
-                        5_000
-                    )
-                    if (NavBarRecoveryShell.isScheduleConfirmed(output)) {
-                        consumeRestartBudget(context)
-                        FileLogger.i(
-                            TAG,
-                            "Detached relaunch scheduled; system shell will stop and restart the app"
+            ioScope.launch {
+                val scheduled = try {
+                    val adbCmd = com.hubery.byd.auto.adb.LocalAdbClient.getInstance(context.applicationContext)
+                    val connected = adbCmd.generateConnection()
+                    FileLogger.i(TAG, "Local ADB connection for relaunch: $connected")
+                    if (connected) {
+                        val output = adbCmd.exec(
+                            NavBarRecoveryShell.buildDetachedRelaunchCommand(),
+                            5_000
                         )
+                        if (NavBarRecoveryShell.isScheduleConfirmed(output)) {
+                            consumeRestartBudget(context)
+                            FileLogger.i(
+                                TAG,
+                                "Detached relaunch scheduled; system shell will stop and restart the app"
+                            )
+                            true
+                        } else {
+                            FileLogger.e(
+                                TAG,
+                                "Detached relaunch was not confirmed; keeping app process alive"
+                            )
+                            false
+                        }
                     } else {
-                        FileLogger.e(
+                        // 本地 ADB 不可用时不能自杀，否则会留下 stopped 状态，
+                        // 只能等用户手动点图标。保留进程，交给 Guardian 后续重试。
+                        FileLogger.w(
                             TAG,
-                            "Detached relaunch was not confirmed; keeping app process alive"
+                            "Local ADB unavailable; keeping app process alive for later retry"
                         )
-                        scheduleRelaunchRetry(context)
+                        false
                     }
-                } else {
-                    // 本地 ADB 不可用时不能自杀，否则会留下 stopped 状态，
-                    // 只能等用户手动点图标。保留进程，交给 Guardian 后续重试。
-                    FileLogger.w(
+                } catch (e: Exception) {
+                    FileLogger.e(
                         TAG,
-                        "Local ADB unavailable; keeping app process alive for later retry"
+                        "Failed to schedule detached relaunch; keeping app process alive",
+                        e
                     )
-                    scheduleRelaunchRetry(context)
+                    false
                 }
-            } catch (e: Exception) {
-                FileLogger.e(
-                    TAG,
-                    "Failed to schedule detached relaunch; keeping app process alive",
-                    e
-                )
-                scheduleRelaunchRetry(context)
+                if (!scheduled) {
+                    mainHandler.post { scheduleRelaunchRetry(context) }
+                }
             }
         }, 500L)
     }

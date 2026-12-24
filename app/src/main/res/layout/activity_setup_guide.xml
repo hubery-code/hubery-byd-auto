@@ -1,0 +1,522 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_car_home"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/cockpit_stage_padding_h"
+    android:paddingTop="@dimen/cockpit_stage_padding_v"
+    android:paddingEnd="@dimen/cockpit_stage_padding_h"
+    android:paddingBottom="@dimen/cockpit_stage_padding_v">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/cockpit_header_height"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="FIRST RUN SETUP"
+                android:textColor="@color/cockpit_mint"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="首次安装向导"
+                android:textColor="@color/cockpit_text_primary"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:text="按顺序完成车机 ADB 开启、自动授权与手动兜底"
+                android:textColor="@color/cockpit_text_secondary"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_guide_adb_status"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_cockpit_pill_amber"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="● 本地 ADB 未连接"
+            android:textColor="@color/cockpit_amber_text"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Three-step cards -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <!-- Step 1: Enable ADB -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            app:cardBackgroundColor="@color/cockpit_bg_card"
+            app:cardCornerRadius="@dimen/cockpit_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/cockpit_border_subtle"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="@dimen/cockpit_card_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="STEP 01 · LOCAL ADB"
+                    android:textColor="@color/cockpit_mint"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="开启车机 ADB"
+                    android:textColor="@color/cockpit_text_primary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_guide_adb_detail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="本地 ADB 未连接 · 等待检测"
+                    android:textColor="@color/cockpit_amber_text"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_guide_adb_help"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_weight="1"
+                    android:lineSpacingExtra="2dp"
+                    android:scrollbars="none"
+                    android:text="App 需要车机本地 ADB 才能免 Root 自动授权。\n\nDiLink 4.0：设置 → 版本管理 → 连续点击“恢复出厂设置”文字 10 次（不要点后面的恢复按钮）→ 开启“连接 USB 后启用调试模式”和“无线 ADB 调试”。\n\n也可尝试 BYD 开发工具里的无线 ADB 开关。\n\nDiLink 5.0 入口可能不同，以系统实际菜单为准。"
+                    android:textColor="@color/cockpit_text_secondary"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_adb"
+                        style="@style/Widget.Hubery.Button.Mint"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="5dp"
+                        android:layout_weight="1.25"
+                        android:text="打开 BYD ADB 开关"
+                        android:textSize="11.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_recheck"
+                        style="@style/Widget.Hubery.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="0.75"
+                        android:text="重新检测"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Step 2: Auto grant -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            app:cardBackgroundColor="@color/cockpit_bg_card"
+            app:cardCornerRadius="@dimen/cockpit_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/cockpit_border_subtle"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="@dimen/cockpit_card_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="STEP 02 · AUTO GRANT"
+                    android:textColor="@color/cockpit_cyan"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="一键自动授权"
+                    android:textColor="@color/cockpit_text_primary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_adb"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 本地 ADB"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_secure"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 系统设置"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_overlay"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 悬浮窗"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_acc"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 无障碍服务"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_bt"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 定位与蓝牙"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_guide_perm_install"
+                        android:layout_width="0dp"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_cockpit_inset_box"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="6dp"
+                        android:singleLine="true"
+                        android:text="✗ 未知来源安装"
+                        android:textColor="@color/cockpit_amber_text"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_guide_grant_progress"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_weight="1"
+                    android:lineSpacingExtra="2dp"
+                    android:text="通过本地 ADB 执行 pm grant / appops / settings put，并写入无障碍服务。若 ADB 不可用，请使用第 3 步手动授权。"
+                    android:textColor="@color/cockpit_text_secondary"
+                    android:textSize="11sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_guide_auto_grant"
+                    style="@style/Widget.Hubery.Button.Mint"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:enabled="false"
+                    android:text="开始自动授权"
+                    android:textSize="12.5sp"
+                    app:icon="@drawable/ic_cockpit_shield"
+                    app:iconGravity="textStart"
+                    app:iconSize="15dp"
+                    app:iconTint="#FFFFFF" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Step 3: Manual fallback -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            app:cardBackgroundColor="@color/cockpit_bg_card"
+            app:cardCornerRadius="@dimen/cockpit_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/cockpit_border_subtle"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:padding="@dimen/cockpit_card_padding">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="STEP 03 · MANUAL FALLBACK"
+                    android:textColor="@color/cockpit_amber_text"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="无法开启 ADB？手动引导"
+                    android:textColor="@color/cockpit_text_primary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="以下入口会优先打开 BYD 系统页面，找不到时回退到 Android 设置。核心功能只需完成前 3 项。"
+                    android:textColor="@color/cockpit_text_secondary"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_request_runtime"
+                        style="@style/Widget.Hubery.Button.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="授予运行时权限"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_accessibility"
+                        style="@style/Widget.Hubery.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="无障碍服务"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_overlay"
+                        style="@style/Widget.Hubery.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="悬浮窗权限"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_autostart"
+                        style="@style/Widget.Hubery.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="自启动管理"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_unknown_install"
+                        style="@style/Widget.Hubery.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="未知来源安装"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_guide_open_app_details"
+                        style="@style/Widget.Hubery.Button.Ghost"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="应用详情"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_weight="1"
+                    android:lineSpacingExtra="2dp"
+                    android:text="核心功能只依赖：悬浮窗 + 无障碍 + 定位与蓝牙。\n\n无法开启 ADB 时，系统设置权限、静默安装、应用冻结、全局沉浸策略等高级能力不可用，其余车控、导航栏、按键映射仍可正常使用。"
+                    android:textColor="@color/cockpit_text_muted"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+
+    <!-- Footer -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_guide_summary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="正在检测初始化状态…"
+            android:textColor="@color/cockpit_text_secondary"
+            android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_guide_skip"
+            style="@style/Widget.Hubery.Button.Ghost"
+            android:layout_width="120dp"
+            android:layout_height="42dp"
+            android:text="稍后再说"
+            android:textSize="12.5sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_guide_finish"
+            style="@style/Widget.Hubery.Button.Primary"
+            android:layout_width="170dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="8dp"
+            android:text="完成并进入驾驶舱"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+</LinearLayout>

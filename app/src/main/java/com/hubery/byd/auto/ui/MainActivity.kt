@@ -1,9 +1,7 @@
 package com.hubery.byd.auto.ui
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -16,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -28,8 +25,11 @@ import com.hubery.byd.auto.manager.NavBarCatalog
 import com.hubery.byd.auto.manager.NavBarConfigurationStore
 import com.hubery.byd.auto.manager.NavBarRecoveryManager
 import com.hubery.byd.auto.manager.NavBarZone
-import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.manager.RotationManager
+import com.hubery.byd.auto.manager.RuntimePermissionRequests
+import com.hubery.byd.auto.manager.SetupGuidePrefs
+import com.hubery.byd.auto.manager.SetupStatus
+import com.hubery.byd.auto.manager.SetupStatusChecker
 import com.hubery.byd.auto.service.BYDCoreService
 import com.hubery.byd.auto.service.BleDeviceService
 import com.hubery.byd.auto.service.NavBarAccessibilityService
@@ -59,6 +59,8 @@ class MainActivity : BaseActivity() {
     private lateinit var immersiveStatusView: TextView
     private lateinit var dilinkInfoView: TextView
     private lateinit var versionView: TextView
+    private lateinit var setupBanner: View
+    private lateinit var setupBannerText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,15 +74,18 @@ class MainActivity : BaseActivity() {
         bindActions()
         refreshHomeState()
         NavBarRecoveryManager.ensureNavBarShown(this)
+        val autoShowGuide = maybeAutoShowSetupGuide()
         if (isBydCarEnvironment()) {
             // 车机环境下优先等待本地 ADB 完成静默授权，再检查是否仍有缺失权限需要弹窗兜底
-            window.decorView.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    requestAllRuntimePermissions()
-                    refreshHomeState()
-                }
-            }, 2500L)
-        } else {
+            if (!autoShowGuide) {
+                window.decorView.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        requestAllRuntimePermissions()
+                        refreshHomeState()
+                    }
+                }, 2500L)
+            }
+        } else if (!autoShowGuide) {
             requestAllRuntimePermissions()
         }
         UpdatePromptController.scheduleStartupCheck(this)
@@ -114,9 +119,19 @@ class MainActivity : BaseActivity() {
         immersiveStatusView = findViewById(R.id.tv_home_immersive_status)
         dilinkInfoView = findViewById(R.id.tv_home_dilink_info)
         versionView = findViewById(R.id.tv_home_version)
+        setupBanner = findViewById(R.id.card_setup_banner)
+        setupBannerText = findViewById(R.id.tv_setup_banner)
     }
 
     private fun bindActions() {
+        val setupGuideAction = {
+            startActivity(Intent(this, SetupGuideActivity::class.java))
+        }
+        setupBanner.setOnClickListener { setupGuideAction() }
+        findViewById<MaterialButton>(R.id.btn_setup_banner).setOnClickListener {
+            setupGuideAction()
+        }
+
         val bluetoothAction = {
             startActivity(Intent(this, BleConfigActivity::class.java))
         }
@@ -146,6 +161,20 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 首次启动或升级后首次打开时，如果核心授权还没完成，自动进入初始化向导。
+     * 只自动弹一次，之后由首页横幅持续提醒。
+     */
+    private fun maybeAutoShowSetupGuide(): Boolean {
+        if (SetupGuidePrefs.isAutoShown(this)) return false
+        SetupGuidePrefs.markAutoShown(this)
+        val status = SetupStatusChecker.captureLocal(this)
+        if (status.coreReady) return false
+        FileLogger.i(TAG, "Core setup incomplete, opening setup guide")
+        startActivity(Intent(this, SetupGuideActivity::class.java))
+        return true
+    }
+
     private fun toggleNavigationBar() {
         val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         val currentlyEnabled = prefs.getBoolean("nav_bar_enabled", true)
@@ -170,34 +199,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun requestAllRuntimePermissions() {
-        val needed = mutableListOf<String>()
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            needed.add(Manifest.permission.RECORD_AUDIO)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.BLUETOOTH_SCAN)
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.BLUETOOTH_ADVERTISE)
-            }
-        }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            }
-        }
-
+        val needed = RuntimePermissionRequests.missing(this)
         if (needed.isNotEmpty()) {
             ActivityCompat.requestPermissions(this, needed.toTypedArray(), REQ_PERMISSIONS)
         }
@@ -227,8 +229,8 @@ class MainActivity : BaseActivity() {
         coreStatus.text = getString(R.string.home_core_running)
         CockpitNavRailHelper.refreshKeysBadge(this)
 
-        val accConnected = NavBarAccessibilityService.isRunning ||
-            PermissionAutoGrantManager.isAccessibilityServiceInSettings(this)
+        val status = SetupStatusChecker.captureLocal(this)
+        val accConnected = status.accessibilityReady
         accStatus.text = if (NavBarAccessibilityService.isRunning) {
             "● 无障碍已连接"
         } else if (accConnected) {
@@ -243,19 +245,7 @@ class MainActivity : BaseActivity() {
             Color.parseColor(if (NavBarAccessibilityService.isRunning) "#8FD0FF" else "#FFC66D")
         )
 
-        val bluetoothGranted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED &&
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.BLUETOOTH_CONNECT
-                ) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.BLUETOOTH_ADVERTISE
-                ) == PackageManager.PERMISSION_GRANTED)
+        val bluetoothGranted = status.bluetoothLocation
 
         bluetoothStatus.text = if (bluetoothGranted) {
             getString(R.string.home_bluetooth_ready)
@@ -304,7 +294,8 @@ class MainActivity : BaseActivity() {
 
         renderDockPreview()
         renderHotkeyPreview()
-        renderPermissionGrid(accConnected, bluetoothGranted)
+        renderPermissionGrid(status)
+        renderSetupBanner(status)
         renderSystemSummary()
     }
 
@@ -443,17 +434,22 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun renderPermissionGrid(accOk: Boolean, btOk: Boolean) {
-        val secureOk = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.WRITE_SECURE_SETTINGS
-        ) == PackageManager.PERMISSION_GRANTED
-        val overlayOk = Settings.canDrawOverlays(this)
+    private fun renderPermissionGrid(status: SetupStatus) {
+        applyPermBadge(permSecureView, "系统设置", status.writeSecureSettings)
+        applyPermBadge(permOverlayView, "悬浮窗", status.overlay)
+        applyPermBadge(permAccView, "无障碍服务", status.accessibilityReady)
+        applyPermBadge(permBtView, "蓝牙定位", status.bluetoothLocation)
+    }
 
-        applyPermBadge(permSecureView, "系统设置", secureOk)
-        applyPermBadge(permOverlayView, "悬浮窗", overlayOk)
-        applyPermBadge(permAccView, "无障碍服务", accOk)
-        applyPermBadge(permBtView, "蓝牙定位", btOk)
+    private fun renderSetupBanner(status: SetupStatus) {
+        if (status.coreReady) {
+            setupBanner.visibility = View.GONE
+            return
+        }
+        setupBanner.visibility = View.VISIBLE
+        val missing = status.missingCoreItems
+        setupBannerText.text =
+            "还有 ${missing.size} 项核心授权未完成：${missing.joinToString(" / ") { it.label }}"
     }
 
     private fun applyPermBadge(view: TextView, label: String, ok: Boolean) {
@@ -485,6 +481,7 @@ class MainActivity : BaseActivity() {
     }
 
     companion object {
+        private const val TAG = "MainActivity"
         private const val REQ_PERMISSIONS = 1001
     }
 }

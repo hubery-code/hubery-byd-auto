@@ -473,7 +473,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="40dp"
                                     android:layout_marginEnd="5dp"
-                                    android:layout_weight="1.35"
+                                    android:layout_weight="1.15"
                                     android:text="@string/car_tools_grant_all"
                                     android:textSize="11.5sp"
                                     app:icon="@drawable/ic_cockpit_shield"
@@ -487,8 +487,19 @@
                                     android:layout_width="0dp"
                                     android:layout_height="40dp"
                                     android:layout_marginStart="5dp"
+                                    android:layout_marginEnd="5dp"
                                     android:layout_weight="0.85"
                                     android:text="@string/car_tools_open_dev_settings"
+                                    android:textSize="11.5sp" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btn_open_setup_guide"
+                                    style="@style/Widget.Hubery.Button.Secondary"
+                                    android:layout_width="0dp"
+                                    android:layout_height="40dp"
+                                    android:layout_marginStart="5dp"
+                                    android:layout_weight="0.75"
+                                    android:text="@string/car_tools_open_setup_guide"
                                     android:textSize="11.5sp" />
                             </LinearLayout>
                         </LinearLayout>

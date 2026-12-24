@@ -106,6 +106,59 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
+                <!-- First-run setup banner (hidden once core permissions are ready) -->
+                <LinearLayout
+                    android:id="@+id/card_setup_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_cockpit_card_hero_mint"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="9dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="9dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="首次安装初始化"
+                            android:textColor="@color/cockpit_text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_setup_banner"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:singleLine="true"
+                            android:text="还有核心授权未完成"
+                            android:textColor="@color/cockpit_text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_setup_banner"
+                        style="@style/Widget.Hubery.Button.Mint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:minWidth="112dp"
+                        android:text="打开向导"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
                 <!-- Top Row: 2 Hero Cards -->
                 <LinearLayout
                     android:id="@+id/card_container"

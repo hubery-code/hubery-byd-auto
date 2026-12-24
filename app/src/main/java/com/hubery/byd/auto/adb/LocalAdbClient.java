@@ -7,6 +7,7 @@ import android.os.SystemClock;
 import android.util.Base64;
 import java.io.Closeable;
 import java.io.File;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -364,7 +365,7 @@ public class LocalAdbClient {
         }
     }
 
-    public boolean generateConnection() {
+    public synchronized boolean generateConnection() {
         AdbCrypto adbCryptoGenerateAdbKeyPair;
         if (mContext == null) {
             mContext = getContext();
@@ -414,9 +415,10 @@ public class LocalAdbClient {
         try {
             int port = getAdbPort();
             mServer = "127.0.0.1:" + port;
-            Socket socket = new Socket("127.0.0.1", port);
+            Socket socket = new Socket();
             socket.setReuseAddress(true);
             try {
+                socket.connect(new InetSocketAddress("127.0.0.1", port), 2000);
                 AdbConnection adbConnectionCreate = AdbConnection.create(socket, adbCryptoGenerateAdbKeyPair);
                 adbConnectionCreate.connect(10000L);
                 connection = adbConnectionCreate;
@@ -424,12 +426,10 @@ public class LocalAdbClient {
                 return true;
             } catch (Throwable th4) {
                 e(th4);
-                if (socket.isConnected()) {
-                    try {
-                        socket.close();
-                    } catch (Throwable th5) {
-                        e(th5);
-                    }
+                try {
+                    socket.close();
+                } catch (Throwable th5) {
+                    e(th5);
                 }
                 return false;
             }

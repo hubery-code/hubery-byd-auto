@@ -1,14 +1,11 @@
 package com.hubery.byd.auto.ui
 
-import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -26,8 +23,9 @@ import com.hubery.byd.auto.R
 import com.hubery.byd.auto.manager.AppFreezeActionResult
 import com.hubery.byd.auto.manager.AppFreezeManager
 import com.hubery.byd.auto.manager.AppFreezeShell
+import com.hubery.byd.auto.manager.BydSettingsLauncher
 import com.hubery.byd.auto.manager.PermissionAutoGrantManager
-import com.hubery.byd.auto.service.NavBarAccessibilityService
+import com.hubery.byd.auto.manager.SetupStatusChecker
 import com.hubery.byd.auto.util.FileLogger
 import com.hubery.byd.auto.util.VehicleSystemInfo
 import com.hubery.byd.auto.adb.LocalAdbClient
@@ -59,6 +57,7 @@ class CarToolsActivity : BaseActivity() {
     private lateinit var tvPermInstall: TextView
     private lateinit var btnGrantAll: MaterialButton
     private lateinit var btnOpenDevSettings: MaterialButton
+    private lateinit var btnOpenSetupGuide: MaterialButton
     private lateinit var btnRebootNormal: MaterialButton
     private lateinit var btnRebootBootloader: MaterialButton
     private lateinit var btnFilterAll: MaterialButton
@@ -99,6 +98,7 @@ class CarToolsActivity : BaseActivity() {
         tvPermInstall = findViewById(R.id.tv_perm_install)
         btnGrantAll = findViewById(R.id.btn_grant_all)
         btnOpenDevSettings = findViewById(R.id.btn_open_dev_settings)
+        btnOpenSetupGuide = findViewById(R.id.btn_open_setup_guide)
         btnRebootNormal = findViewById(R.id.btn_reboot_normal)
         btnRebootBootloader = findViewById(R.id.btn_reboot_bootloader)
         btnFilterAll = findViewById(R.id.btn_filter_all)
@@ -111,6 +111,9 @@ class CarToolsActivity : BaseActivity() {
     private fun bindActions() {
         btnGrantAll.setOnClickListener { triggerGrantAllPermissions() }
         btnOpenDevSettings.setOnClickListener { openDeveloperSettings() }
+        btnOpenSetupGuide.setOnClickListener {
+            startActivity(Intent(this, SetupGuideActivity::class.java))
+        }
         btnRebootNormal.setOnClickListener { confirmPowerAction(toBootloader = false) }
         btnRebootBootloader.setOnClickListener { confirmPowerAction(toBootloader = true) }
 
@@ -169,32 +172,12 @@ class CarToolsActivity : BaseActivity() {
     }
 
     private fun renderPermissionsSummary() {
-        val secureOk = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.WRITE_SECURE_SETTINGS
-        ) == PackageManager.PERMISSION_GRANTED
-        val overlayOk = Settings.canDrawOverlays(this)
-        val accOk = NavBarAccessibilityService.isRunning ||
-            PermissionAutoGrantManager.isAccessibilityServiceInSettings(this)
-        val locationOk = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val btOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || (
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
-            )
-        val unknownInstallOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
-
-        applyPermPill(tvPermSecure, "系统设置权限", secureOk)
-        applyPermPill(tvPermOverlay, "悬浮窗", overlayOk)
-        applyPermPill(tvPermAcc, "无障碍服务", accOk)
-        applyPermPill(tvPermBt, "定位与蓝牙", locationOk && btOk)
-        applyPermPill(tvPermInstall, "未知来源安装", unknownInstallOk)
+        val status = SetupStatusChecker.captureLocal(this)
+        applyPermPill(tvPermSecure, "系统设置权限", status.writeSecureSettings)
+        applyPermPill(tvPermOverlay, "悬浮窗", status.overlay)
+        applyPermPill(tvPermAcc, "无障碍服务", status.accessibilityReady)
+        applyPermPill(tvPermBt, "定位与蓝牙", status.bluetoothLocation)
+        applyPermPill(tvPermInstall, "未知来源安装", status.unknownInstall)
     }
 
     private fun applyPermPill(view: TextView, label: String, ok: Boolean) {
@@ -313,39 +296,52 @@ class CarToolsActivity : BaseActivity() {
             context = this,
             forceToggle = false,
             callback = object : PermissionAutoGrantManager.Callback {
-                override fun onGrantFinished(accessibilityServiceInSettings: Boolean) {
+                override fun onGrantFinished(result: PermissionAutoGrantManager.GrantResult) {
                     if (isFinishing || isDestroyed) return
                     btnGrantAll.isEnabled = true
                     btnGrantAll.setText(R.string.car_tools_grant_all)
                     renderPermissionsSummary()
                     refreshAdbAndApps()
-                    Toast.makeText(
-                        this@CarToolsActivity,
-                        R.string.car_tools_grant_done,
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (!result.adbConnected) {
+                        showAdbGuidanceDialog()
+                    } else {
+                        Toast.makeText(
+                            this@CarToolsActivity,
+                            R.string.car_tools_grant_done,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             },
-            forceReapplyAll = true
+            forceReapplyAll = true,
+            adbWaitAttempts = 5
         )
     }
 
     private fun openDeveloperSettings() {
-        val candidates = listOf(
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
-        for (intent in candidates) {
-            try {
-                if (intent.resolveActivity(packageManager) != null) {
-                    startActivity(intent)
-                    return
-                }
-            } catch (e: Exception) {
-                FileLogger.w(TAG, "Failed opening settings ${intent.action}: ${e.message}")
-            }
+        if (!BydSettingsLauncher.openAdbSettings(this)) {
+            Toast.makeText(this, R.string.car_tools_dev_settings_unavailable, Toast.LENGTH_SHORT).show()
         }
-        Toast.makeText(this, R.string.car_tools_dev_settings_unavailable, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showAdbGuidanceDialog() {
+        MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_Hubery_BindingDialog)
+            .setTitle("本地 ADB 未连接")
+            .setMessage("自动授权需要车机本地 ADB。请先打开 ADB 开关，或使用初始化向导手动完成无障碍、悬浮窗等核心授权。")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton("手动引导") { _, _ ->
+                startActivity(Intent(this, SetupGuideActivity::class.java))
+            }
+            .setPositiveButton("打开 ADB 开关") { _, _ ->
+                if (!BydSettingsLauncher.openAdbSettings(this)) {
+                    Toast.makeText(
+                        this,
+                        R.string.car_tools_dev_settings_unavailable,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .show()
     }
 
     private fun confirmToggleFreeze(item: FreezeAppItem) {
