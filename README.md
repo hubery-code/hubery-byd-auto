@@ -53,15 +53,6 @@ adb install -r app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000
   `3D:D9:45:AA:20:BA:6E:64:56:86:5A:34:B9:53:7A:02:7D:11:D7:AB:E9:98:B7:2A:49:24:3E:A9:B5:FC:12:D3`
 - 安装或更新官方版前，请确认 APK 签名证书与该指纹一致。
 
-### 官方版 CI 发布
-
-`Official Release` workflow（`.github/workflows/release-official.yml`）通过 tag `v*` 或手动触发，需要在 GitHub Secrets 中配置：
-
-- `RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`
-- `UPDATE_BASE_URL`、`UPDATE_SIGNING_CERT_SHA256`
-- `DIAGNOSTIC_UPLOAD_URL`、`DIAGNOSTIC_UPLOAD_TOKEN`
-- `DOUBAO_API_KEY`
-
 ## 车机安装
 
 优先使用 `adb install -r`。如果车机 ADB 直连安装中断或失败，先拷贝到 `/data/local/tmp`，再在车机本地执行安装：
