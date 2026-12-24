@@ -216,9 +216,12 @@ object AppUpdateManager {
 
     private fun validateDownloadUrl(value: String): URL {
         val url = URL(value)
-        require(url.protocol == "http") { "APK 下载协议无效" }
+        val baseUsesHttps = UPDATE_BASE_URL.startsWith("https://", ignoreCase = true)
+        val protocolAllowed = url.protocol == "https" || (url.protocol == "http" && !baseUsesHttps)
+        require(protocolAllowed) { "APK 下载协议无效" }
         require(url.host == UPDATE_HOST) { "APK 下载地址无效" }
-        require(url.port == -1 || url.port == 80) { "APK 下载端口无效" }
+        val defaultPort = if (url.protocol == "https") 443 else 80
+        require(url.port == -1 || url.port == defaultPort) { "APK 下载端口无效" }
         return url
     }
 
