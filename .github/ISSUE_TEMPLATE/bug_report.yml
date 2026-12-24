@@ -1,0 +1,53 @@
+name: Bug Report
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请确认日志中已去除 token、密码、完整 MAC/IP、VIN 等敏感信息。
+        安全问题请通过 Security Advisories 私下报告，不要发公开 Issue。
+  - type: dropdown
+    id: channel
+    attributes:
+      label: 构建渠道
+      options:
+        - 官方版 (official)
+        - 社区版 (community)
+        - 自行编译
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本号
+      placeholder: "例如 2.0.0 (20000)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 车机信息
+      placeholder: "车型、DiLink 版本、Android 版本"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      placeholder: "发生了什么？期望是什么？"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（已脱敏）
+      render: text

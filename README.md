@@ -1,5 +1,7 @@
 # Hubery BYD Auto
 
+[![CI](https://github.com/hubery-code/hubery-byd-auto/actions/workflows/ci.yml/badge.svg)](https://github.com/hubery-code/hubery-byd-auto/actions/workflows/ci.yml)
+
 比亚迪 DiLink 车机控制 App，包名 `com.hubery.byd.auto`。通过 BYD 系统 SDK 反射接口控制空调、车窗、天窗、门锁、座椅等硬件，并提供自定义导航栏、按键映射、BLE 外设控制、360 全景按键、升级与诊断能力。
 
 ## 兼容环境
@@ -44,6 +46,22 @@ adb install -r app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000
 - 官方版发布时建议在 `update.signing.cert.sha256` 固定官方签名证书指纹，`AppUpdateManager` 会在安装前校验下载 APK 的签名证书。
 - 社区版未配置 `update.signing.cert.sha256` 时跳过签名校验，方便自行分发。
 
+### 官方版与校验
+
+- 官方版由作者使用私有 release 签名构建，通过 `https://byd.ai-hubery.cloud` 的升级服务分发。
+- 官方版签名证书 SHA-256：
+  `3D:D9:45:AA:20:BA:6E:64:56:86:5A:34:B9:53:7A:02:7D:11:D7:AB:E9:98:B7:2A:49:24:3E:A9:B5:FC:12:D3`
+- 安装或更新官方版前，请确认 APK 签名证书与该指纹一致。
+
+### 官方版 CI 发布
+
+`Official Release` workflow（`.github/workflows/release-official.yml`）通过 tag `v*` 或手动触发，需要在 GitHub Secrets 中配置：
+
+- `RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`
+- `UPDATE_BASE_URL`、`UPDATE_SIGNING_CERT_SHA256`
+- `DIAGNOSTIC_UPLOAD_URL`、`DIAGNOSTIC_UPLOAD_TOKEN`
+- `DOUBAO_API_KEY`
+
 ## 车机安装
 
 优先使用 `adb install -r`。如果车机 ADB 直连安装中断或失败，先拷贝到 `/data/local/tmp`，再在车机本地执行安装：
@@ -71,10 +89,10 @@ adb shell pm install -r /data/local/tmp/hubery-byd-auto.apk
 # 豆包语音默认 API Key（可选）
 doubao.api.key=
 # 诊断日志上传地址与 token（可选，留空则禁用上传）
-diagnostic.upload.url=http://<your-host>/api/v1/diagnostics
+diagnostic.upload.url=https://<your-host>/api/v1/diagnostics
 diagnostic.upload.token=
 # 版本检查与 APK 下载服务器（可选，留空则禁用在线升级）
-update.base.url=http://<your-host>
+update.base.url=https://<your-host>
 # 官方 APK 签名证书 SHA-256，用于校验更新包（可选，留空跳过校验）
 update.signing.cert.sha256=
 # Release 签名（官方版发布用）
@@ -99,3 +117,14 @@ debug.keystore.keyPassword=android
 - 不要在日志、文档或提交中输出诊断 token、密码、私钥。
 - 升级和诊断接口建议使用 HTTPS，正式发布前应配置可信域名与证书。
 - 车控功能必须在安全车辆状态下由专业人员验证。
+
+## 参与贡献
+
+- [贡献指南](CONTRIBUTING.md)
+- [隐私说明](PRIVACY.md)
+- [安全策略](SECURITY.md)
+- [更新日志](CHANGELOG.md)
+
+## 开源许可
+
+本项目基于 [GPL-3.0](LICENSE) 开源。本项目是第三方开源项目，与比亚迪官方无关。
