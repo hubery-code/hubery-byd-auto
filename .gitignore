@@ -31,3 +31,12 @@ cmake-build-debug/
 
 # Log files
 *.log
+click_log*.txt
+
+# Local-only sensitive material
+source/
+*.jks
+*.p12
+*.pem
+*.key
+*.class

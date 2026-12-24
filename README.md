@@ -2,24 +2,11 @@
 
 比亚迪 DiLink 车机控制 App，包名 `com.hubery.byd.auto`。通过 BYD 系统 SDK 反射接口控制空调、车窗、天窗、门锁、座椅等硬件，并提供自定义导航栏、按键映射、BLE 外设控制、360 全景按键、升级与诊断能力。
 
-## 车辆基本信息
+## 兼容环境
 
-> 采集日期：2026-12-12；来源：当前 ADB 连接车机的系统属性与显示信息。车辆名称取自系统默认名称，未读取或记录 VIN 等敏感标识。
-
-| 项目 | 当前值 |
-|---|---|
-| 车辆品牌 | 比亚迪（BYD AUTO） |
-| 车辆名称 | 唐 |
-| 车机系统 | DiLink 4.0 |
-| 车机型号 | DiLink4.0 For BYD AUTO |
-| Android 版本 | 10（API 29） |
-| Build ID | `QKQ1.210218.001` |
-| 固件构建时间 | 2024-06-13 19:13:59 CST |
-| 安全补丁日期 | 2023-02-05 |
-| 硬件平台 | Qualcomm `lito`（`qcom`） |
-| 车机硬件版本 | `V31.E34.00.32` |
-| 屏幕 | 1920 × 1080，240 dpi |
-| CPU ABI | `arm64-v8a` |
+- 目标平台：比亚迪 DiLink 车机（Android 10 及以上，`arm64-v8a` / `armeabi-v7a`）
+- 开发验证环境：DiLink 4.0 车机（Android 10 / API 29，1920×1080）
+- 车机需开启本地 ADB（或按首次安装向导手动授权）后才能使用完整能力
 
 ## 快速信息
 
@@ -74,10 +61,24 @@ AI 协作和后续开发优先阅读：
 - [无障碍现状](.agents/skills/byd-auto-context/references/accessibility-plan.md)
 - [首次安装与初始化引导](.agents/skills/byd-auto-context/references/onboarding.md)
 
-历史逆向材料位于 [source](source/README.md)，只用于理解原版实现，不代表当前 App 的指令表和架构。
+## 本地配置
+
+`local.properties` 已被 `.gitignore` 忽略，不会随仓库分发。按需填写：
+
+```properties
+# 豆包语音默认 API Key（可选）
+doubao.api.key=
+# 诊断日志上传地址与 token（可选，留空则禁用上传）
+diagnostic.upload.url=http://<your-host>/api/v1/diagnostics
+diagnostic.upload.token=
+# 版本检查与 APK 下载服务器（可选，留空则禁用在线升级）
+update.base.url=http://<your-host>
+```
+
+对应地址或 Key 留空时，诊断上传和在线升级会返回“未配置”提示，不影响其他功能。
 
 ## 安全说明
 
-- 不要在日志或文档中输出诊断 token、密码、私钥。
-- 升级和诊断接口当前使用 HTTP，正式发布建议尽快切换 HTTPS。
+- 不要在日志、文档或提交中输出诊断 token、密码、私钥。
+- 升级和诊断接口建议使用 HTTPS，正式发布前应配置可信域名与证书。
 - 车控功能必须在安全车辆状态下由专业人员验证。

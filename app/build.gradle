@@ -8,9 +8,16 @@ def localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localProperties.load(it) }
 }
-def doubaoDefaultApiKey = (localProperties.getProperty("doubao.api.key") ?: "")
+def buildConfigString = { String value ->
+    (value ?: "")
+        .trim()
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
+}
+def doubaoDefaultApiKey = buildConfigString(localProperties.getProperty("doubao.api.key"))
+def diagnosticUploadToken = buildConfigString(localProperties.getProperty("diagnostic.upload.token"))
+def diagnosticUploadUrl = buildConfigString(localProperties.getProperty("diagnostic.upload.url"))
+def updateBaseUrl = buildConfigString(localProperties.getProperty("update.base.url"))
 
 android {
     namespace 'com.hubery.byd.auto'
@@ -22,8 +29,10 @@ android {
         targetSdk 34
         versionCode providers.gradleProperty("appVersionCode").get().toInteger()
         versionName providers.gradleProperty("appVersionName").get()
-        buildConfigField "String", "DIAGNOSTIC_UPLOAD_TOKEN", "\"\""
+        buildConfigField "String", "DIAGNOSTIC_UPLOAD_TOKEN", "\"${diagnosticUploadToken}\""
+        buildConfigField "String", "DIAGNOSTIC_UPLOAD_URL", "\"${diagnosticUploadUrl}\""
         buildConfigField "String", "DOUBAO_DEFAULT_API_KEY", "\"${doubaoDefaultApiKey}\""
+        buildConfigField "String", "UPDATE_BASE_URL", "\"${updateBaseUrl}\""
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
@@ -81,7 +90,6 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3"
     implementation 'com.bytedance.speechengine:speechengine_tob:0.0.15.2.1'
     implementation 'com.squareup.okhttp3:okhttp:4.9.1'
-    compileOnly files('libs/bydservice.jar')
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20231013'
 }

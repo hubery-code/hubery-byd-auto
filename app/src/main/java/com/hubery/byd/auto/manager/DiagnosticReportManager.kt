@@ -32,7 +32,7 @@ sealed interface DiagnosticUploadResult {
 
 object DiagnosticReportManager {
     private const val TAG = "DiagnosticReportManager"
-    private const val UPLOAD_URL = "http://47.93.118.163/api/v1/diagnostics"
+    private val UPLOAD_URL = BuildConfig.DIAGNOSTIC_UPLOAD_URL
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 60_000
     private const val MAX_SOURCE_BYTES = 16L * 1024L * 1024L
@@ -217,6 +217,9 @@ object DiagnosticReportManager {
         archive: File,
         reason: String
     ): DiagnosticUploadResult {
+        if (UPLOAD_URL.isBlank()) {
+            throw IOException("未配置诊断上传地址")
+        }
         val boundary = "----HuberyDiagnostic${UUID.randomUUID().toString().replace("-", "")}"
         val connection = (URL(UPLOAD_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -228,7 +231,9 @@ object DiagnosticReportManager {
             setChunkedStreamingMode(128 * 1024)
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("X-Diagnostic-Token", BuildConfig.DIAGNOSTIC_UPLOAD_TOKEN)
+            if (BuildConfig.DIAGNOSTIC_UPLOAD_TOKEN.isNotBlank()) {
+                setRequestProperty("X-Diagnostic-Token", BuildConfig.DIAGNOSTIC_UPLOAD_TOKEN)
+            }
             setRequestProperty(
                 "User-Agent",
                 "HuberyBYDAuto/${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"

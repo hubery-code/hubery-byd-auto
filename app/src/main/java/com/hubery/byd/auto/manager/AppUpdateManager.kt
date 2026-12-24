@@ -36,14 +36,17 @@ sealed interface UpdateCheckResult {
 
 object AppUpdateManager {
     private const val TAG = "AppUpdateManager"
-    private const val UPDATE_BASE_URL = "http://47.93.118.163"
-    private const val UPDATE_HOST = "47.93.118.163"
+    private val UPDATE_BASE_URL = BuildConfig.UPDATE_BASE_URL.trimEnd('/')
+    private val UPDATE_HOST: String = runCatching { URL(UPDATE_BASE_URL).host }.getOrDefault("")
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
     private const val DOWNLOAD_READ_TIMEOUT_MS = 60_000
     private const val MAX_APK_BYTES = 350L * 1024L * 1024L
 
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (UPDATE_BASE_URL.isBlank()) {
+            return@withContext UpdateCheckResult.Failed("未配置升级服务器")
+        }
         val endpoint = URL(
             "$UPDATE_BASE_URL/api/v1/releases/latest" +
                 "?packageName=${BuildConfig.APPLICATION_ID}" +
