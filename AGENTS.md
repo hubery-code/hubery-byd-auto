@@ -1,7 +1,8 @@
 # Hubery BYD Auto 仓库工作规范
 
-## 项目上下文入口
-- 涉及本项目的编译、调试、功能开发、车机测试、BYD SDK、UI、规则引擎、BLE、导航栏、升级或排障时，先阅读 [byd-auto-context SKILL](.agents/skills/byd-auto-context/SKILL.md)。
+## 项目简介
+- 比亚迪 DiLink 车机控制 App（`com.hubery.byd.auto`），Kotlin / Java 单模块 Android 工程。
+- 主要模块：`manager/`（车控与系统能力）、`service/`（前台服务、无障碍、BLE）、`sdk/`（BYD SDK 反射包装）、`adb/`（本地 ADB 客户端）、`ui/`、`voice/`。
 
 ## 敏感信息
 - `local.properties`、API Key、诊断 token、签名密钥、车机原始日志和逆向材料不得提交到仓库。

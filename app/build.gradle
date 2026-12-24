@@ -18,6 +18,7 @@ def doubaoDefaultApiKey = buildConfigString(localProperties.getProperty("doubao.
 def diagnosticUploadToken = buildConfigString(localProperties.getProperty("diagnostic.upload.token"))
 def diagnosticUploadUrl = buildConfigString(localProperties.getProperty("diagnostic.upload.url"))
 def updateBaseUrl = buildConfigString(localProperties.getProperty("update.base.url"))
+def debugKeystorePath = (localProperties.getProperty("debug.keystore.path") ?: "").trim()
 
 android {
     namespace 'com.hubery.byd.auto'
@@ -39,17 +40,21 @@ android {
     }
 
     signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+        if (debugKeystorePath) {
+            debug {
+                storeFile rootProject.file(debugKeystorePath)
+                storePassword localProperties.getProperty("debug.keystore.storePassword", "android")
+                keyAlias localProperties.getProperty("debug.keystore.keyAlias", "androiddebugkey")
+                keyPassword localProperties.getProperty("debug.keystore.keyPassword", "android")
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
+            if (debugKeystorePath) {
+                signingConfig signingConfigs.debug
+            }
         }
         release {
             minifyEnabled false
