@@ -15,12 +15,15 @@ internal object NavBarRecoveryShell {
      * （系统无障碍绑定慢），拉起主界面会表现为“每次开机都弹出 App 主界面”。
      */
     fun buildDetachedRelaunchCommand(): String {
-        return "/system/bin/nohup /system/bin/setsid /system/bin/sh -c '" +
-            "sleep 1; " +
+        return "trap '' HUP; " +
+            "/system/bin/nohup /system/bin/setsid /system/bin/sh -c '" +
+            "sleep 2; " +
             "am force-stop $PACKAGE_NAME; " +
             "sleep 1; " +
             "am start-foreground-service -n $CORE_SERVICE_COMPONENT" +
-            "' >/dev/null 2>&1 & echo $SCHEDULE_MARKER"
+            "' </dev/null >/dev/null 2>&1 & " +
+            "sleep 1; " +
+            "echo $SCHEDULE_MARKER"
     }
 
     fun isScheduleConfirmed(output: String?): Boolean {

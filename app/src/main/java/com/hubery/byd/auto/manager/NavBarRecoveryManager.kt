@@ -23,18 +23,39 @@ object NavBarRecoveryManager {
     private const val FORCE_TOGGLE_COOLDOWN_MS = 60_000L
 
     /** 自愈重启的预算窗口：同一时间片内最多重启次数。 */
-    private const val RESTART_BUDGET_WINDOW_MS = 12 * 60 * 60 * 1000L
+    private const val RESTART_BUDGET_WINDOW_MS = 30 * 60 * 1000L
     private const val RESTART_BUDGET_MAX = 2
 
     /** 预算耗尽后的静默期，期间不再 force-toggle 空转。 */
     private const val BIND_GIVE_UP_MS = 10 * 60 * 1000L
 
-    /** force-toggle 之后等待系统完成绑定的时间。 */
-    private const val BIND_STUCK_WAIT_MS = 10_000L
+    private const val BIND_POLL_INTERVAL_MS = 300L
+    private const val INITIAL_BIND_WAIT_ATTEMPTS = 10
+    private const val POST_TOGGLE_BIND_WAIT_ATTEMPTS = 15
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var isRecovering = false
+
+    fun isRecoveryActive(): Boolean = isRecovering
+
+    fun isInGiveUpWindow(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val giveUpUntil = prefs.getLong(KEY_BIND_GIVE_UP_UNTIL, 0L)
+        return System.currentTimeMillis() < giveUpUntil
+    }
+
+    fun onAccessibilityServiceConnected(context: Context) {
+        isRecovering = false
+        context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_RESTART_BUDGET_USED, 0)
+            .putLong(KEY_BIND_GIVE_UP_UNTIL, 0L)
+            .putLong(KEY_LAST_FORCE_TOGGLE_AT, 0L)
+            .apply()
+        FileLogger.i(TAG, "Accessibility service connected; cleared recovery budget and cooldown")
+    }
 
     fun ensureNavBarShown(context: Context) {
         val appContext = context.applicationContext
@@ -69,7 +90,7 @@ object NavBarRecoveryManager {
             prefs.edit().putBoolean("just_force_stopped", false).apply()
         }
 
-        FileLogger.i(TAG, "Service not running, starting auto-grant then waiting for bind (up to 1.5s)...")
+        FileLogger.i(TAG, "Service not running, starting auto-grant then waiting for bind (up to 3.0s)...")
         startGrantAndWait(appContext, forceToggle = false)
     }
 
@@ -95,7 +116,7 @@ object NavBarRecoveryManager {
 
     private fun waitForServiceBind(context: Context, attempt: Int, wasForceToggled: Boolean) {
         if (NavBarAccessibilityService.isRunning) {
-            FileLogger.i(TAG, "Service bound after ${attempt * 300}ms, nav bar should auto-show from onServiceConnected")
+            FileLogger.i(TAG, "Service bound after ${attempt * BIND_POLL_INTERVAL_MS}ms, nav bar should auto-show from onServiceConnected")
             mainHandler.postDelayed({
                 if (!FloatNavBarManager.isShowing) {
                     val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -110,7 +131,12 @@ object NavBarRecoveryManager {
             return
         }
 
-        if (attempt >= 5) { // 1.5秒超时
+        val maxAttempts = if (wasForceToggled) {
+            POST_TOGGLE_BIND_WAIT_ATTEMPTS
+        } else {
+            INITIAL_BIND_WAIT_ATTEMPTS
+        }
+        if (attempt >= maxAttempts) {
             if (!wasForceToggled && !isInForceToggleCooldown(context)) {
                 FileLogger.w(
                     TAG,
@@ -146,7 +172,7 @@ object NavBarRecoveryManager {
             return
         }
 
-        mainHandler.postDelayed({ waitForServiceBind(context, attempt + 1, wasForceToggled) }, 300)
+        mainHandler.postDelayed({ waitForServiceBind(context, attempt + 1, wasForceToggled) }, BIND_POLL_INTERVAL_MS)
     }
 
     /**

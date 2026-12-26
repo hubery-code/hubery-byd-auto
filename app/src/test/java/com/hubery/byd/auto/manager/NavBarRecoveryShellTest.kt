@@ -11,8 +11,10 @@ class NavBarRecoveryShellTest {
     fun `relaunch runs in detached shell and stops app before starting it`() {
         val command = NavBarRecoveryShell.buildDetachedRelaunchCommand()
 
+        assertTrue(command.contains("trap '' HUP;"))
         assertTrue(command.contains("/system/bin/nohup /system/bin/setsid /system/bin/sh -c"))
-        assertTrue(command.contains("am force-stop ${NavBarRecoveryShell.PACKAGE_NAME}"))
+        assertTrue(command.contains("</dev/null >/dev/null 2>&1"))
+        assertTrue(command.contains("sleep 2; am force-stop ${NavBarRecoveryShell.PACKAGE_NAME}"))
         assertTrue(command.contains("am start-foreground-service -n ${NavBarRecoveryShell.CORE_SERVICE_COMPONENT}"))
         // 自愈重启只恢复后台服务和导航栏，不能拉起主界面
         assertFalse(command.contains("am start -n"))
@@ -20,7 +22,7 @@ class NavBarRecoveryShellTest {
         assertTrue(
             command.indexOf("am force-stop") < command.indexOf("am start-foreground-service")
         )
-        assertTrue(command.endsWith("& echo ${NavBarRecoveryShell.SCHEDULE_MARKER}"))
+        assertTrue(command.endsWith("& sleep 1; echo ${NavBarRecoveryShell.SCHEDULE_MARKER}"))
     }
 
     @Test

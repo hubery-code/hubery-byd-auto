@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import com.hubery.byd.auto.manager.NavBarRecoveryManager
-import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.util.FileLogger
 import com.hubery.byd.auto.adb.LocalAdbClient
 import java.util.concurrent.Executors
@@ -86,6 +85,16 @@ class BYDGuardianService : Service() {
             return CHECK_INTERVAL_MS
         }
 
+        if (NavBarRecoveryManager.isRecoveryActive()) {
+            FileLogger.d(TAG, "NavBarRecoveryManager recovery active; skipping guardian check")
+            return CHECK_INTERVAL_MS
+        }
+
+        if (NavBarRecoveryManager.isInGiveUpWindow(applicationContext)) {
+            FileLogger.d(TAG, "NavBarRecoveryManager in give-up window; pausing guardian toggles")
+            return MIN_BACKOFF_MS
+        }
+
         val adbCmd = LocalAdbClient.getInstance(applicationContext)
         val isAdbReady = try {
             adbCmd.generateConnection()
@@ -108,35 +117,13 @@ class BYDGuardianService : Service() {
         FileLogger.w(TAG, "Accessibility not running! Retry count: $currentRetryCount")
 
         if (currentRetryCount >= 3) {
-            // 原先这里执行 "am force-stop com.hubery.byd.auto; am start-foreground-service ..."，
-            // 但 force-stop 会连当前进程一起杀掉，后面的拉起命令永远执行不到，
-            // 表现为 App 每 3 秒自检三次后必定“自动崩溃”并被系统延迟重启（日志中可见
-            // "Scheduling restart of crashed service ... in 11000ms"）。
-            // 改为：force-toggle 无障碍服务，并挂回退悬浮窗，不再自杀。
-            FileLogger.e(TAG, "Accessibility failed 3 times, recovering via force toggle (no self-kill)")
-            try {
-                // 先移除再写回，逼系统重新分配无障碍句柄
-                PermissionAutoGrantManager.startAutoGrantProcess(
-                    this.applicationContext,
-                    forceToggle = true,
-                    callback = object : PermissionAutoGrantManager.Callback {
-                        override fun onGrantFinished(result: PermissionAutoGrantManager.GrantResult) {
-                            FileLogger.i(
-                                TAG,
-                                "Force-toggle grant finished, adb=${result.adbConnected}, " +
-                                    "inSettings=${result.accessibilityInSettings}"
-                            )
-                            if (!NavBarAccessibilityService.isRunning) {
-                                NavBarRecoveryManager.ensureNavBarShown(applicationContext)
-                            }
-                        }
-                    },
-                    adbWaitAttempts = 3
-                )
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "Accessibility recovery failed", e)
+            // 统一委托给 NavBarRecoveryManager 处理 force-toggle、独立 shell 重启和预算控制，
+            // 避免 Guardian 与 RecoveryManager 并发搅动无障碍设置。
+            FileLogger.e(TAG, "Accessibility failed 3 times, delegating recovery to NavBarRecoveryManager")
+            mainHandler.post {
+                NavBarRecoveryManager.ensureNavBarShown(applicationContext)
             }
-            // 不要立刻把计数清零再从头累积，否则等于每 9 秒就 force-toggle 一轮，
+            // 不要立刻把计数清零再从头累积，否则等于每 9 秒就触发一轮，
             // 会让处于 Binding 卡死状态的服务永远起不来。改为退避后再试。
             currentRetryCount = 0
             forceToggleBackoffMs = minOf(
@@ -210,7 +197,7 @@ class BYDGuardianService : Service() {
 
     companion object {
         private const val TAG = "BYDGuardianService"
-        private const val INITIAL_DELAY_MS = 10_000L
+        private const val INITIAL_DELAY_MS = 15_000L
         private const val CHECK_INTERVAL_MS = 3_000L
         private const val MIN_ADB_BACKOFF_MS = 15_000L
         private const val MAX_ADB_BACKOFF_MS = 120_000L

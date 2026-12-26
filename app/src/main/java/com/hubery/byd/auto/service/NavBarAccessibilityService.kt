@@ -89,6 +89,7 @@ class NavBarAccessibilityService : AccessibilityService() {
         )
 
         isRunning = true
+        com.hubery.byd.auto.manager.NavBarRecoveryManager.onAccessibilityServiceConnected(this)
         com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceConnected(this)
         PanoramaKeyManager.onServiceConnected(this)
 
