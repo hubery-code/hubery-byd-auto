@@ -55,13 +55,13 @@ object FloatVoiceAssistantManager {
         }
     }
 
-    private val stateListener = DoubaoVoiceEngineManager.StateListener { snapshot ->
+    private val stateListener = VoiceEngineManager.StateListener { snapshot ->
         if (isShowing) {
             renderSnapshot(snapshot)
         }
     }
 
-    private val amplitudeListener = DoubaoVoiceEngineManager.AmplitudeListener { level ->
+    private val amplitudeListener = VoiceEngineManager.AmplitudeListener { level ->
         if (isShowing) {
             waveView?.setAmplitude(level)
         }
@@ -73,7 +73,7 @@ object FloatVoiceAssistantManager {
             handler.post { toggle(ctx) }
             return
         }
-        if (isShowing || DoubaoVoiceEngineManager.isSessionActive()) {
+        if (isShowing || VoiceEngineManager.isSessionActive()) {
             dismissAndStop()
         } else {
             showAndStart(ctx)
@@ -92,7 +92,7 @@ object FloatVoiceAssistantManager {
         isDismissing = false
 
         if (!Settings.canDrawOverlays(ctx)) {
-            Toast.makeText(ctx, "请先授予悬浮窗权限以呼出豆包语音", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "请先授予悬浮窗权限以呼出语音助手", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -102,7 +102,11 @@ object FloatVoiceAssistantManager {
 
         val config = VoiceAssistantConfigStore.load(ctx)
         applyWaveStyle(config.waveStyle)
-        val hasKey = config.effectiveApiKey().isNotEmpty()
+        val hasKey = if (config.provider == VoiceProvider.STEPFUN) {
+            config.effectiveStepFunApiKey().isNotEmpty()
+        } else {
+            config.effectiveApiKey().isNotEmpty()
+        }
         val hasMic = ContextCompat.checkSelfPermission(
             ctx,
             Manifest.permission.RECORD_AUDIO
@@ -119,7 +123,7 @@ object FloatVoiceAssistantManager {
             return
         }
 
-        DoubaoVoiceEngineManager.startSession(ctx)
+        VoiceEngineManager.startSession(ctx)
     }
 
     fun dismissAndStop() {
@@ -128,7 +132,7 @@ object FloatVoiceAssistantManager {
             return
         }
         handler.removeCallbacks(autoDismissErrorRunnable)
-        DoubaoVoiceEngineManager.stopSession("")
+        VoiceEngineManager.stopSession("")
         fadeOutAndHide()
     }
 
@@ -179,10 +183,10 @@ object FloatVoiceAssistantManager {
                 .setDuration(FADE_IN_MS)
                 .start()
 
-            DoubaoVoiceEngineManager.addListener(stateListener)
-            DoubaoVoiceEngineManager.addAmplitudeListener(amplitudeListener)
+            VoiceEngineManager.addListener(stateListener)
+            VoiceEngineManager.addAmplitudeListener(amplitudeListener)
             waveView?.setWaveStyle(VoiceAssistantConfigStore.load(ctx).waveStyle)
-            renderSnapshot(DoubaoVoiceEngineManager.currentSnapshot)
+            renderSnapshot(VoiceEngineManager.currentSnapshot)
             FileLogger.i(TAG, "Glowing voice wave overlay shown bottomMargin=$bottomMarginPx")
             true
         } catch (error: Exception) {
@@ -211,8 +215,8 @@ object FloatVoiceAssistantManager {
 
     private fun hideOverlayImmediate() {
         handler.removeCallbacks(autoDismissErrorRunnable)
-        DoubaoVoiceEngineManager.removeListener(stateListener)
-        DoubaoVoiceEngineManager.removeAmplitudeListener(amplitudeListener)
+        VoiceEngineManager.removeListener(stateListener)
+        VoiceEngineManager.removeAmplitudeListener(amplitudeListener)
         val view = rootView
         if (view != null && view.parent != null) {
             runCatching { windowManager?.removeViewImmediate(view) }

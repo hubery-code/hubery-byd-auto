@@ -7,9 +7,15 @@ object VoiceAssistantConfigStore {
     private const val TAG = "VoiceConfigStore"
     private const val PREFS_NAME = "voice_assistant_prefs"
     private const val KEY_SCHEMA_VERSION = "config_schema_version"
-    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CURRENT_SCHEMA_VERSION = 4
 
     private const val KEY_API_KEY = "api_key"
+    private const val KEY_PROVIDER = "provider"
+    private const val KEY_STEPFUN_API_KEY = "stepfun_api_key"
+    private const val KEY_STEPFUN_PRESET = "stepfun_preset"
+    private const val KEY_STEPFUN_URL = "stepfun_url"
+    private const val KEY_STEPFUN_MODEL = "stepfun_model"
+    private const val KEY_STEPFUN_VOICE_ID = "stepfun_voice_id"
     private const val KEY_DIALOG_ADDRESS = "dialog_address"
     private const val KEY_DIALOG_URI = "dialog_uri"
     private const val KEY_FRONTIER_URL = "frontier_url"
@@ -35,10 +41,29 @@ object VoiceAssistantConfigStore {
         val storedVersion = prefs.getInt(KEY_SCHEMA_VERSION, 1)
         val rawQuic = prefs.getBoolean(KEY_USE_QUIC, defaults.useQuicTransport)
         // Migrate v1 installs (which defaulted to QUIC + openspeech mismatch) to stable WebSocket.
-        val effectiveQuic = if (storedVersion < CURRENT_SCHEMA_VERSION) false else rawQuic
+        val effectiveQuic = if (storedVersion < 2) false else rawQuic
+
+        val stepFunModel = prefs.getString(KEY_STEPFUN_MODEL, defaults.stepFunModel)
+            ?.trim()?.ifEmpty { defaults.stepFunModel } ?: defaults.stepFunModel
+        val stepFunUrl = prefs.getString(KEY_STEPFUN_URL, defaults.stepFunUrl)
+            ?.trim()?.ifEmpty { defaults.stepFunUrl } ?: defaults.stepFunUrl
+        val storedStepFunPreset = StepFunPreset.fromId(prefs.getString(KEY_STEPFUN_PRESET, null))
+        val stepFunPreset = when {
+            storedStepFunPreset == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
+            storedStepFunPreset != null && storedStepFunPreset.matches(stepFunModel, stepFunUrl) ->
+                storedStepFunPreset
+            else -> StepFunPreset.infer(stepFunModel, stepFunUrl)
+        }
 
         val config = VoiceAssistantConfig(
             apiKey = prefs.getString(KEY_API_KEY, "") ?: "",
+            provider = VoiceProvider.fromId(prefs.getString(KEY_PROVIDER, null)),
+            stepFunApiKey = prefs.getString(KEY_STEPFUN_API_KEY, "") ?: "",
+            stepFunPreset = stepFunPreset,
+            stepFunUrl = stepFunUrl,
+            stepFunModel = stepFunModel,
+            stepFunVoiceId = prefs.getString(KEY_STEPFUN_VOICE_ID, defaults.stepFunVoiceId)
+                ?.trim()?.ifEmpty { defaults.stepFunVoiceId } ?: defaults.stepFunVoiceId,
             dialogAddress = prefs.getString(KEY_DIALOG_ADDRESS, defaults.dialogAddress)
                 ?.trim()?.ifEmpty { defaults.dialogAddress } ?: defaults.dialogAddress,
             dialogUri = prefs.getString(KEY_DIALOG_URI, defaults.dialogUri)
@@ -81,6 +106,12 @@ object VoiceAssistantConfigStore {
             .edit()
             .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
             .putString(KEY_API_KEY, config.apiKey.trim())
+            .putString(KEY_PROVIDER, config.provider.id)
+            .putString(KEY_STEPFUN_API_KEY, config.stepFunApiKey.trim())
+            .putString(KEY_STEPFUN_PRESET, config.stepFunPreset.id)
+            .putString(KEY_STEPFUN_URL, config.stepFunUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_URL })
+            .putString(KEY_STEPFUN_MODEL, config.stepFunModel.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL })
+            .putString(KEY_STEPFUN_VOICE_ID, config.stepFunVoiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID })
             .putString(KEY_DIALOG_ADDRESS, config.dialogAddress.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS })
             .putString(KEY_DIALOG_URI, config.dialogUri.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_URI })
             .putString(KEY_FRONTIER_URL, config.frontierUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_FRONTIER_URL })
@@ -100,6 +131,8 @@ object VoiceAssistantConfigStore {
         FileLogger.i(
             TAG,
             "Voice config saved key=${maskedApiKey(config.effectiveApiKey())}" +
+                " provider=${config.provider.id}" +
+                " stepFunPreset=${config.stepFunPreset.id}" +
                 " quic=${config.useQuicTransport}" +
                 " ball=${config.showFloatingBall}" +
                 " model=${config.modelVersion}" +

@@ -217,9 +217,60 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_voice_provider_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
+                                android:text="语音渠道"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <Spinner
+                                android:id="@+id/sp_voice_provider"
+                                android:layout_width="match_parent"
+                                android:layout_height="40dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:paddingStart="8dp"
+                                android:paddingEnd="8dp" />
+
+                            <LinearLayout
+                                android:id="@+id/row_stepfun_preset"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:text="StepFun 接入预设"
+                                    android:textColor="@color/cockpit_text_secondary"
+                                    android:textSize="11.5sp" />
+
+                                <Spinner
+                                    android:id="@+id/sp_stepfun_preset"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="40dp"
+                                    android:layout_marginTop="4dp"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:paddingStart="8dp"
+                                    android:paddingEnd="8dp" />
+
+                                <TextView
+                                    android:id="@+id/tv_stepfun_preset_hint"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:textColor="@color/cockpit_text_muted"
+                                    android:textSize="10.5sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_voice_api_key_label"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
                                 android:text="火山引擎 API Key（留空则使用构建时 local.properties）"
                                 android:textColor="@color/cockpit_text_secondary"
                                 android:textSize="11.5sp" />
@@ -295,6 +346,7 @@
                                 android:textSize="12.5sp" />
 
                             <LinearLayout
+                                android:id="@+id/row_voice_quic"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"

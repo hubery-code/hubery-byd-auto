@@ -7,6 +7,16 @@ data class VoicePreset(
     val label: String
 )
 
+enum class VoiceProvider(val id: String, val label: String) {
+    DOUBAO("doubao", "豆包实时语音"),
+    STEPFUN("stepfun", "StepFun 实时语音");
+
+    companion object {
+        fun fromId(raw: String?): VoiceProvider =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: DOUBAO
+    }
+}
+
 enum class VoiceWaveStyle(val id: String, val label: String) {
     AURORA_RIBBON("aurora_ribbon", "极光丝带流光（方案 A）"),
     SPECTRUM_BARS("spectrum_bars", "能量频谱光柱（方案 B）"),
@@ -20,6 +30,12 @@ enum class VoiceWaveStyle(val id: String, val label: String) {
 
 data class VoiceAssistantConfig(
     val apiKey: String = "",
+    val provider: VoiceProvider = VoiceProvider.DOUBAO,
+    val stepFunApiKey: String = "",
+    val stepFunPreset: StepFunPreset = StepFunPreset.AUDIO_3_PAYG,
+    val stepFunUrl: String = DEFAULT_STEPFUN_URL,
+    val stepFunModel: String = DEFAULT_STEPFUN_MODEL,
+    val stepFunVoiceId: String = DEFAULT_STEPFUN_VOICE_ID,
     val dialogAddress: String = DEFAULT_DIALOG_ADDRESS,
     val dialogUri: String = DEFAULT_DIALOG_URI,
     val frontierUrl: String = DEFAULT_FRONTIER_URL,
@@ -44,6 +60,11 @@ data class VoiceAssistantConfig(
         return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
     }
 
+    fun effectiveStepFunApiKey(fallbackKey: String = BuildConfig.STEPFUN_DEFAULT_API_KEY): String {
+        val trimmed = stepFunApiKey.trim()
+        return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
+    }
+
     fun clampedIdleTimeoutSeconds(): Int = idleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 
     companion object {
@@ -54,6 +75,9 @@ data class VoiceAssistantConfig(
             "wss://frontier.voice.cn-beijing.volces.com/api/v3/duplex/realtime/dialogue"
         const val DEFAULT_MODEL_VERSION = "1.2.6.1"
         const val DEFAULT_VOICE_ID = "zh_female_vv_jupiter_bigtts"
+        const val DEFAULT_STEPFUN_URL = "wss://api.stepfun.com/v1/realtime"
+        const val DEFAULT_STEPFUN_MODEL = "stepaudio-3-realtime"
+        const val DEFAULT_STEPFUN_VOICE_ID = "qingchunshaonv"
         const val DEFAULT_GREETING_TEXT = "你好，我在呢"
         const val DEFAULT_IDLE_TIMEOUT_SECONDS = 60
         const val MIN_IDLE_TIMEOUT_SECONDS = 20
@@ -65,5 +89,8 @@ data class VoiceAssistantConfig(
             VoicePreset("zh_male_yunzhou_jupiter_bigtts", "云舟 2.0（男声）"),
             VoicePreset("zh_male_xiaotian_jupiter_bigtts", "小天 2.0（男声）")
         )
+
+        val STEPFUN_VOICE_PRESETS = StepFunPreset.AUDIO_3_PAYG.voicePresets
+        val STEPFUN_AUDIO25_VOICE_PRESETS = StepFunPreset.AUDIO_25_PAYG.voicePresets
     }
 }

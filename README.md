@@ -39,8 +39,8 @@ adb install -r app/build/outputs/apk/community/debug/hubery-byd-auto-2.0.0-20000
 
 | Flavor | 用途 | 默认行为 |
 |---|---|---|
-| `community` | 开源社区构建 | 升级服务器、诊断上传、豆包 Key 均默认留空，相关功能需用户自行配置 |
-| `official` | 作者私有签名发布 | 通过本地 `local.properties` 或环境变量注入升级地址、诊断配置、豆包 Key |
+| `community` | 开源社区构建 | 升级服务器、诊断上传、豆包/StepFun Key 均默认留空，相关功能需用户自行配置 |
+| `official` | 作者私有签名发布 | 通过本地 `local.properties` 或环境变量注入升级地址、诊断配置、豆包/StepFun Key |
 
 - 两个渠道共用包名，但签名不同时无法互相覆盖安装，可防止自编译包冒充官方包。
 - 官方版发布时建议在 `update.signing.cert.sha256` 固定官方签名证书指纹，`AppUpdateManager` 会在安装前校验下载 APK 的签名证书。
@@ -79,6 +79,8 @@ adb shell pm install -r /data/local/tmp/hubery-byd-auto.apk
 ```properties
 # 豆包语音默认 API Key（可选）
 doubao.api.key=
+# StepFun 实时语音默认 API Key（可选）
+stepfun.api.key=
 # 诊断日志上传地址与 token（可选，留空则禁用上传）
 diagnostic.upload.url=https://<your-host>/api/v1/diagnostics
 diagnostic.upload.token=
@@ -100,6 +102,14 @@ debug.keystore.keyPassword=android
 ```
 
 模板见 [local.properties.example](local.properties.example)。上述配置也支持同名环境变量（如 `RELEASE_KEYSTORE_PATH`、`DOUBAO_API_KEY`），环境变量优先级高于 `local.properties`，适合 CI 注入。
+
+语音设置页支持三种 StepFun 接入预设：
+
+- `StepAudio 3 Realtime（按量付费）`：`stepaudio-3-realtime`，走 `/v1/realtime`。
+- `StepAudio 2.5 Realtime（按量付费）`：`stepaudio-2.5-realtime`，走 `/v1/realtime`。
+- `StepAudio 2.5 Realtime（Step Plan）`：`stepaudio-2.5-realtime`，走 `/step_plan/v1/realtime`，消耗 Step Plan Credit。
+
+切换预设时会自动联动模型、WebSocket 地址和音色清单；也可选择“自定义 StepFun 接入”手动填写。
 
 对应地址或 Key 留空时，诊断上传和在线升级会返回“未配置”提示，不影响其他功能。
 

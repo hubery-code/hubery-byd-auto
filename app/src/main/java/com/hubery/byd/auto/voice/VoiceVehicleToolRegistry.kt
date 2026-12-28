@@ -40,6 +40,24 @@ object VoiceVehicleToolRegistry {
         return tools
     }
 
+    fun buildStepFunToolsJsonArray(allowDoorLock: Boolean): JSONArray {
+        val source = buildToolsJsonArray(allowDoorLock)
+        val wrapped = JSONArray()
+        for (index in 0 until source.length()) {
+            val tool = source.getJSONObject(index)
+            val function = JSONObject()
+                .put("name", tool.getString("name"))
+                .put("description", tool.getString("description"))
+                .put("parameters", tool.getJSONObject("parameters"))
+            wrapped.put(
+                JSONObject()
+                    .put("type", "function")
+                    .put("function", function)
+            )
+        }
+        return wrapped
+    }
+
     private fun controlWindowTool(): JSONObject {
         val properties = JSONObject()
             .put(

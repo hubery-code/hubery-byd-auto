@@ -1,0 +1,624 @@
+package com.hubery.byd.auto.voice
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.hubery.byd.auto.util.FileLogger
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+@SuppressLint("StaticFieldLeak")
+object StepFunVoiceEngineManager {
+    private const val TAG = "StepFunVoiceEngine"
+    private const val END_SESSION_AUDIO_DELAY_MS = 350L
+    private const val END_SESSION_FALLBACK_MS = 6_000L
+    private const val POST_REPLY_AUDIO_DELAY_MS = 250L
+    private const val AMPLITUDE_DISPATCH_INTERVAL_MS = 33L
+
+    fun interface StateListener {
+        fun onSnapshotChanged(snapshot: VoiceUiSnapshot)
+    }
+
+    fun interface AmplitudeListener {
+        fun onAmplitude(level: Float)
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val workerThread = HandlerThread("StepFunVoiceWorker").apply { start() }
+    private val workerHandler = Handler(workerThread.looper)
+    private val toolExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "StepFunVoiceTool").apply { isDaemon = true }
+    }
+    private val httpClient = OkHttpClient.Builder()
+        .pingInterval(30, TimeUnit.SECONDS)
+        .build()
+
+    private val listeners = CopyOnWriteArraySet<StateListener>()
+    private val amplitudeListeners = CopyOnWriteArraySet<AmplitudeListener>()
+    private val sessionToken = AtomicInteger(0)
+    private val lastAmplitudeDispatchAt = AtomicLong(0L)
+
+    @Volatile
+    var currentSnapshot: VoiceUiSnapshot = VoiceUiSnapshot()
+        private set
+
+    private var appContext: Context? = null
+    private var activeConfig: VoiceAssistantConfig? = null
+    private var webSocket: WebSocket? = null
+    private var audioIo: PcmAudioIo? = null
+    private var audioIoStarted = false
+    private var intentionalClose = false
+    private var responseActive = false
+    private var audioActive = false
+    private var awaitingPostToolResponse = false
+    private val pendingCalls = linkedMapOf<String, VoiceToolCallRequest>()
+    private val executedCalls = mutableSetOf<String>()
+    private var pendingCloseAfterReply = false
+    private val pendingPostCloseActions = mutableListOf<() -> Unit>()
+    private var pendingReleaseAudioFocusAfterReply = false
+    private val pendingPostReplyActions = mutableListOf<() -> Unit>()
+    private var pendingPostReplyRunnable: Runnable? = null
+    private var postReplyScheduled = false
+    private var assistantDraftBuffer = StringBuilder()
+    private var audioManager: AudioManager? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private val idleTimeoutRunnable = Runnable {
+        val token = sessionToken.get()
+        if (isTokenActive(token) && currentSnapshot.state != VoiceSessionState.IDLE) {
+            FileLogger.i(TAG, "Idle timeout reached, stopping voice session")
+            stopSession("长时间无对话，已自动挂断")
+        }
+    }
+
+    private val fallbackCloseRunnable = Runnable {
+        val token = sessionToken.get()
+        if (isTokenActive(token) && pendingCloseAfterReply) {
+            stopSession("对话已结束")
+        }
+    }
+
+    private val fallbackPostReplyRunnable = Runnable {
+        val token = sessionToken.get()
+        if (isTokenActive(token) && !pendingCloseAfterReply) {
+            flushPendingPostReplyOnWorker(token)
+        }
+    }
+
+    fun addListener(listener: StateListener) {
+        listeners.add(listener)
+        mainHandler.post { listener.onSnapshotChanged(currentSnapshot) }
+    }
+
+    fun removeListener(listener: StateListener) {
+        listeners.remove(listener)
+    }
+
+    fun addAmplitudeListener(listener: AmplitudeListener) {
+        amplitudeListeners.add(listener)
+    }
+
+    fun removeAmplitudeListener(listener: AmplitudeListener) {
+        amplitudeListeners.remove(listener)
+    }
+
+    fun isSessionActive(): Boolean {
+        return currentSnapshot.state == VoiceSessionState.CONNECTING ||
+            currentSnapshot.state == VoiceSessionState.LISTENING ||
+            currentSnapshot.state == VoiceSessionState.SPEAKING ||
+            currentSnapshot.state == VoiceSessionState.TOOL_EXECUTING
+    }
+
+    fun isAecReady(): Boolean = PcmAudioIo.isAecReady()
+
+    fun startSession(context: Context) {
+        val ctx = context.applicationContext
+        appContext = ctx
+        val config = VoiceAssistantConfigStore.load(ctx)
+        val apiKey = config.effectiveStepFunApiKey()
+        if (apiKey.isEmpty()) {
+            publishSnapshot(VoiceUiSnapshot(state = VoiceSessionState.ERROR, statusDetail = "尚未配置 StepFun API Key"))
+            return
+        }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            publishSnapshot(VoiceUiSnapshot(state = VoiceSessionState.ERROR, statusDetail = "缺少麦克风录音权限"))
+            return
+        }
+        val token = sessionToken.incrementAndGet()
+        workerHandler.post { startSessionOnWorker(ctx, config, apiKey, token) }
+    }
+
+    fun stopSession(reason: String = "") {
+        val token = sessionToken.incrementAndGet()
+        workerHandler.post { stopSessionOnWorker(token, reason) }
+    }
+
+    fun toggleMuteRecorder() {
+        workerHandler.post {
+            val nextMuted = !currentSnapshot.isMuted
+            audioIo?.setMuted(nextMuted)
+            updateSnapshot { it.copy(isMuted = nextMuted) }
+            resetIdleTimer()
+        }
+    }
+
+    fun interruptResponse() {
+        workerHandler.post {
+            audioIo?.clearPlayback()
+            webSocket?.send(StepFunRealtimeProtocol.buildResponseCancelPayload())
+            audioActive = false
+            responseActive = false
+            updateSnapshot { it.copy(state = VoiceSessionState.LISTENING, statusDetail = "已打断播报") }
+            resetIdleTimer()
+        }
+    }
+
+    private fun startSessionOnWorker(
+        ctx: Context,
+        config: VoiceAssistantConfig,
+        apiKey: String,
+        token: Int
+    ) {
+        if (token != sessionToken.get()) return
+        cleanupInternal()
+        activeConfig = config
+        intentionalClose = false
+        responseActive = false
+        audioActive = false
+        awaitingPostToolResponse = false
+        pendingCalls.clear()
+        executedCalls.clear()
+        pendingCloseAfterReply = false
+        pendingPostCloseActions.clear()
+        clearPendingPostReplyState()
+        assistantDraftBuffer.setLength(0)
+        requestAudioFocus(ctx)
+        publishSnapshot(
+            VoiceUiSnapshot(
+                state = VoiceSessionState.CONNECTING,
+                statusDetail = "正在连接 StepFun…",
+                sessionId = UUID.randomUUID().toString()
+            )
+        )
+        val url = runCatching {
+            config.stepFunUrl.toHttpUrl()
+                .newBuilder()
+                .setQueryParameter("model", config.stepFunModel)
+                .build()
+        }.getOrElse { error ->
+            handleEngineErrorOnWorker(token, "StepFun 连接地址无效：${error.message}")
+            return
+        }
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer $apiKey")
+            .build()
+        webSocket = httpClient.newWebSocket(request, createListener(token))
+        resetIdleTimer()
+        FileLogger.i(
+            TAG,
+            "StepFun session connecting preset=${config.stepFunPreset.id} " +
+                "model=${config.stepFunModel} voice=${config.stepFunVoiceId}"
+        )
+    }
+
+    private fun createListener(token: Int): WebSocketListener {
+        return object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (token != sessionToken.get()) return
+                val config = activeConfig ?: return
+                val tools = if (config.enableVehicleTools) {
+                    VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(config.allowDoorLockTool)
+                } else {
+                    null
+                }
+                webSocket.send(StepFunRealtimeProtocol.buildSessionUpdatePayload(config, tools))
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (token != sessionToken.get()) return
+                workerHandler.post { handleTextOnWorker(token, text) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (token != sessionToken.get() || intentionalClose) return
+                workerHandler.post {
+                    handleEngineErrorOnWorker(token, "StepFun 连接失败：${t.message ?: "unknown"}")
+                }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (token != sessionToken.get() || intentionalClose) return
+                workerHandler.post {
+                    handleEngineErrorOnWorker(token, "StepFun 会话已关闭：$reason")
+                }
+            }
+        }
+    }
+
+    private fun handleTextOnWorker(token: Int, text: String) {
+        if (token != sessionToken.get()) return
+        val json = runCatching { JSONObject(text) }.getOrElse {
+            handleEngineErrorOnWorker(token, "StepFun 返回了无效 JSON")
+            return
+        }
+        if (json.optString("type") == StepFunRealtimeProtocol.TYPE_AUDIO_DELTA) {
+            val delta = json.optString("delta")
+            val audio = runCatching { Base64.getDecoder().decode(delta) }.getOrNull()
+            if (audio != null && audio.isNotEmpty()) {
+                if (!audioActive) {
+                    audioActive = true
+                    updateSnapshot { it.copy(state = VoiceSessionState.SPEAKING) }
+                }
+                audioIo?.appendPlayback(audio)
+            }
+            resetIdleTimer()
+            return
+        }
+        when (val event = StepFunRealtimeProtocol.parseDownlinkEvent(text)) {
+            is StepFunDownlinkEvent.SessionCreated -> {
+                updateSnapshot { it.copy(sessionId = event.sessionId.ifBlank { it.sessionId }) }
+            }
+            is StepFunDownlinkEvent.SessionUpdated -> {
+                if (!audioIoStarted) startAudioIfNeeded(token)
+                updateSnapshot {
+                    it.copy(
+                        state = VoiceSessionState.LISTENING,
+                        statusDetail = "",
+                        sessionId = event.sessionId.ifBlank { it.sessionId }
+                    )
+                }
+                maybeSendGreeting()
+                resetIdleTimer()
+            }
+            StepFunDownlinkEvent.SpeechStarted -> {
+                audioIo?.clearPlayback()
+                val wasAudioActive = audioActive
+                if (wasAudioActive) {
+                    webSocket?.send(StepFunRealtimeProtocol.buildResponseCancelPayload())
+                }
+                audioActive = false
+                if (wasAudioActive) responseActive = false
+                updateSnapshot { it.copy(state = VoiceSessionState.LISTENING) }
+                resetIdleTimer()
+            }
+            StepFunDownlinkEvent.SpeechStopped -> resetIdleTimer()
+            is StepFunDownlinkEvent.AsrCompleted -> {
+                if (event.transcript.isNotBlank()) {
+                    updateSnapshot { it.copy(userText = event.transcript) }
+                }
+                resetIdleTimer()
+            }
+            is StepFunDownlinkEvent.AssistantTextDelta -> {
+                assistantDraftBuffer.append(event.delta)
+                updateSnapshot {
+                    it.copy(
+                        state = VoiceSessionState.SPEAKING,
+                        assistantText = assistantDraftBuffer.toString()
+                    )
+                }
+                resetIdleTimer()
+            }
+            is StepFunDownlinkEvent.AssistantTextDone -> {
+                val finalText = event.text.ifBlank { assistantDraftBuffer.toString() }
+                assistantDraftBuffer.setLength(0)
+                if (finalText.isNotBlank()) {
+                    updateSnapshot { it.copy(assistantText = finalText) }
+                }
+                resetIdleTimer()
+            }
+            is StepFunDownlinkEvent.AssistantAudioDone -> {
+                if (audioActive) {
+                    audioIo?.markPlaybackDone { onPlaybackDrained(token) }
+                } else {
+                    onPlaybackDrained(token)
+                }
+            }
+            is StepFunDownlinkEvent.ResponseStarted -> {
+                responseActive = true
+                resetIdleTimer()
+            }
+            is StepFunDownlinkEvent.FunctionCallsRequested -> handleFunctionCalls(token, event.items)
+            is StepFunDownlinkEvent.ResponseDone -> {
+                responseActive = false
+                if (event.calls.isNotEmpty()) handleFunctionCalls(token, event.calls)
+                onResponseFinished(token)
+            }
+            is StepFunDownlinkEvent.ErrorEvent -> {
+                handleEngineErrorOnWorker(token, formatFriendlyError(event.code, event.message))
+            }
+            is StepFunDownlinkEvent.Unknown -> Unit
+        }
+    }
+
+    private fun startAudioIfNeeded(token: Int) {
+        if (audioIoStarted || token != sessionToken.get()) return
+        val io = PcmAudioIo(
+            onFrame = { frame ->
+                val socket = webSocket ?: return@PcmAudioIo
+                socket.send(StepFunRealtimeProtocol.buildAudioAppendPayload(frame))
+            },
+            onAmplitude = { dispatchAmplitudeLevel(it) }
+        )
+        runCatching { io.start() }.onSuccess {
+            audioIo = io
+            audioIoStarted = true
+            FileLogger.i(TAG, "PCM audio IO started rate=${PcmAudioIo.SAMPLE_RATE} aec=${PcmAudioIo.isAecReady()}")
+        }.onFailure { error ->
+            handleEngineErrorOnWorker(token, "麦克风启动失败：${error.message}")
+        }
+    }
+
+    private fun maybeSendGreeting() {
+        val config = activeConfig ?: return
+        if (!config.enableGreeting || config.greetingText.isBlank()) return
+        responseActive = true
+        webSocket?.send(
+            StepFunRealtimeProtocol.buildResponseCreatePayload(
+                instructions = "请你原样无修改地输出下面的话：${config.greetingText}"
+            )
+        )
+        updateSnapshot { it.copy(assistantText = config.greetingText) }
+    }
+
+    private fun handleFunctionCalls(token: Int, calls: List<VoiceToolCallRequest>) {
+        val freshCalls = calls.filter { call ->
+            call.callId.isNotBlank() && call.callId !in executedCalls && call.callId !in pendingCalls
+        }
+        if (freshCalls.isEmpty()) return
+        freshCalls.forEach { pendingCalls[it.callId] = it }
+        updateSnapshot {
+            it.copy(state = VoiceSessionState.TOOL_EXECUTING, statusDetail = "正在执行指令…")
+        }
+        resetIdleTimer()
+        val ctx = appContext ?: return
+        val allowDoorLock = activeConfig?.allowDoorLockTool == true
+        toolExecutor.execute {
+            val executor = VoiceVehicleToolExecutor(BydVehicleControlBackend(ctx))
+            val outcomes = freshCalls.map { call ->
+                runCatching { executor.execute(call, allowDoorLock) }
+                    .getOrElse { error ->
+                        VoiceToolExecutionOutcome(
+                            output = VoiceToolCallOutput(
+                                callId = call.callId,
+                                resultText = JSONObject()
+                                    .put("ok", false)
+                                    .put("detail", "执行异常：${error.message ?: "unknown"}")
+                                    .toString()
+                            ),
+                            ok = false,
+                            badgeText = "执行异常"
+                        )
+                    }
+            }
+            workerHandler.post {
+                if (token != sessionToken.get()) return@post
+                outcomes.forEach { outcome ->
+                    executedCalls.add(outcome.output.callId)
+                    pendingCalls.remove(outcome.output.callId)
+                    webSocket?.send(StepFunRealtimeProtocol.buildToolOutputPayload(outcome.output))
+                }
+                val allOk = outcomes.all { it.ok }
+                val badgeText = outcomes.joinToString(" · ") { it.badgeText }
+                updateSnapshot {
+                    it.copy(
+                        toolBadgeText = badgeText,
+                        toolBadgeOk = allOk,
+                        statusDetail = if (allOk) "" else badgeText
+                    )
+                }
+                val shouldClose = outcomes.any { it.shouldCloseSessionAfterReply }
+                val postCloseActions = outcomes.mapNotNull { it.postCloseAction }
+                val shouldReleaseFocus = outcomes.any { it.shouldReleaseAudioFocusAfterReply }
+                val postReplyActions = outcomes.mapNotNull { it.postReplyAction }
+                if (shouldClose) {
+                    clearPendingPostReplyState()
+                    pendingCloseAfterReply = true
+                    pendingPostCloseActions.addAll(postCloseActions)
+                    pendingPostCloseActions.addAll(postReplyActions)
+                    mainHandler.removeCallbacks(fallbackCloseRunnable)
+                    mainHandler.postDelayed(fallbackCloseRunnable, END_SESSION_FALLBACK_MS)
+                } else if (shouldReleaseFocus || postReplyActions.isNotEmpty()) {
+                    pendingReleaseAudioFocusAfterReply = pendingReleaseAudioFocusAfterReply || shouldReleaseFocus
+                    pendingPostReplyActions.addAll(postReplyActions)
+                    workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+                    workerHandler.postDelayed(fallbackPostReplyRunnable, END_SESSION_FALLBACK_MS)
+                }
+                awaitingPostToolResponse = true
+                maybeStartPostToolResponse(token)
+            }
+        }
+    }
+
+    private fun onPlaybackDrained(token: Int) {
+        if (token != sessionToken.get()) return
+        audioActive = false
+        maybeStartPostToolResponse(token)
+        finishResponseIfReady(token)
+    }
+
+    private fun onResponseFinished(token: Int) {
+        if (token != sessionToken.get()) return
+        if (audioActive) return
+        maybeStartPostToolResponse(token)
+        finishResponseIfReady(token)
+    }
+
+    private fun maybeStartPostToolResponse(token: Int) {
+        if (token != sessionToken.get()) return
+        if (!awaitingPostToolResponse || responseActive || audioActive || pendingCalls.isNotEmpty()) return
+        awaitingPostToolResponse = false
+        responseActive = true
+        webSocket?.send(StepFunRealtimeProtocol.buildResponseCreatePayload())
+    }
+
+    private fun finishResponseIfReady(token: Int) {
+        if (token != sessionToken.get()) return
+        if (responseActive || audioActive || awaitingPostToolResponse || pendingCalls.isNotEmpty()) return
+        if (pendingCloseAfterReply) {
+            mainHandler.removeCallbacks(fallbackCloseRunnable)
+            mainHandler.postDelayed({
+                if (isTokenActive(token) && pendingCloseAfterReply) stopSession("对话已结束")
+            }, END_SESSION_AUDIO_DELAY_MS)
+        } else {
+            updateSnapshot { it.copy(state = VoiceSessionState.LISTENING, statusDetail = "") }
+            if (!postReplyScheduled &&
+                (pendingReleaseAudioFocusAfterReply || pendingPostReplyActions.isNotEmpty())
+            ) {
+                postReplyScheduled = true
+                val runnable = Runnable {
+                    pendingPostReplyRunnable = null
+                    if (isTokenActive(token) && !pendingCloseAfterReply) flushPendingPostReplyOnWorker(token)
+                }
+                pendingPostReplyRunnable = runnable
+                workerHandler.postDelayed(runnable, POST_REPLY_AUDIO_DELAY_MS)
+            }
+        }
+        resetIdleTimer()
+    }
+
+    private fun stopSessionOnWorker(token: Int, reason: String) {
+        if (token != sessionToken.get()) return
+        val postCloseActions = pendingPostCloseActions.toList()
+        cleanupInternal()
+        publishSnapshot(VoiceUiSnapshot(state = VoiceSessionState.IDLE, statusDetail = reason))
+        postCloseActions.forEach { action -> runCatching(action) }
+    }
+
+    private fun cleanupInternal() {
+        intentionalClose = true
+        mainHandler.removeCallbacks(idleTimeoutRunnable)
+        mainHandler.removeCallbacks(fallbackCloseRunnable)
+        workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+        pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingPostReplyRunnable = null
+        postReplyScheduled = false
+        runCatching { webSocket?.close(1000, "client_stop") }
+        webSocket = null
+        runCatching { audioIo?.stop() }
+        audioIo = null
+        audioIoStarted = false
+        abandonAudioFocus()
+        responseActive = false
+        audioActive = false
+        awaitingPostToolResponse = false
+        pendingCalls.clear()
+        pendingCloseAfterReply = false
+        pendingPostCloseActions.clear()
+        pendingReleaseAudioFocusAfterReply = false
+        pendingPostReplyActions.clear()
+    }
+
+    private fun handleEngineErrorOnWorker(token: Int, detail: String) {
+        if (token != sessionToken.get()) return
+        FileLogger.e(TAG, detail)
+        cleanupInternal()
+        publishSnapshot(VoiceUiSnapshot(state = VoiceSessionState.ERROR, statusDetail = detail))
+    }
+
+    private fun clearPendingPostReplyState() {
+        workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+        pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingPostReplyRunnable = null
+        postReplyScheduled = false
+    }
+
+    private fun flushPendingPostReplyOnWorker(token: Int) {
+        if (!isTokenActive(token)) return
+        postReplyScheduled = false
+        if (pendingReleaseAudioFocusAfterReply) {
+            abandonAudioFocus()
+            pendingReleaseAudioFocusAfterReply = false
+        }
+        val actions = pendingPostReplyActions.toList()
+        pendingPostReplyActions.clear()
+        actions.forEach { action -> runCatching(action) }
+    }
+
+    private fun requestAudioFocus(context: Context) {
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioManager = manager
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(attributes)
+            .build()
+        audioFocusRequest = request
+        manager.requestAudioFocus(request)
+    }
+
+    private fun abandonAudioFocus() {
+        val manager = audioManager ?: return
+        val request = audioFocusRequest ?: return
+        runCatching { manager.abandonAudioFocusRequest(request) }
+        audioFocusRequest = null
+    }
+
+    private fun resetIdleTimer() {
+        mainHandler.removeCallbacks(idleTimeoutRunnable)
+        val timeout = activeConfig?.clampedIdleTimeoutSeconds()
+            ?: VoiceAssistantConfig.DEFAULT_IDLE_TIMEOUT_SECONDS
+        mainHandler.postDelayed(idleTimeoutRunnable, timeout * 1000L)
+    }
+
+    private fun isTokenActive(token: Int): Boolean {
+        return token != 0 && token == sessionToken.get()
+    }
+
+    private fun formatFriendlyError(code: String, message: String): String {
+        val lower = message.lowercase()
+        return when {
+            lower.contains("api key") || lower.contains("unauthorized") || lower.contains("401") ->
+                "StepFun API Key 无效或已过期"
+            lower.contains("quota") || lower.contains("limit") || lower.contains("429") ->
+                "StepFun 额度不足或请求过于频繁"
+            lower.contains("timeout") -> "StepFun 请求超时，请重试"
+            message.isNotBlank() -> message
+            code.isNotBlank() -> "StepFun 错误：$code"
+            else -> "StepFun 语音服务异常"
+        }
+    }
+
+    private fun dispatchAmplitudeLevel(level: Float) {
+        if (amplitudeListeners.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        val last = lastAmplitudeDispatchAt.get()
+        if (now - last < AMPLITUDE_DISPATCH_INTERVAL_MS) return
+        if (!lastAmplitudeDispatchAt.compareAndSet(last, now)) return
+        amplitudeListeners.forEach { it.onAmplitude(level) }
+    }
+
+    private fun updateSnapshot(transform: (VoiceUiSnapshot) -> VoiceUiSnapshot) {
+        publishSnapshot(transform(currentSnapshot))
+    }
+
+    private fun publishSnapshot(snapshot: VoiceUiSnapshot) {
+        currentSnapshot = snapshot
+        listeners.forEach { it.onSnapshotChanged(snapshot) }
+    }
+}

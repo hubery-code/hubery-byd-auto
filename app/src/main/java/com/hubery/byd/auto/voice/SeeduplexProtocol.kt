@@ -64,7 +64,7 @@ object SeeduplexProtocol {
         customInstructions: String = ""
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("你是部署在比亚迪车机上的智能语音助手（由豆包全双工语音驱动）。")
+        sb.appendLine("你是部署在比亚迪车机上的智能语音助手。")
         sb.appendLine("回复必须简洁、自然、口语化，适合驾驶场景收听，不要使用 Markdown、列表符号或表情符号。")
         if (enableVehicleTools) {
             sb.appendLine()

@@ -143,7 +143,7 @@ object FloatVoiceBallManager {
             layoutParams = params
             isShowing = true
             lastRenderedState = null
-            updateState(DoubaoVoiceEngineManager.currentSnapshot.state)
+            updateState(VoiceEngineManager.currentSnapshot.state)
             FileLogger.i(TAG, "Floating voice ball shown x=$initialX y=$initialY edgeRight=$initialEdgeRight")
         } catch (error: Exception) {
             FileLogger.e(TAG, "Failed to show floating voice ball", error)
@@ -248,7 +248,7 @@ object FloatVoiceBallManager {
                         FloatVoiceAssistantManager.toggle(ctx)
                     } else if (isDragging) {
                         snapToNearestEdge(ctx, view, params, ballSizePx, edgeMarginPx)
-                    } else if (!DoubaoVoiceEngineManager.isSessionActive()) {
+                    } else if (!VoiceEngineManager.isSessionActive()) {
                         view.alpha = IDLE_ALPHA
                     }
                     true
@@ -293,7 +293,7 @@ object FloatVoiceBallManager {
             start()
         }
 
-        if (!DoubaoVoiceEngineManager.isSessionActive()) {
+        if (!VoiceEngineManager.isSessionActive()) {
             view.alpha = IDLE_ALPHA
         }
     }

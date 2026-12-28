@@ -22,10 +22,14 @@ import com.hubery.byd.auto.voice.FloatVoiceAssistantManager
 import com.hubery.byd.auto.voice.FloatVoiceBallManager
 import com.hubery.byd.auto.voice.VoiceAssistantConfig
 import com.hubery.byd.auto.voice.VoiceAssistantConfigStore
+import com.hubery.byd.auto.voice.VoiceEngineManager
+import com.hubery.byd.auto.voice.VoiceProvider
+import com.hubery.byd.auto.voice.VoicePreset
 import com.hubery.byd.auto.voice.VoiceSessionState
 import com.hubery.byd.auto.voice.VoiceUiSnapshot
 import com.hubery.byd.auto.voice.VoiceWaveStyle
 import com.hubery.byd.auto.voice.VoiceWaveView
+import com.hubery.byd.auto.voice.StepFunPreset
 
 class VoiceAssistantConfigActivity : BaseActivity() {
 
@@ -37,6 +41,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private lateinit var etApiKey: EditText
     private lateinit var btnToggleKeyVis: TextView
+    private lateinit var spProvider: Spinner
+    private lateinit var tvApiKeyLabel: TextView
+    private lateinit var rowStepFunPreset: View
+    private lateinit var spStepFunPreset: Spinner
+    private lateinit var tvStepFunPresetHint: TextView
+    private lateinit var rowQuic: View
     private lateinit var spVoicePreset: Spinner
     private lateinit var etVoiceId: EditText
     private lateinit var switchQuic: SwitchMaterial
@@ -60,9 +70,11 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private var keyVisible = false
     private var ignorePresetCallback = false
+    private var ignoreProviderCallback = false
+    private var ignoreStepFunPresetCallback = false
     private val idleTimeoutOptions = listOf(30, 60, 120, 180)
 
-    private val voiceStateListener = DoubaoVoiceEngineManager.StateListener { snapshot ->
+    private val voiceStateListener = VoiceEngineManager.StateListener { snapshot ->
         renderSessionDiag(snapshot)
     }
 
@@ -81,11 +93,11 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatuses()
-        DoubaoVoiceEngineManager.addListener(voiceStateListener)
+        VoiceEngineManager.addListener(voiceStateListener)
     }
 
     override fun onPause() {
-        DoubaoVoiceEngineManager.removeListener(voiceStateListener)
+        VoiceEngineManager.removeListener(voiceStateListener)
         super.onPause()
     }
 
@@ -98,6 +110,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
         etApiKey = findViewById(R.id.et_voice_api_key)
         btnToggleKeyVis = findViewById(R.id.btn_voice_toggle_key_vis)
+        spProvider = findViewById(R.id.sp_voice_provider)
+        tvApiKeyLabel = findViewById(R.id.tv_voice_api_key_label)
+        rowStepFunPreset = findViewById(R.id.row_stepfun_preset)
+        spStepFunPreset = findViewById(R.id.sp_stepfun_preset)
+        tvStepFunPresetHint = findViewById(R.id.tv_stepfun_preset_hint)
+        rowQuic = findViewById(R.id.row_voice_quic)
         spVoicePreset = findViewById(R.id.sp_voice_preset)
         etVoiceId = findViewById(R.id.et_voice_id)
         switchQuic = findViewById(R.id.switch_voice_quic)
@@ -123,16 +141,41 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun setupSpinners() {
-        val presetLabels = VoiceAssistantConfig.VOICE_PRESETS.map { it.label } + "自定义音色"
-        spVoicePreset.adapter = ArrayAdapter(
+        spProvider.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
-            presetLabels
+            VoiceProvider.entries.map { it.label }
         )
+        spProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (ignoreProviderCallback) return
+                val provider = VoiceProvider.entries.getOrNull(position) ?: return
+                loadConfigToUi(VoiceAssistantConfigStore.load(this@VoiceAssistantConfigActivity).copy(provider = provider))
+                refreshStatuses()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        spStepFunPreset.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            StepFunPreset.entries.map { it.label }
+        )
+        spStepFunPreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (ignoreStepFunPresetCallback) return
+                val preset = StepFunPreset.entries.getOrNull(position) ?: return
+                applyStepFunPresetToUi(preset)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
         spVoicePreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (ignorePresetCallback) return
-                val preset = VoiceAssistantConfig.VOICE_PRESETS.getOrNull(position) ?: return
+                val preset = voicePresets().getOrNull(position) ?: return
                 etVoiceId.setText(preset.id)
             }
 
@@ -163,21 +206,36 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun loadConfigToUi(config: VoiceAssistantConfig) {
-        etApiKey.setText(config.apiKey)
-        etVoiceId.setText(config.voiceId)
-        ignorePresetCallback = true
-        val presetIndex = VoiceAssistantConfig.VOICE_PRESETS.indexOfFirst { it.id == config.voiceId }
-        spVoicePreset.setSelection(
-            if (presetIndex >= 0) presetIndex else VoiceAssistantConfig.VOICE_PRESETS.size
-        )
-        ignorePresetCallback = false
+        ignoreProviderCallback = true
+        spProvider.setSelection(config.provider.ordinal)
+        ignoreProviderCallback = false
+
+        val isStepFun = config.provider == VoiceProvider.STEPFUN
+        rowStepFunPreset.visibility = if (isStepFun) View.VISIBLE else View.GONE
+        ignoreStepFunPresetCallback = true
+        spStepFunPreset.setSelection(config.stepFunPreset.ordinal)
+        ignoreStepFunPresetCallback = false
+        tvStepFunPresetHint.text = config.stepFunPreset.hint
+        val presets = if (isStepFun) config.stepFunPreset.voicePresets else VoiceAssistantConfig.VOICE_PRESETS
+        val voiceId = if (isStepFun) config.stepFunVoiceId else config.voiceId
+        etApiKey.setText(if (isStepFun) config.stepFunApiKey else config.apiKey)
+        tvApiKeyLabel.text = if (isStepFun) {
+            "StepFun API Key（留空则使用构建时 local.properties）"
+        } else {
+            "火山引擎 API Key（留空则使用构建时 local.properties）"
+        }
+        setVoicePresetList(voiceId, presets)
 
         switchQuic.isChecked = config.useQuicTransport
+        rowQuic.visibility = if (isStepFun) View.GONE else View.VISIBLE
+        etFrontierUrl.visibility = if (isStepFun) View.GONE else View.VISIBLE
         switchFloatingBall.isChecked = config.showFloatingBall
         spWaveStyle.setSelection(config.waveStyle.ordinal)
         previewWaveView.setWaveStyle(config.waveStyle)
-        etModel.setText(config.modelVersion)
-        etAddress.setText(config.dialogAddress)
+        etModel.setText(if (isStepFun) config.stepFunModel else config.modelVersion)
+        etModel.hint = if (isStepFun) VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL else VoiceAssistantConfig.DEFAULT_MODEL_VERSION
+        etAddress.setText(if (isStepFun) config.stepFunUrl else config.dialogAddress)
+        etAddress.hint = if (isStepFun) VoiceAssistantConfig.DEFAULT_STEPFUN_URL else VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
         etFrontierUrl.setText(config.frontierUrl)
 
         switchTools.isChecked = config.enableVehicleTools
@@ -195,18 +253,14 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         val timeout = idleTimeoutOptions.getOrElse(spIdleTimeout.selectedItemPosition) {
             VoiceAssistantConfig.DEFAULT_IDLE_TIMEOUT_SECONDS
         }
-        return VoiceAssistantConfig(
-            apiKey = etApiKey.text.toString().trim(),
-            dialogAddress = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS },
-            dialogUri = VoiceAssistantConfig.DEFAULT_DIALOG_URI,
-            frontierUrl = etFrontierUrl.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_FRONTIER_URL },
-            useQuicTransport = switchQuic.isChecked,
+        val stored = VoiceAssistantConfigStore.load(this)
+        val provider = VoiceProvider.entries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
+        val common = stored.copy(
+            provider = provider,
             showFloatingBall = switchFloatingBall.isChecked,
             waveStyle = VoiceWaveStyle.entries.getOrElse(spWaveStyle.selectedItemPosition) {
                 VoiceWaveStyle.AURORA_RIBBON
             },
-            modelVersion = etModel.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_MODEL_VERSION },
-            voiceId = etVoiceId.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_VOICE_ID },
             enableVehicleTools = switchTools.isChecked,
             allowDoorLockTool = switchDoorLock.isChecked,
             enableGreeting = switchGreeting.isChecked,
@@ -214,6 +268,79 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             idleTimeoutSeconds = timeout,
             customInstructions = etInstructions.text.toString().trim()
         )
+        return if (provider == VoiceProvider.STEPFUN) {
+            val selectedPreset = selectedStepFunPreset()
+            val model = etModel.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL }
+            val url = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_URL }
+            val voiceId = etVoiceId.text.toString().trim().ifEmpty {
+                selectedPreset.defaultVoiceId.ifBlank { VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID }
+            }
+            val effectivePreset = when {
+                selectedPreset == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
+                selectedPreset.matches(model, url) -> selectedPreset
+                else -> StepFunPreset.infer(model, url)
+            }
+            ignoreStepFunPresetCallback = true
+            spStepFunPreset.setSelection(effectivePreset.ordinal)
+            ignoreStepFunPresetCallback = false
+            tvStepFunPresetHint.text = effectivePreset.hint
+            setVoicePresetList(voiceId, effectivePreset.voicePresets)
+            common.copy(
+                stepFunApiKey = etApiKey.text.toString().trim(),
+                stepFunPreset = effectivePreset,
+                stepFunUrl = url,
+                stepFunModel = model,
+                stepFunVoiceId = voiceId
+            )
+        } else {
+            common.copy(
+                apiKey = etApiKey.text.toString().trim(),
+                dialogAddress = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS },
+                frontierUrl = etFrontierUrl.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_FRONTIER_URL },
+                useQuicTransport = switchQuic.isChecked,
+                modelVersion = etModel.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_MODEL_VERSION },
+                voiceId = etVoiceId.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_VOICE_ID }
+            )
+        }
+    }
+
+    private fun voicePresets(): List<VoicePreset> {
+        return if (selectedProvider() == VoiceProvider.STEPFUN) {
+            selectedStepFunPreset().voicePresets
+        } else {
+            VoiceAssistantConfig.VOICE_PRESETS
+        }
+    }
+
+    private fun selectedProvider(): VoiceProvider {
+        return VoiceProvider.entries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
+    }
+
+    private fun selectedStepFunPreset(): StepFunPreset {
+        return StepFunPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
+            ?: StepFunPreset.AUDIO_3_PAYG
+    }
+
+    private fun applyStepFunPresetToUi(preset: StepFunPreset) {
+        tvStepFunPresetHint.text = preset.hint
+        if (preset != StepFunPreset.CUSTOM) {
+            etModel.setText(preset.model)
+            etAddress.setText(preset.url)
+            etVoiceId.setText(preset.defaultVoiceId)
+        }
+        setVoicePresetList(etVoiceId.text.toString().trim(), preset.voicePresets)
+    }
+
+    private fun setVoicePresetList(voiceId: String, presets: List<VoicePreset>) {
+        spVoicePreset.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            presets.map { it.label } + "自定义音色"
+        )
+        ignorePresetCallback = true
+        val presetIndex = presets.indexOfFirst { it.id == voiceId }
+        spVoicePreset.setSelection(if (presetIndex >= 0) presetIndex else presets.size)
+        ignorePresetCallback = false
     }
 
     private fun bindActions() {
@@ -256,7 +383,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             VoiceAssistantConfigStore.save(this, cfg)
             FloatVoiceBallManager.setEnabled(this, cfg.showFloatingBall)
             FloatVoiceAssistantManager.applyWaveStyle(cfg.waveStyle)
-            if (cfg.effectiveApiKey().isEmpty()) {
+            val apiKey = if (cfg.provider == VoiceProvider.STEPFUN) {
+                cfg.effectiveStepFunApiKey()
+            } else {
+                cfg.effectiveApiKey()
+            }
+            if (apiKey.isEmpty()) {
                 Toast.makeText(this, R.string.voice_cfg_need_key_toast, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -265,13 +397,19 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun refreshStatuses() {
-        val envOk = DoubaoVoiceEngineManager.environmentPrepared
-        tvEnvStatus.text = if (envOk) {
-            "● Frontier 已就绪"
+        val provider = selectedProvider()
+        if (provider == VoiceProvider.STEPFUN) {
+            tvEnvStatus.text = "● ${selectedStepFunPreset().shortLabel}"
+            applyBadgeStyle(tvEnvStatus, true)
         } else {
-            "● Frontier 未就绪(${DoubaoVoiceEngineManager.environmentErrorCode ?: "-"})"
+            val envOk = DoubaoVoiceEngineManager.environmentPrepared
+            tvEnvStatus.text = if (envOk) {
+                "● Frontier 已就绪"
+            } else {
+                "● Frontier 未就绪(${DoubaoVoiceEngineManager.environmentErrorCode ?: "-"})"
+            }
+            applyBadgeStyle(tvEnvStatus, envOk)
         }
-        applyBadgeStyle(tvEnvStatus, envOk)
 
         val micOk = ContextCompat.checkSelfPermission(
             this,
@@ -281,15 +419,20 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         applyBadgeStyle(tvMicStatus, micOk)
         btnRequestMic.visibility = if (micOk) View.GONE else View.VISIBLE
 
-        val aecOk = DoubaoVoiceEngineManager.isAecModelReady(this)
-        tvAecStatus.text = if (aecOk) "● AEC 模型已就绪" else "● AEC 模型缺失"
+        val aecOk = VoiceEngineManager.isAecModelReady(this)
+        tvAecStatus.text = if (aecOk) {
+            if (provider == VoiceProvider.STEPFUN) "● 系统 AEC 已就绪" else "● AEC 模型已就绪"
+        } else {
+            if (provider == VoiceProvider.STEPFUN) "● 系统 AEC 不可用" else "● AEC 模型缺失"
+        }
         applyBadgeStyle(tvAecStatus, aecOk)
 
-        renderSessionDiag(DoubaoVoiceEngineManager.currentSnapshot)
+        renderSessionDiag(VoiceEngineManager.currentSnapshot)
     }
 
     private fun renderSessionDiag(snapshot: VoiceUiSnapshot) {
-        val logId = snapshot.logId.ifEmpty { DoubaoVoiceEngineManager.lastLogId }.ifEmpty { "暂无" }
+        val fallbackLogId = if (selectedProvider() == VoiceProvider.DOUBAO) DoubaoVoiceEngineManager.lastLogId else ""
+        val logId = snapshot.logId.ifBlank { fallbackLogId }.ifBlank { "暂无" }
         val detail = snapshot.statusDetail.ifEmpty { "无" }
         tvSessionDiag.text = "当前状态：${snapshot.state} · 详情：$detail · 最近 log_id：$logId"
     }
