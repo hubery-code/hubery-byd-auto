@@ -73,7 +73,7 @@ class MainActivity : BaseActivity() {
         bindViews()
         bindActions()
         refreshHomeState()
-        NavBarRecoveryManager.ensureNavBarShown(this)
+        NavBarRecoveryManager.ensureAccessibilityService(this)
         val autoShowGuide = maybeAutoShowSetupGuide()
         if (isBydCarEnvironment()) {
             // 车机环境下优先等待本地 ADB 完成静默授权，再检查是否仍有缺失权限需要弹窗兜底
@@ -182,7 +182,7 @@ class MainActivity : BaseActivity() {
         prefs.edit().putBoolean("nav_bar_enabled", enable).apply()
 
         if (enable) {
-            NavBarRecoveryManager.ensureNavBarShown(this)
+            NavBarRecoveryManager.ensureAccessibilityService(this)
             Toast.makeText(this, "自定义导航栏已开启", Toast.LENGTH_SHORT).show()
         } else {
             FloatNavBarManager.hide()

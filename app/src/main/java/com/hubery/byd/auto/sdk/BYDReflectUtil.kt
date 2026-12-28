@@ -3,7 +3,6 @@ package com.hubery.byd.auto.sdk
 import android.content.Context
 import com.hubery.byd.auto.FakeContext
 import com.hubery.byd.auto.util.FileLogger
-import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
@@ -36,6 +35,7 @@ object BYDReflectUtil {
     private val missingListenerClasses = ConcurrentHashMap.newKeySet<String>()
     private val listenerMethods = ConcurrentHashMap<Class<*>, ConcurrentHashMap<Class<*>, Method>>()
     private val reportedMethodFailures = ConcurrentHashMap.newKeySet<Method>()
+    private val reportedDeviceFailures = ConcurrentHashMap.newKeySet<String>()
 
     private val listenerClassNames = arrayOf(
         "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
@@ -102,6 +102,7 @@ object BYDReflectUtil {
     /** 获取 BYDAutoDevice 实例，并在新旧包名之间回退。 */
     @JvmStatic
     fun getDeviceInstance(context: Context, className: String): Any? {
+        val attemptedPaths = mutableListOf(className)
         tryGetInstance(context, className)?.let { instance ->
             FileLogger.i(TAG, "BYD device ready via $className")
             return instance
@@ -115,13 +116,17 @@ object BYDReflectUtil {
             else -> null
         }
         altPath?.let { path ->
+            attemptedPaths += path
             tryGetInstance(context, path)?.let { instance ->
                 FileLogger.i(TAG, "BYD device ready via $path")
                 return instance
             }
         }
 
-        FileLogger.e(TAG, "BYD device unavailable: $className")
+        val failureKey = "unavailable:${attemptedPaths.joinToString()}"
+        if (reportedDeviceFailures.add(failureKey)) {
+            FileLogger.e(TAG, "BYD device unavailable; attempted=${attemptedPaths.joinToString()}")
+        }
         return null
     }
 
@@ -134,7 +139,15 @@ object BYDReflectUtil {
         } catch (_: ClassNotFoundException) {
             null
         } catch (error: Exception) {
-            FileLogger.e(TAG, "Failed to create BYD device from $className", error)
+            val cause = rootCause(error)
+            if (cause is SecurityException) {
+                BYDPermissionState.markDenied("$className.getInstance")
+            } else {
+                val failureKey = "$className:${cause.javaClass.simpleName}"
+                if (reportedDeviceFailures.add(failureKey)) {
+                    FileLogger.e(TAG, "Failed to create BYD device from $className", cause)
+                }
+            }
             null
         }
     }
@@ -195,11 +208,21 @@ object BYDReflectUtil {
     }
 
     private fun reportMethodFailure(method: Method, error: Exception): Int {
-        if (reportedMethodFailures.add(method)) {
-            val cause = if (error is InvocationTargetException) error.cause ?: error else error
+        val cause = rootCause(error)
+        if (cause is SecurityException) {
+            BYDPermissionState.markDenied("${method.declaringClass.name}.${method.name}")
+        } else if (reportedMethodFailures.add(method)) {
             FileLogger.e(TAG, "BYD method failed: ${method.declaringClass.name}.${method.name}", cause)
         }
         return -1
+    }
+
+    private fun rootCause(error: Throwable): Throwable {
+        var current = error
+        while (current.cause != null && current.cause !== current) {
+            current = current.cause!!
+        }
+        return current
     }
 
     /** 注册监听器，返回是否确实注册成功。 */
@@ -229,7 +252,11 @@ object BYDReflectUtil {
             method.invoke(target, listener)
             true
         } catch (error: Exception) {
-            FileLogger.d(TAG, "Listener registration rejected: $listenerClassName (${error.javaClass.simpleName})")
+            if (rootCause(error) is SecurityException) {
+                BYDPermissionState.markDenied("${target.javaClass.name}.registerListener")
+            } else {
+                FileLogger.d(TAG, "Listener registration rejected: $listenerClassName (${error.javaClass.simpleName})")
+            }
             false
         }
     }

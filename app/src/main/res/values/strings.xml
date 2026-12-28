@@ -264,6 +264,7 @@
     <string name="car_tools_back">返回设置</string>
     <string name="car_tools_title">车机系统工具</string>
     <string name="car_tools_subtitle">本地 ADB 底层诊断、免 Root 权限保活与应用管理</string>
+    <string name="byd_permission_denied_warning">当前车型系统限制了 BYD 车控权限，车控不可用。请重启应用后重试；若仍不可用，需要车型系统授权。</string>
     <string name="car_tools_adb_checking">● 正在检测本地 ADB</string>
     <string name="car_tools_adb_connected">● 本地 ADB 已连接 (:%1$d)</string>
     <string name="car_tools_adb_disconnected">● 本地 ADB 未连接</string>

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import com.hubery.byd.auto.service.NavBarAccessibilityService
+import com.hubery.byd.auto.sdk.BYDPermissionState
 import com.hubery.byd.auto.util.FileLogger
 import com.hubery.byd.auto.adb.LocalAdbClient
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,7 @@ object PermissionAutoGrantManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
     private val backgroundHardened = AtomicBoolean(false)
+    private val bydGrantAttempted = AtomicBoolean(false)
     private val pendingCallbacks = mutableListOf<Callback>()
 
     data class GrantResult(
@@ -127,6 +129,15 @@ object PermissionAutoGrantManager {
                     }
                 }
 
+                val shouldAttemptBydGrants = forceReapplyAll || bydGrantAttempted.compareAndSet(false, true)
+                if (shouldAttemptBydGrants) {
+                    val succeeded = grantBydPermissions(appContext, adbCmd, forceReapplyAll)
+                    bydGrantAttempted.set(true)
+                    if (succeeded > 0) {
+                        BYDPermissionState.clear()
+                    }
+                }
+
                 // 2. 授予悬浮窗、未知来源安装、后台保活 AppOps 与 Doze 白名单
                 val unknownInstallBefore = isUnknownInstallReady(appContext)
                 val shouldApplyHardening = forceReapplyAll ||
@@ -192,32 +203,12 @@ object PermissionAutoGrantManager {
                             "settings put secure enabled_accessibility_services $servicesToSet",
                             "accessibility add"
                         )
-                        failedCommands += runCommand(
-                            adbCmd,
-                            "settings put secure accessibility_enabled 0",
-                            "accessibility disable"
-                        )
-                        Thread.sleep(200)
-                        failedCommands += runCommand(
-                            adbCmd,
-                            "settings put secure accessibility_enabled 1",
-                            "accessibility enable"
-                        )
+                        failedCommands += ensureAccessibilityEnabled(appContext, adbCmd)
                         FileLogger.i(TAG, "Service added/re-added to settings")
                     } else {
-                        // 已在设置里且不需要 forceToggle，确保 accessibility_enabled=1 即可
-                        failedCommands += runCommand(
-                            adbCmd,
-                            "settings put secure accessibility_enabled 0",
-                            "accessibility disable"
-                        )
-                        Thread.sleep(200)
-                        failedCommands += runCommand(
-                            adbCmd,
-                            "settings put secure accessibility_enabled 1",
-                            "accessibility enable"
-                        )
-                        FileLogger.i(TAG, "Service already in settings, ensured accessibility_enabled=1")
+                        // 只在全局无障碍关闭时打开它，避免反复 0/1 影响其他无障碍服务。
+                        failedCommands += ensureAccessibilityEnabled(appContext, adbCmd)
+                        FileLogger.i(TAG, "Service already in settings, ensured accessibility_enabled=1 if needed")
                     }
                 }
 
@@ -263,6 +254,56 @@ object PermissionAutoGrantManager {
                 }
             }
         }
+    }
+
+    private fun grantBydPermissions(
+        context: Context,
+        adbCmd: LocalAdbClient,
+        forceReapplyAll: Boolean
+    ): Int {
+        var attempted = 0
+        var succeeded = 0
+        val failed = mutableListOf<String>()
+        for ((permission, command) in PermissionAutoGrantShell.buildBydPermissionGrantEntries(PACKAGE_NAME)) {
+            if (!forceReapplyAll &&
+                context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+            ) {
+                succeeded++
+                continue
+            }
+            attempted++
+            val output = try {
+                adbCmd.exec(command)
+            } catch (_: Exception) {
+                "exception"
+            }
+            if (PermissionAutoGrantShell.isCommandOutputFailure(output)) {
+                failed += permission
+            } else {
+                succeeded++
+            }
+        }
+        FileLogger.i(
+            TAG,
+            "BYD permission grants finished: attempted=$attempted, succeeded=$succeeded, " +
+                "failed=${failed.size}" +
+                if (failed.isEmpty()) "" else "; failedPermissions=${failed.joinToString()}"
+        )
+        return succeeded
+    }
+
+    private fun ensureAccessibilityEnabled(context: Context, adbCmd: LocalAdbClient): Int {
+        val enabled = Settings.Secure.getInt(
+            context.contentResolver,
+            "accessibility_enabled",
+            0
+        )
+        if (enabled == 1) return 0
+        return runCommand(
+            adbCmd,
+            "settings put secure accessibility_enabled 1",
+            "accessibility enable"
+        )
     }
 
     private fun runCommand(adbCmd: LocalAdbClient, command: String, label: String): Int {

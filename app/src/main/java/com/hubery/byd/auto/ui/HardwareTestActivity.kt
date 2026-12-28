@@ -7,12 +7,17 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.hubery.byd.auto.R
+import com.hubery.byd.auto.sdk.BYDPermissionState
 import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoDoorLockDevice
 import com.hubery.byd.auto.sdk.BYDAutoLightDevice
 import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
 import com.hubery.byd.auto.sdk.BYDAutoTyreDevice
 import com.hubery.byd.auto.util.FileLogger
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class HardwareTestActivity : AppCompatActivity() {
     private lateinit var ac: BYDAutoAcDevice
@@ -21,6 +26,7 @@ class HardwareTestActivity : AppCompatActivity() {
     private lateinit var setting: BYDAutoSettingDevice
     private lateinit var tyre: BYDAutoTyreDevice
     private lateinit var statusText: TextView
+    private lateinit var permissionWarning: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +44,20 @@ class HardwareTestActivity : AppCompatActivity() {
         }
         scroll.addView(layout)
         setContentView(scroll)
+
+        permissionWarning = TextView(this).apply {
+            text = getString(R.string.byd_permission_denied_warning)
+            textSize = 14f
+            setTextColor(0xFFFFC66D.toInt())
+            setPadding(0, 0, 0, 24)
+            visibility = android.view.View.GONE
+        }
+        layout.addView(permissionWarning)
+        lifecycleScope.launch {
+            BYDPermissionState.denied.collect { denied ->
+                permissionWarning.visibility = if (denied) android.view.View.VISIBLE else android.view.View.GONE
+            }
+        }
 
         statusText = TextView(this).apply {
             textSize = 14f

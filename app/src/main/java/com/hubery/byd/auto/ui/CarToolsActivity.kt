@@ -26,10 +26,12 @@ import com.hubery.byd.auto.manager.AppFreezeShell
 import com.hubery.byd.auto.manager.BydSettingsLauncher
 import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.manager.SetupStatusChecker
+import com.hubery.byd.auto.sdk.BYDPermissionState
 import com.hubery.byd.auto.util.FileLogger
 import com.hubery.byd.auto.util.VehicleSystemInfo
 import com.hubery.byd.auto.adb.LocalAdbClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,6 +46,7 @@ data class FreezeAppItem(
 class CarToolsActivity : BaseActivity() {
 
     private lateinit var tvAdbStatus: TextView
+    private lateinit var tvBydPermissionWarning: TextView
     private lateinit var tvSpecDilink: TextView
     private lateinit var tvSpecMcu: TextView
     private lateinit var tvSpecSoc: TextView
@@ -80,11 +83,17 @@ class CarToolsActivity : BaseActivity() {
         bindViews()
         bindActions()
         configureRecyclerView()
+        lifecycleScope.launch {
+            BYDPermissionState.denied.collect { denied ->
+                tvBydPermissionWarning.visibility = if (denied) View.VISIBLE else View.GONE
+            }
+        }
         refreshAllState()
     }
 
     private fun bindViews() {
         tvAdbStatus = findViewById(R.id.tv_adb_status)
+        tvBydPermissionWarning = findViewById(R.id.tv_byd_permission_warning)
         tvSpecDilink = findViewById(R.id.tv_spec_dilink)
         tvSpecMcu = findViewById(R.id.tv_spec_mcu)
         tvSpecSoc = findViewById(R.id.tv_spec_soc)

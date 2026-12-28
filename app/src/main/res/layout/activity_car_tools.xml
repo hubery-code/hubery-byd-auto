@@ -65,6 +65,18 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/tv_byd_permission_warning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_cockpit_card_maint"
+            android:padding="12dp"
+            android:text="@string/byd_permission_denied_warning"
+            android:textColor="@color/cockpit_amber_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- Main Split Area -->
         <LinearLayout
             android:layout_width="match_parent"

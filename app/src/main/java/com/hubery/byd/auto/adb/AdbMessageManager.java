@@ -2,8 +2,10 @@ package com.hubery.byd.auto.adb;
 
 import com.hubery.byd.auto.adb.AdbProtocol;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Iterator;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.SynchronousQueue;
@@ -13,16 +15,22 @@ import java.util.concurrent.TimeUnit;
 class AdbMessageManager {
     private AdbConnection conn;
     private ExecutorService executorService;
-    private HashMap<Integer, AdbStream> openStreams = new HashMap<>();
+    private final ConcurrentMap<Integer, AdbStream> openStreams = new ConcurrentHashMap<>();
     private LinkedBlockingQueue<AdbProtocol.AdbMessage> msgQueue = new LinkedBlockingQueue<>();
 
     public AdbMessageManager(AdbConnection adbConnection) {
+        this(adbConnection, true);
+    }
+
+    AdbMessageManager(AdbConnection adbConnection, boolean startMessageHandlers) {
         this.conn = adbConnection;
         ThreadPoolExecutor threadPoolExecutor = new ThreadPoolExecutor(5, Integer.MAX_VALUE, 0L, TimeUnit.MILLISECONDS, new SynchronousQueue());
         this.executorService = threadPoolExecutor;
-        threadPoolExecutor.execute(getMessageHandler());
-        this.executorService.execute(getMessageHandler());
-        this.executorService.execute(getMessageHandler());
+        if (startMessageHandlers) {
+            threadPoolExecutor.execute(getMessageHandler());
+            this.executorService.execute(getMessageHandler());
+            this.executorService.execute(getMessageHandler());
+        }
     }
 
     private Runnable getMessageHandler() {
@@ -111,14 +119,15 @@ class AdbMessageManager {
     }
 
     public void cleanupStreams() {
-        Iterator<AdbStream> it = this.openStreams.values().iterator();
-        while (it.hasNext()) {
+        List<AdbStream> streams = new ArrayList<>(this.openStreams.values());
+        for (AdbStream stream : streams) {
             try {
-                it.next().close();
+                stream.close();
             } catch (IOException unused) {
+            } finally {
+                this.openStreams.remove(stream.getLocalId(), stream);
             }
         }
-        this.openStreams.clear();
     }
 
     public void pushMessage(AdbProtocol.AdbMessage adbMessage) {

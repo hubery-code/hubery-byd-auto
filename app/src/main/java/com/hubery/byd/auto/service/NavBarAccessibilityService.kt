@@ -19,6 +19,7 @@ import com.hubery.byd.auto.util.FileLogger
 class NavBarAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var receiverRegistered = false
 
     private val actionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -72,28 +73,37 @@ class NavBarAccessibilityService : AccessibilityService() {
             FileLogger.i(TAG, "Accessibility key filter flags=${info.flags}")
         }
 
-        val filter = IntentFilter().apply {
-            addAction(ACTION_PERFORM_BACK)
-            addAction(ACTION_PERFORM_HOME)
-            addAction(ACTION_PERFORM_RECENTS)
-            addAction(ACTION_PERFORM_SPLIT_SCREEN)
-            addAction(ACTION_PERFORM_LOCK_SCREEN)
-            addAction(ACTION_SHOW_NAV_BAR)
-            addAction(ACTION_HIDE_NAV_BAR)
+        restoreConnectedState()
+    }
+
+    private fun restoreConnectedState() {
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(ACTION_PERFORM_BACK)
+                addAction(ACTION_PERFORM_HOME)
+                addAction(ACTION_PERFORM_RECENTS)
+                addAction(ACTION_PERFORM_SPLIT_SCREEN)
+                addAction(ACTION_PERFORM_LOCK_SCREEN)
+                addAction(ACTION_SHOW_NAV_BAR)
+                addAction(ACTION_HIDE_NAV_BAR)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                actionReceiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            receiverRegistered = true
         }
-        androidx.core.content.ContextCompat.registerReceiver(
-            this,
-            actionReceiver,
-            filter,
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-        )
 
         isRunning = true
         com.hubery.byd.auto.manager.NavBarRecoveryManager.onAccessibilityServiceConnected(this)
         com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceConnected(this)
         PanoramaKeyManager.onServiceConnected(this)
+        showNavBarIfEnabled()
+    }
 
-        // 直接检查 prefs 并显示导航栏，不再延迟
+    private fun showNavBarIfEnabled() {
         val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("nav_bar_enabled", true)
         FileLogger.i(TAG, "nav_bar_enabled=$enabled, isRunning=$isRunning")
@@ -136,31 +146,41 @@ class NavBarAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         FileLogger.i(TAG, "onInterrupt called")
-        isRunning = false
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         FileLogger.i(TAG, "onUnbind called")
-        return super.onUnbind(intent)
+        releaseConnectedState()
+        return true
     }
 
     override fun onRebind(intent: Intent?) {
         FileLogger.i(TAG, "onRebind called")
         super.onRebind(intent)
+        instance = this
+        restoreConnectedState()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         FileLogger.i(TAG, "onDestroy called")
-        try {
-            unregisterReceiver(actionReceiver)
-        } catch (_: Exception) {}
-        PanoramaKeyManager.onServiceDestroyed()
-        com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceDestroyed(this)
+        releaseConnectedState()
+    }
+
+    private fun releaseConnectedState() {
         isRunning = false
-        if (instance == this) {
+        if (instance === this) {
             instance = null
         }
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(actionReceiver)
+            } catch (_: Exception) {}
+            receiverRegistered = false
+        }
+        FloatNavBarManager.hide()
+        PanoramaKeyManager.onServiceDestroyed()
+        com.hubery.byd.auto.manager.RotationManager.onAccessibilityServiceDestroyed(this)
     }
 
     companion object {

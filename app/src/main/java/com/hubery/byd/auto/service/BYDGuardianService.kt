@@ -7,7 +7,6 @@ import android.os.IBinder
 import android.os.Looper
 import com.hubery.byd.auto.manager.NavBarRecoveryManager
 import com.hubery.byd.auto.util.FileLogger
-import com.hubery.byd.auto.adb.LocalAdbClient
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -16,12 +15,9 @@ class BYDGuardianService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val checkInProgress = AtomicBoolean(false)
-    private var currentRetryCount = 0
 
-    // force-toggle 失败后的退避时长：避免对处于 Binding 卡死状态的服务持续搅动设置
-    private var forceToggleBackoffMs = MIN_BACKOFF_MS
-    // 本地 ADB 不可用时的退避：避免在未开启 ADB 的车机上每 3 秒重试连接
-    private var adbUnavailableBackoffMs = MIN_ADB_BACKOFF_MS
+    // 恢复失败后的退避时长：具体 force-toggle 与重启预算仍由 RecoveryManager 统一控制。
+    private var recoveryRetryBackoffMs = MIN_BACKOFF_MS
     private var destroyed = false
 
     private val checkRunnable = Runnable { runGuardianCheck() }
@@ -76,18 +72,13 @@ class BYDGuardianService : Service() {
      */
     private fun performPeriodicTaskBlocking(): Long {
         if (NavBarAccessibilityService.isRunning) {
-            if (currentRetryCount > 0) {
-                FileLogger.i(TAG, "Accessibility is running normally. Resetting retry count.")
-                currentRetryCount = 0
-            }
-            adbUnavailableBackoffMs = MIN_ADB_BACKOFF_MS
-            forceToggleBackoffMs = MIN_BACKOFF_MS
+            recoveryRetryBackoffMs = MIN_BACKOFF_MS
             return CHECK_INTERVAL_MS
         }
 
         if (NavBarRecoveryManager.isRecoveryActive()) {
             FileLogger.d(TAG, "NavBarRecoveryManager recovery active; skipping guardian check")
-            return CHECK_INTERVAL_MS
+            return MIN_BACKOFF_MS
         }
 
         if (NavBarRecoveryManager.isInGiveUpWindow(applicationContext)) {
@@ -95,53 +86,11 @@ class BYDGuardianService : Service() {
             return MIN_BACKOFF_MS
         }
 
-        val adbCmd = LocalAdbClient.getInstance(applicationContext)
-        val isAdbReady = try {
-            adbCmd.generateConnection()
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "Local ADB connection check failed", e)
-            false
-        }
-
-        if (!isAdbReady) {
-            adbUnavailableBackoffMs = minOf(adbUnavailableBackoffMs * 2, MAX_ADB_BACKOFF_MS)
-            FileLogger.w(
-                TAG,
-                "Local ADB unavailable; accessibility recovery paused for ${adbUnavailableBackoffMs}ms"
-            )
-            return adbUnavailableBackoffMs
-        }
-        adbUnavailableBackoffMs = MIN_ADB_BACKOFF_MS
-
-        currentRetryCount++
-        FileLogger.w(TAG, "Accessibility not running! Retry count: $currentRetryCount")
-
-        if (currentRetryCount >= 3) {
-            // 统一委托给 NavBarRecoveryManager 处理 force-toggle、独立 shell 重启和预算控制，
-            // 避免 Guardian 与 RecoveryManager 并发搅动无障碍设置。
-            FileLogger.e(TAG, "Accessibility failed 3 times, delegating recovery to NavBarRecoveryManager")
-            mainHandler.post {
-                NavBarRecoveryManager.ensureNavBarShown(applicationContext)
-            }
-            // 不要立刻把计数清零再从头累积，否则等于每 9 秒就触发一轮，
-            // 会让处于 Binding 卡死状态的服务永远起不来。改为退避后再试。
-            currentRetryCount = 0
-            forceToggleBackoffMs = minOf(
-                (forceToggleBackoffMs * 2).coerceAtLeast(MIN_BACKOFF_MS),
-                MAX_BACKOFF_MS
-            )
-            return forceToggleBackoffMs
-        }
-
-        FileLogger.d(TAG, "Attempting normal accessibility toggle via ADB...")
-        try {
-            adbCmd.exec("settings put secure accessibility_enabled 0")
-            Thread.sleep(200)
-            adbCmd.exec("settings put secure accessibility_enabled 1")
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "Accessibility toggle failed", e)
-        }
-        return CHECK_INTERVAL_MS
+        FileLogger.w(TAG, "Accessibility not running; requesting unified service recovery")
+        NavBarRecoveryManager.ensureAccessibilityService(applicationContext)
+        val delayMs = recoveryRetryBackoffMs
+        recoveryRetryBackoffMs = minOf(delayMs * 2, MAX_BACKOFF_MS)
+        return delayMs
     }
 
     private fun startForegroundService() {
@@ -199,8 +148,6 @@ class BYDGuardianService : Service() {
         private const val TAG = "BYDGuardianService"
         private const val INITIAL_DELAY_MS = 15_000L
         private const val CHECK_INTERVAL_MS = 3_000L
-        private const val MIN_ADB_BACKOFF_MS = 15_000L
-        private const val MAX_ADB_BACKOFF_MS = 120_000L
         private const val MIN_BACKOFF_MS = 30_000L
         private const val MAX_BACKOFF_MS = 300_000L
     }

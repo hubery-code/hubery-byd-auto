@@ -1,6 +1,7 @@
 package com.hubery.byd.auto.manager
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,5 +73,27 @@ class PermissionAutoGrantShellTest {
                 "Failure [not a changeable permission type]"
             )
         )
+    }
+
+    @Test
+    fun `byd grants include critical vehicle permissions`() {
+        val permissions = PermissionAutoGrantShell.buildBydPermissionGrantEntries(pkg)
+            .map { it.first }
+            .toSet()
+
+        assertTrue(permissions.contains("android.permission.BYDAUTO_ENGINE_GET"))
+        assertTrue(permissions.contains("android.permission.BYDAUTO_ENGINE_SET"))
+        assertTrue(permissions.contains("android.permission.BYDAUTO_TYRE_GET"))
+        assertTrue(permissions.contains("android.permission.BYDAUTO_TYRE_SET"))
+        assertTrue(permissions.contains("android.permission.BYDAUTO_PM2P5_GET"))
+        assertTrue(permissions.contains("android.permission.BYDAUTO_PM2P5_SET"))
+        assertEquals(85, permissions.size)
+    }
+
+    @Test
+    fun `byd grant commands use validated package name`() {
+        val commands = PermissionAutoGrantShell.buildBydPermissionGrants(pkg)
+
+        assertTrue(commands.all { it.startsWith("pm grant $pkg android.permission.BYDAUTO_") })
     }
 }

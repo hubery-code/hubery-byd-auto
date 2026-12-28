@@ -272,10 +272,14 @@ object SeeduplexProtocol {
                 TYPE_ERROR -> {
                     val errorObj = json.optJSONObject("error")
                     val code = errorObj?.optString("code")
+                        ?.ifEmpty { json.optString("err_code") }
+                        ?.ifEmpty { json.optString("errCode") }
                         ?.ifEmpty { json.optString("status_code") }
                         ?.ifEmpty { json.optString("code") }
                         .orEmpty()
                     val message = errorObj?.optString("message")
+                        ?.ifEmpty { json.optString("err_msg") }
+                        ?.ifEmpty { json.optString("errMsg") }
                         ?.ifEmpty { json.optString("message") }
                         ?.ifEmpty { payload.take(180) }
                         ?: payload.take(180)

@@ -591,8 +591,8 @@ object DoubaoVoiceEngineManager {
                 }
             }
             SpeechEngineDefines.MESSAGE_TYPE_ENGINE_ERROR -> {
-                FileLogger.e(TAG, "Callback ENGINE_ERROR payload=$payload")
-                handleEngineErrorOnWorker(token, formatFriendlyError("", payload))
+                FileLogger.e(TAG, "Callback ENGINE_ERROR payload=${payload.take(500)}")
+                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format("", payload))
             }
             SpeechEngineDefines.MESSAGE_TYPE_DIALOG_DOWNLINK_EVENT -> {
                 handleDownlinkEventOnWorker(token, payload)
@@ -722,7 +722,7 @@ object DoubaoVoiceEngineManager {
             }
             is SeeduplexDownlinkEvent.ErrorEvent -> {
                 FileLogger.e(TAG, "Downlink error code=${event.code} msg=${event.message}")
-                handleEngineErrorOnWorker(token, formatFriendlyError(event.code, event.message))
+                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(event.code, event.message))
             }
             is SeeduplexDownlinkEvent.SessionUpdated,
             is SeeduplexDownlinkEvent.ResponseDone,
@@ -911,23 +911,6 @@ object DoubaoVoiceEngineManager {
 
     private fun isTokenActive(token: Int): Boolean {
         return token != 0 && token == sessionToken.get()
-    }
-
-    private fun formatFriendlyError(code: String, message: String): String {
-        val lower = message.lowercase()
-        return when {
-            code.startsWith("401") || lower.contains("auth") || lower.contains("api key") ->
-                "API Key 鉴权失败，请检查密钥"
-            lower.contains("invalid_speaker") || lower.contains("invalidspeaker") ->
-                "音色 ID 无效，请在设置中更换音色"
-            lower.contains("exceededconcurrent") ->
-                "并发会话数超限，请稍后重试"
-            lower.contains("timeout") ->
-                "语音服务连接超时，请检查网络"
-            code.isNotEmpty() ->
-                "服务错误($code)：${message.take(60)}"
-            else -> message.take(80).ifEmpty { "语音连接失败" }
-        }
     }
 
     private fun updateSnapshot(transform: (VoiceUiSnapshot) -> VoiceUiSnapshot) {

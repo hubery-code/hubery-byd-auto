@@ -246,14 +246,15 @@ object StepFunVoiceEngineManager {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (token != sessionToken.get() || intentionalClose) return
                 workerHandler.post {
-                    handleEngineErrorOnWorker(token, "StepFun 连接失败：${t.message ?: "unknown"}")
+                    val detail = VoiceErrorFormatter.format(response?.code?.toString(), t.message)
+                    handleEngineErrorOnWorker(token, detail)
                 }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (token != sessionToken.get() || intentionalClose) return
                 workerHandler.post {
-                    handleEngineErrorOnWorker(token, "StepFun 会话已关闭：$reason")
+                    handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(code.toString(), reason))
                 }
             }
         }
@@ -348,7 +349,7 @@ object StepFunVoiceEngineManager {
                 onResponseFinished(token)
             }
             is StepFunDownlinkEvent.ErrorEvent -> {
-                handleEngineErrorOnWorker(token, formatFriendlyError(event.code, event.message))
+                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(event.code, event.message))
             }
             is StepFunDownlinkEvent.Unknown -> Unit
         }
@@ -588,20 +589,6 @@ object StepFunVoiceEngineManager {
 
     private fun isTokenActive(token: Int): Boolean {
         return token != 0 && token == sessionToken.get()
-    }
-
-    private fun formatFriendlyError(code: String, message: String): String {
-        val lower = message.lowercase()
-        return when {
-            lower.contains("api key") || lower.contains("unauthorized") || lower.contains("401") ->
-                "StepFun API Key 无效或已过期"
-            lower.contains("quota") || lower.contains("limit") || lower.contains("429") ->
-                "StepFun 额度不足或请求过于频繁"
-            lower.contains("timeout") -> "StepFun 请求超时，请重试"
-            message.isNotBlank() -> message
-            code.isNotBlank() -> "StepFun 错误：$code"
-            else -> "StepFun 语音服务异常"
-        }
     }
 
     private fun dispatchAmplitudeLevel(level: Float) {

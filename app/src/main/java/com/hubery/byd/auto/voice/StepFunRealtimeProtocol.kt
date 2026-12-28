@@ -179,8 +179,14 @@ object StepFunRealtimeProtocol {
                 TYPE_ERROR -> {
                     val error = json.optJSONObject("error")
                     StepFunDownlinkEvent.ErrorEvent(
-                        code = error?.optString("code").orEmpty(),
-                        message = error?.optString("message")?.ifBlank { json.optString("message") }.orEmpty()
+                        code = error?.optString("code")
+                            ?.ifBlank { json.optString("err_code") }
+                            ?.ifBlank { json.optString("code") }
+                            .orEmpty(),
+                        message = error?.optString("message")
+                            ?.ifBlank { json.optString("err_msg") }
+                            ?.ifBlank { json.optString("message") }
+                            .orEmpty()
                     )
                 }
                 else -> StepFunDownlinkEvent.Unknown(type)

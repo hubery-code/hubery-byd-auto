@@ -11,7 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * 负责在开机或进入 App 时，确保导航栏一定能被显示出来。
+ * 负责在开机或进入 App 时，确保无障碍服务恢复；导航栏是否显示由用户开关决定。
  * 封装了提权、等待系统绑定、重试以及回退(Fallback)逻辑。
  */
 object NavBarRecoveryManager {
@@ -57,23 +57,19 @@ object NavBarRecoveryManager {
         FileLogger.i(TAG, "Accessibility service connected; cleared recovery budget and cooldown")
     }
 
-    fun ensureNavBarShown(context: Context) {
+    fun ensureAccessibilityService(context: Context) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("nav_bar_enabled", true)) {
-            FileLogger.i(TAG, "nav_bar_enabled=false, not showing nav bar")
-            return
-        }
-
-        if (NavBarAccessibilityService.isRunning && FloatNavBarManager.isShowing) {
-            FileLogger.i(TAG, "Service running + nav bar showing, nothing to do")
-            return
-        }
+        val navBarEnabled = prefs.getBoolean("nav_bar_enabled", true)
 
         if (NavBarAccessibilityService.isRunning) {
-            FileLogger.i(TAG, "Service running but nav bar not showing, broadcasting show intent")
-            val intent = android.content.Intent(NavBarAccessibilityService.ACTION_SHOW_NAV_BAR)
-            appContext.sendBroadcast(intent)
+            if (navBarEnabled && !FloatNavBarManager.isShowing) {
+                FileLogger.i(TAG, "Service running but nav bar not showing, broadcasting show intent")
+                val intent = android.content.Intent(NavBarAccessibilityService.ACTION_SHOW_NAV_BAR)
+                appContext.sendBroadcast(intent)
+            } else {
+                FileLogger.d(TAG, "Accessibility service running, navBarEnabled=$navBarEnabled")
+            }
             return
         }
 
@@ -90,7 +86,11 @@ object NavBarRecoveryManager {
             prefs.edit().putBoolean("just_force_stopped", false).apply()
         }
 
-        FileLogger.i(TAG, "Service not running, starting auto-grant then waiting for bind (up to 3.0s)...")
+        FileLogger.i(
+            TAG,
+            "Accessibility service not running, navBarEnabled=$navBarEnabled; " +
+                "starting auto-grant then waiting for bind"
+        )
         startGrantAndWait(appContext, forceToggle = false)
     }
 
@@ -116,7 +116,7 @@ object NavBarRecoveryManager {
 
     private fun waitForServiceBind(context: Context, attempt: Int, wasForceToggled: Boolean) {
         if (NavBarAccessibilityService.isRunning) {
-            FileLogger.i(TAG, "Service bound after ${attempt * BIND_POLL_INTERVAL_MS}ms, nav bar should auto-show from onServiceConnected")
+            FileLogger.i(TAG, "Service bound after ${attempt * BIND_POLL_INTERVAL_MS}ms")
             mainHandler.postDelayed({
                 if (!FloatNavBarManager.isShowing) {
                     val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -234,7 +234,7 @@ object NavBarRecoveryManager {
     private fun scheduleRelaunchRetry(context: Context) {
         mainHandler.postDelayed({
             if (!NavBarAccessibilityService.isRunning) {
-                ensureNavBarShown(context)
+                ensureAccessibilityService(context)
             }
         }, 30_000L)
     }

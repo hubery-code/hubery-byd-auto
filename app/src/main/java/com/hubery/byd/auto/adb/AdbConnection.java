@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 class AdbConnection implements Closeable {
     protected boolean connectAttempted;
@@ -20,7 +21,7 @@ class AdbConnection implements Closeable {
     protected volatile boolean isFine = true;
     protected volatile boolean stopFlag = false;
     protected AdbMessageManager msgManager = new AdbMessageManager(this);
-    protected int lastLocalId = 0;
+    protected final AtomicInteger lastLocalId = new AtomicInteger();
     protected Thread connectionThread = createConnectionThread();
 
     private AdbConnection() {
@@ -126,8 +127,7 @@ class AdbConnection implements Closeable {
     }
 
     public AdbStream open(String str) throws IOException {
-        int i10 = this.lastLocalId + 1;
-        this.lastLocalId = i10;
+        int i10 = this.lastLocalId.incrementAndGet();
         if (!this.connectAttempted) {
             throw new IllegalStateException("connect() must be called first");
         }

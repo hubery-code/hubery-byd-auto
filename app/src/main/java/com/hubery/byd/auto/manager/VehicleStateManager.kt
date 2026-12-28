@@ -8,6 +8,7 @@ import com.hubery.byd.auto.sdk.BYDAutoAcDevice
 import com.hubery.byd.auto.sdk.BYDAutoBodyworkDevice
 import com.hubery.byd.auto.sdk.BYDAutoSettingDevice
 import com.hubery.byd.auto.sdk.BYDEventListener
+import com.hubery.byd.auto.sdk.BYDPermissionState
 import com.hubery.byd.auto.util.FileLogger
 import java.util.concurrent.Executors
 
@@ -56,6 +57,8 @@ class VehicleStateManager private constructor() {
 
     private var nextAcReconnectAt = 0L
     private var nextBodyworkReconnectAt = 0L
+    private var acReconnectAttempts = 0
+    private var bodyworkReconnectAttempts = 0
 
     val acDevice: BYDAutoAcDevice? get() = acDeviceInstance
 
@@ -215,7 +218,10 @@ class VehicleStateManager private constructor() {
                 } catch (error: Exception) {
                     FileLogger.e(TAG, "Vehicle health check failed", error)
                 } finally {
-                    if (!destroyed) handler.postDelayed(this, 5_000L)
+                    if (!destroyed) {
+                        val delayMs = if (BYDPermissionState.isDenied) 60_000L else 5_000L
+                        handler.postDelayed(this, delayMs)
+                    }
                 }
             }
         }
@@ -240,6 +246,12 @@ class VehicleStateManager private constructor() {
             bodyworkListenerRegistered = false
         }
 
+        if (BYDPermissionState.isDenied) {
+            handler.removeCallbacks(healthCheckRunnable)
+            handler.postDelayed(healthCheckRunnable, 60_000L)
+            return
+        }
+
         if (!acListenerRegistered) setupAcListener()
         if (!bodyworkListenerRegistered) setupBodyworkListener()
 
@@ -260,31 +272,59 @@ class VehicleStateManager private constructor() {
     }
 
     private fun checkAndHealDevices() {
+        if (BYDPermissionState.isDenied) return
         val context = mContext ?: return
         val now = SystemClock.elapsedRealtime()
 
+        if (acDeviceInstance == null) setupAcListener()
         acDeviceInstance?.let { ac ->
             val driverTemp = ac.getTemprature(BYDAutoAcDevice.AREA_DRIVER)
             val fan = ac.getAcWindLevel()
+            if (BYDPermissionState.isDenied) return
+            if (driverTemp != -1 && fan != -1 && ac.isAvailable) {
+                acReconnectAttempts = 0
+                nextAcReconnectAt = 0L
+                return@let
+            }
             if ((driverTemp == -1 && fan == -1 || !ac.isAvailable) && now >= nextAcReconnectAt) {
-                nextAcReconnectAt = now + 30_000L
-                FileLogger.w(TAG, "AC device unavailable; reconnecting")
+                acReconnectAttempts++
+                nextAcReconnectAt = now + reconnectDelayMs(acReconnectAttempts)
+                if (acReconnectAttempts == 1) {
+                    FileLogger.w(TAG, "AC device unavailable; reconnecting with backoff")
+                }
                 ac.reconnect(context)
+                if (BYDPermissionState.isDenied) return
                 acListenerRegistered = false
                 setupAcListener()
             }
         }
 
+        if (bodyworkDeviceInstance == null) setupBodyworkListener()
         bodyworkDeviceInstance?.let { body ->
             val battery = body.getBatteryCapacity()
+            if (BYDPermissionState.isDenied) return
+            if (battery != -1 && body.isAvailable) {
+                bodyworkReconnectAttempts = 0
+                nextBodyworkReconnectAt = 0L
+                return@let
+            }
             if ((battery == -1 || !body.isAvailable) && now >= nextBodyworkReconnectAt) {
-                nextBodyworkReconnectAt = now + 30_000L
-                FileLogger.w(TAG, "Bodywork device unavailable; reconnecting")
+                bodyworkReconnectAttempts++
+                nextBodyworkReconnectAt = now + reconnectDelayMs(bodyworkReconnectAttempts)
+                if (bodyworkReconnectAttempts == 1) {
+                    FileLogger.w(TAG, "Bodywork device unavailable; reconnecting with backoff")
+                }
                 body.reconnect(context)
+                if (BYDPermissionState.isDenied) return
                 bodyworkListenerRegistered = false
                 setupBodyworkListener()
             }
         }
+    }
+
+    private fun reconnectDelayMs(attempt: Int): Long {
+        val shift = (attempt - 1).coerceIn(0, 6)
+        return (5_000L shl shift).coerceAtMost(300_000L)
     }
 
     private fun setupAcListener() {
@@ -298,6 +338,8 @@ class VehicleStateManager private constructor() {
 
         if (ac.registerListener(context, acCallback)) {
             acListenerRegistered = true
+            acReconnectAttempts = 0
+            nextAcReconnectAt = 0L
             scheduleAcRefresh()
             refreshExecutor.execute {
                 if (!destroyed) ac.getAllStatus()
@@ -319,6 +361,8 @@ class VehicleStateManager private constructor() {
 
         if (body.registerListener(bodyworkCallback, context)) {
             bodyworkListenerRegistered = true
+            bodyworkReconnectAttempts = 0
+            nextBodyworkReconnectAt = 0L
             scheduleBodyworkRefresh()
             refreshExecutor.execute {
                 if (!destroyed) body.getAllStatus()
