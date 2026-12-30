@@ -9,7 +9,13 @@ data class VoicePreset(
 
 enum class VoiceProvider(val id: String, val label: String) {
     DOUBAO("doubao", "豆包实时语音"),
-    STEPFUN("stepfun", "StepFun 实时语音");
+    STEPFUN("stepfun", "StepFun 实时语音"),
+    QWEN("qwen", "阿里云 Qwen-Omni 实时语音"),
+    GLM("glm", "智谱 GLM-Realtime"),
+    BAIDU("baidu", "百度端到端 Flex 实时语音");
+
+    val isWebSocketRealtime: Boolean
+        get() = this != DOUBAO
 
     companion object {
         fun fromId(raw: String?): VoiceProvider =
@@ -36,6 +42,21 @@ data class VoiceAssistantConfig(
     val stepFunUrl: String = DEFAULT_STEPFUN_URL,
     val stepFunModel: String = DEFAULT_STEPFUN_MODEL,
     val stepFunVoiceId: String = DEFAULT_STEPFUN_VOICE_ID,
+    val qwenApiKey: String = "",
+    val qwenPreset: QwenPreset = QwenPreset.OMNI_38_FLASH,
+    val qwenUrl: String = DEFAULT_QWEN_URL,
+    val qwenModel: String = DEFAULT_QWEN_MODEL,
+    val qwenVoiceId: String = DEFAULT_QWEN_VOICE_ID,
+    val glmApiKey: String = "",
+    val glmPreset: GlmPreset = GlmPreset.REALTIME_FLASH,
+    val glmUrl: String = DEFAULT_GLM_URL,
+    val glmModel: String = DEFAULT_GLM_MODEL,
+    val glmVoiceId: String = DEFAULT_GLM_VOICE_ID,
+    val baiduApiKey: String = "",
+    val baiduPreset: BaiduPreset = BaiduPreset.FLEX_V1,
+    val baiduUrl: String = DEFAULT_BAIDU_URL,
+    val baiduModel: String = DEFAULT_BAIDU_MODEL,
+    val baiduVoiceId: String = DEFAULT_BAIDU_VOICE_ID,
     val dialogAddress: String = DEFAULT_DIALOG_ADDRESS,
     val dialogUri: String = DEFAULT_DIALOG_URI,
     val frontierUrl: String = DEFAULT_FRONTIER_URL,
@@ -65,6 +86,31 @@ data class VoiceAssistantConfig(
         return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
     }
 
+    fun effectiveQwenApiKey(fallbackKey: String = BuildConfig.QWEN_DEFAULT_API_KEY): String {
+        val trimmed = qwenApiKey.trim()
+        return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
+    }
+
+    fun effectiveGlmApiKey(fallbackKey: String = BuildConfig.GLM_DEFAULT_API_KEY): String {
+        val trimmed = glmApiKey.trim()
+        return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
+    }
+
+    fun effectiveBaiduApiKey(fallbackKey: String = BuildConfig.BAIDU_DEFAULT_API_KEY): String {
+        val trimmed = baiduApiKey.trim()
+        return if (trimmed.isNotEmpty()) trimmed else fallbackKey.trim()
+    }
+
+    fun effectiveApiKeyForProvider(provider: VoiceProvider = this.provider): String {
+        return when (provider) {
+            VoiceProvider.DOUBAO -> effectiveApiKey()
+            VoiceProvider.STEPFUN -> effectiveStepFunApiKey()
+            VoiceProvider.QWEN -> effectiveQwenApiKey()
+            VoiceProvider.GLM -> effectiveGlmApiKey()
+            VoiceProvider.BAIDU -> effectiveBaiduApiKey()
+        }
+    }
+
     fun clampedIdleTimeoutSeconds(): Int = idleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 
     companion object {
@@ -78,6 +124,15 @@ data class VoiceAssistantConfig(
         const val DEFAULT_STEPFUN_URL = "wss://api.stepfun.com/v1/realtime"
         const val DEFAULT_STEPFUN_MODEL = "stepaudio-3-realtime"
         const val DEFAULT_STEPFUN_VOICE_ID = "qingchunshaonv"
+        const val DEFAULT_QWEN_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
+        const val DEFAULT_QWEN_MODEL = "qwen3.8-omni-flash-realtime"
+        const val DEFAULT_QWEN_VOICE_ID = "Cherry"
+        const val DEFAULT_GLM_URL = "wss://open.bigmodel.cn/api/paas/v4/realtime"
+        const val DEFAULT_GLM_MODEL = "glm-realtime-flash"
+        const val DEFAULT_GLM_VOICE_ID = "tongtong"
+        const val DEFAULT_BAIDU_URL = "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime"
+        const val DEFAULT_BAIDU_MODEL = "qianfan-realtime-flex-v1"
+        const val DEFAULT_BAIDU_VOICE_ID = "default"
         const val DEFAULT_GREETING_TEXT = "你好，我在呢"
         const val DEFAULT_IDLE_TIMEOUT_SECONDS = 60
         const val MIN_IDLE_TIMEOUT_SECONDS = 20

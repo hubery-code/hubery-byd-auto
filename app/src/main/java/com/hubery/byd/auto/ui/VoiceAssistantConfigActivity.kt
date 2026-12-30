@@ -17,22 +17,38 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.hubery.byd.auto.R
+import com.hubery.byd.auto.voice.BaiduPreset
 import com.hubery.byd.auto.voice.DoubaoVoiceEngineManager
 import com.hubery.byd.auto.voice.FloatVoiceAssistantManager
 import com.hubery.byd.auto.voice.FloatVoiceBallManager
+import com.hubery.byd.auto.voice.GlmPreset
 import com.hubery.byd.auto.voice.PcmAudioIo
+import com.hubery.byd.auto.voice.QwenPreset
+import com.hubery.byd.auto.voice.RealtimePresetOption
+import com.hubery.byd.auto.voice.StepFunPreset
 import com.hubery.byd.auto.voice.VoiceAssistantConfig
 import com.hubery.byd.auto.voice.VoiceAssistantConfigStore
 import com.hubery.byd.auto.voice.VoiceEngineManager
-import com.hubery.byd.auto.voice.VoiceProvider
 import com.hubery.byd.auto.voice.VoicePreset
+import com.hubery.byd.auto.voice.VoiceProvider
 import com.hubery.byd.auto.voice.VoiceSessionState
 import com.hubery.byd.auto.voice.VoiceUiSnapshot
 import com.hubery.byd.auto.voice.VoiceWaveStyle
 import com.hubery.byd.auto.voice.VoiceWaveView
-import com.hubery.byd.auto.voice.StepFunPreset
 
 class VoiceAssistantConfigActivity : BaseActivity() {
+
+    private data class PresetDescriptor(
+        val id: String,
+        val label: String,
+        val shortLabel: String,
+        val model: String,
+        val url: String,
+        val defaultVoiceId: String,
+        val voicePresets: List<VoicePreset>,
+        val hint: String,
+        val isCustom: Boolean
+    )
 
     private lateinit var tvEnvStatus: TextView
     private lateinit var tvMicStatus: TextView
@@ -45,6 +61,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     private lateinit var spProvider: Spinner
     private lateinit var tvApiKeyLabel: TextView
     private lateinit var rowStepFunPreset: View
+    private lateinit var tvPresetLabel: TextView
     private lateinit var spStepFunPreset: Spinner
     private lateinit var tvStepFunPresetHint: TextView
     private lateinit var rowQuic: View
@@ -72,7 +89,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     private var keyVisible = false
     private var ignorePresetCallback = false
     private var ignoreProviderCallback = false
-    private var ignoreStepFunPresetCallback = false
+    private var ignoreRealtimePresetCallback = false
     private val idleTimeoutOptions = listOf(30, 60, 120, 180)
 
     private val voiceStateListener = VoiceEngineManager.StateListener { snapshot ->
@@ -114,6 +131,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         spProvider = findViewById(R.id.sp_voice_provider)
         tvApiKeyLabel = findViewById(R.id.tv_voice_api_key_label)
         rowStepFunPreset = findViewById(R.id.row_stepfun_preset)
+        tvPresetLabel = findViewById(R.id.tv_stepfun_preset_label)
         spStepFunPreset = findViewById(R.id.sp_stepfun_preset)
         tvStepFunPresetHint = findViewById(R.id.tv_stepfun_preset_hint)
         rowQuic = findViewById(R.id.row_voice_quic)
@@ -160,12 +178,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
-        spStepFunPreset.adapter = createCockpitSpinnerAdapter(StepFunPreset.entries.map { it.label })
         spStepFunPreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (ignoreStepFunPresetCallback) return
-                val preset = StepFunPreset.entries.getOrNull(position) ?: return
-                applyStepFunPresetToUi(preset)
+                if (ignoreRealtimePresetCallback) return
+                val provider = selectedProvider()
+                val preset = presetDescriptorsFor(provider).getOrNull(position) ?: return
+                applyPresetToUi(preset)
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -197,37 +215,57 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun loadConfigToUi(config: VoiceAssistantConfig) {
+        val provider = config.provider
         ignoreProviderCallback = true
-        spProvider.setSelection(config.provider.ordinal)
+        spProvider.setSelection(provider.ordinal)
         ignoreProviderCallback = false
 
-        val isStepFun = config.provider == VoiceProvider.STEPFUN
-        rowStepFunPreset.visibility = if (isStepFun) View.VISIBLE else View.GONE
-        ignoreStepFunPresetCallback = true
-        spStepFunPreset.setSelection(config.stepFunPreset.ordinal)
-        ignoreStepFunPresetCallback = false
-        tvStepFunPresetHint.text = config.stepFunPreset.hint
-        val presets = if (isStepFun) config.stepFunPreset.voicePresets else VoiceAssistantConfig.VOICE_PRESETS
-        val voiceId = if (isStepFun) config.stepFunVoiceId else config.voiceId
-        etApiKey.setText(if (isStepFun) config.stepFunApiKey else config.apiKey)
-        tvApiKeyLabel.text = if (isStepFun) {
-            "StepFun API Key（留空则使用构建时 local.properties）"
+        val isWs = provider.isWebSocketRealtime
+        rowStepFunPreset.visibility = if (isWs) View.VISIBLE else View.GONE
+        rowQuic.visibility = if (isWs) View.GONE else View.VISIBLE
+        etFrontierUrl.visibility = if (isWs) View.GONE else View.VISIBLE
+
+        tvApiKeyLabel.text = apiKeyLabel(provider)
+        etApiKey.hint = apiKeyHint(provider)
+
+        if (isWs) {
+            val descriptors = presetDescriptorsFor(provider)
+            val selectedIndex = presetIndexFor(config)
+            val selectedPreset = descriptors[selectedIndex]
+            tvPresetLabel.text = presetSectionLabel(provider)
+            ignoreRealtimePresetCallback = true
+            spStepFunPreset.adapter = createCockpitSpinnerAdapter(descriptors.map { it.label })
+            spStepFunPreset.setSelection(selectedIndex)
+            ignoreRealtimePresetCallback = false
+            tvStepFunPresetHint.text = selectedPreset.hint
+
+            val (apiKey, model, url, voiceId) = when (provider) {
+                VoiceProvider.STEPFUN -> Quad(config.stepFunApiKey, config.stepFunModel, config.stepFunUrl, config.stepFunVoiceId)
+                VoiceProvider.QWEN -> Quad(config.qwenApiKey, config.qwenModel, config.qwenUrl, config.qwenVoiceId)
+                VoiceProvider.GLM -> Quad(config.glmApiKey, config.glmModel, config.glmUrl, config.glmVoiceId)
+                VoiceProvider.BAIDU -> Quad(config.baiduApiKey, config.baiduModel, config.baiduUrl, config.baiduVoiceId)
+                VoiceProvider.DOUBAO -> Quad(config.apiKey, config.modelVersion, config.dialogAddress, config.voiceId)
+            }
+            etApiKey.setText(apiKey)
+            etModel.setText(model)
+            etModel.hint = defaultModelFor(provider)
+            etAddress.setText(url)
+            etAddress.hint = defaultUrlFor(provider)
+            setVoicePresetList(voiceId, selectedPreset.voicePresets)
         } else {
-            "火山引擎 API Key（留空则使用构建时 local.properties）"
+            etApiKey.setText(config.apiKey)
+            etModel.setText(config.modelVersion)
+            etModel.hint = VoiceAssistantConfig.DEFAULT_MODEL_VERSION
+            etAddress.setText(config.dialogAddress)
+            etAddress.hint = VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
+            setVoicePresetList(config.voiceId, VoiceAssistantConfig.VOICE_PRESETS)
         }
-        setVoicePresetList(voiceId, presets)
 
         switchQuic.isChecked = config.useQuicTransport
-        rowQuic.visibility = if (isStepFun) View.GONE else View.VISIBLE
-        etFrontierUrl.visibility = if (isStepFun) View.GONE else View.VISIBLE
+        etFrontierUrl.setText(config.frontierUrl)
         switchFloatingBall.isChecked = config.showFloatingBall
         spWaveStyle.setSelection(config.waveStyle.ordinal)
         previewWaveView.setWaveStyle(config.waveStyle)
-        etModel.setText(if (isStepFun) config.stepFunModel else config.modelVersion)
-        etModel.hint = if (isStepFun) VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL else VoiceAssistantConfig.DEFAULT_MODEL_VERSION
-        etAddress.setText(if (isStepFun) config.stepFunUrl else config.dialogAddress)
-        etAddress.hint = if (isStepFun) VoiceAssistantConfig.DEFAULT_STEPFUN_URL else VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
-        etFrontierUrl.setText(config.frontierUrl)
 
         switchTools.isChecked = config.enableVehicleTools
         switchDoorLock.isChecked = config.allowDoorLockTool
@@ -245,7 +283,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             VoiceAssistantConfig.DEFAULT_IDLE_TIMEOUT_SECONDS
         }
         val stored = VoiceAssistantConfigStore.load(this)
-        val provider = VoiceProvider.entries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
+        val provider = selectedProvider()
         val common = stored.copy(
             provider = provider,
             showFloatingBall = switchFloatingBall.isChecked,
@@ -259,32 +297,8 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             idleTimeoutSeconds = timeout,
             customInstructions = etInstructions.text.toString().trim()
         )
-        return if (provider == VoiceProvider.STEPFUN) {
-            val selectedPreset = selectedStepFunPreset()
-            val model = etModel.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL }
-            val url = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_URL }
-            val voiceId = etVoiceId.text.toString().trim().ifEmpty {
-                selectedPreset.defaultVoiceId.ifBlank { VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID }
-            }
-            val effectivePreset = when {
-                selectedPreset == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
-                selectedPreset.matches(model, url) -> selectedPreset
-                else -> StepFunPreset.infer(model, url)
-            }
-            ignoreStepFunPresetCallback = true
-            spStepFunPreset.setSelection(effectivePreset.ordinal)
-            ignoreStepFunPresetCallback = false
-            tvStepFunPresetHint.text = effectivePreset.hint
-            setVoicePresetList(voiceId, effectivePreset.voicePresets)
-            common.copy(
-                stepFunApiKey = etApiKey.text.toString().trim(),
-                stepFunPreset = effectivePreset,
-                stepFunUrl = url,
-                stepFunModel = model,
-                stepFunVoiceId = voiceId
-            )
-        } else {
-            common.copy(
+        if (!provider.isWebSocketRealtime) {
+            return common.copy(
                 apiKey = etApiKey.text.toString().trim(),
                 dialogAddress = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS },
                 frontierUrl = etFrontierUrl.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_FRONTIER_URL },
@@ -293,11 +307,101 @@ class VoiceAssistantConfigActivity : BaseActivity() {
                 voiceId = etVoiceId.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_VOICE_ID }
             )
         }
+
+        val apiKey = etApiKey.text.toString().trim()
+        val model = etModel.text.toString().trim().ifEmpty { defaultModelFor(provider) }
+        val url = etAddress.text.toString().trim().ifEmpty { defaultUrlFor(provider) }
+        val selectedPreset = selectedRealtimePreset(provider)
+        val voiceId = etVoiceId.text.toString().trim().ifEmpty {
+            selectedPreset.defaultVoiceId.ifBlank { defaultVoiceIdFor(provider) }
+        }
+
+        val updated = when (provider) {
+            VoiceProvider.STEPFUN -> {
+                val chosen = StepFunPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
+                    ?: StepFunPreset.AUDIO_3_PAYG
+                val effective = when {
+                    chosen == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
+                    chosen.matches(model, url) -> chosen
+                    else -> StepFunPreset.infer(model, url)
+                }
+                syncPresetUi(effective.ordinal, effective.hint, voiceId, effective.voicePresets)
+                common.copy(
+                    stepFunApiKey = apiKey,
+                    stepFunPreset = effective,
+                    stepFunUrl = url,
+                    stepFunModel = model,
+                    stepFunVoiceId = voiceId
+                )
+            }
+            VoiceProvider.QWEN -> {
+                val chosen = QwenPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
+                    ?: QwenPreset.OMNI_38_FLASH
+                val effective = when {
+                    chosen == QwenPreset.CUSTOM -> QwenPreset.CUSTOM
+                    chosen.matches(model, url) -> chosen
+                    else -> QwenPreset.infer(model, url)
+                }
+                syncPresetUi(effective.ordinal, effective.hint, voiceId, effective.voicePresets)
+                common.copy(
+                    qwenApiKey = apiKey,
+                    qwenPreset = effective,
+                    qwenUrl = url,
+                    qwenModel = model,
+                    qwenVoiceId = voiceId
+                )
+            }
+            VoiceProvider.GLM -> {
+                val chosen = GlmPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
+                    ?: GlmPreset.REALTIME_FLASH
+                val effective = when {
+                    chosen == GlmPreset.CUSTOM -> GlmPreset.CUSTOM
+                    chosen.matches(model, url) -> chosen
+                    else -> GlmPreset.infer(model, url)
+                }
+                syncPresetUi(effective.ordinal, effective.hint, voiceId, effective.voicePresets)
+                common.copy(
+                    glmApiKey = apiKey,
+                    glmPreset = effective,
+                    glmUrl = url,
+                    glmModel = model,
+                    glmVoiceId = voiceId
+                )
+            }
+            VoiceProvider.BAIDU -> {
+                val chosen = BaiduPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
+                    ?: BaiduPreset.FLEX_V1
+                val effective = when {
+                    chosen == BaiduPreset.CUSTOM -> BaiduPreset.CUSTOM
+                    chosen.matches(model, url) -> chosen
+                    else -> BaiduPreset.infer(model, url)
+                }
+                syncPresetUi(effective.ordinal, effective.hint, voiceId, effective.voicePresets)
+                common.copy(
+                    baiduApiKey = apiKey,
+                    baiduPreset = effective,
+                    baiduUrl = url,
+                    baiduModel = model,
+                    baiduVoiceId = voiceId
+                )
+            }
+            VoiceProvider.DOUBAO -> common
+        }
+        return updated
+    }
+
+    private fun syncPresetUi(index: Int, hint: String, voiceId: String, presets: List<VoicePreset>) {
+        ignoreRealtimePresetCallback = true
+        spStepFunPreset.setSelection(index)
+        ignoreRealtimePresetCallback = false
+        tvStepFunPresetHint.text = hint
+        setVoicePresetList(voiceId, presets)
     }
 
     private fun voicePresets(): List<VoicePreset> {
-        return if (selectedProvider() == VoiceProvider.STEPFUN) {
-            selectedStepFunPreset().voicePresets
+        val provider = selectedProvider()
+        return if (provider.isWebSocketRealtime) {
+            selectedRealtimePreset(provider).voicePresets
         } else {
             VoiceAssistantConfig.VOICE_PRESETS
         }
@@ -307,14 +411,14 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         return VoiceProvider.entries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
     }
 
-    private fun selectedStepFunPreset(): StepFunPreset {
-        return StepFunPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
-            ?: StepFunPreset.AUDIO_3_PAYG
+    private fun selectedRealtimePreset(provider: VoiceProvider): PresetDescriptor {
+        val descriptors = presetDescriptorsFor(provider)
+        return descriptors.getOrNull(spStepFunPreset.selectedItemPosition) ?: descriptors.first()
     }
 
-    private fun applyStepFunPresetToUi(preset: StepFunPreset) {
+    private fun applyPresetToUi(preset: PresetDescriptor) {
         tvStepFunPresetHint.text = preset.hint
-        if (preset != StepFunPreset.CUSTOM) {
+        if (!preset.isCustom) {
             etModel.setText(preset.model)
             etAddress.setText(preset.url)
             etVoiceId.setText(preset.defaultVoiceId)
@@ -370,11 +474,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             VoiceAssistantConfigStore.save(this, cfg)
             FloatVoiceBallManager.setEnabled(this, cfg.showFloatingBall)
             FloatVoiceAssistantManager.applyWaveStyle(cfg.waveStyle)
-            val apiKey = if (cfg.provider == VoiceProvider.STEPFUN) {
-                cfg.effectiveStepFunApiKey()
-            } else {
-                cfg.effectiveApiKey()
-            }
+            val apiKey = cfg.effectiveApiKeyForProvider()
             if (apiKey.isEmpty()) {
                 Toast.makeText(this, R.string.voice_cfg_need_key_toast, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -385,8 +485,8 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private fun refreshStatuses() {
         val provider = selectedProvider()
-        if (provider == VoiceProvider.STEPFUN) {
-            tvEnvStatus.text = "● ${selectedStepFunPreset().shortLabel}"
+        if (provider.isWebSocketRealtime) {
+            tvEnvStatus.text = "● ${selectedRealtimePreset(provider).shortLabel}"
             applyBadgeStyle(tvEnvStatus, true)
         } else {
             val envOk = DoubaoVoiceEngineManager.environmentPrepared
@@ -406,8 +506,8 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         applyBadgeStyle(tvMicStatus, micOk)
         btnRequestMic.visibility = if (micOk) View.GONE else View.VISIBLE
 
-        val aecOk = VoiceEngineManager.isAecModelReady(this)
-        tvAecStatus.text = if (provider == VoiceProvider.STEPFUN) {
+        val aecOk = VoiceEngineManager.isAecModelReady(this, provider)
+        tvAecStatus.text = if (provider.isWebSocketRealtime) {
             "● ${PcmAudioIo.aecModeLabel()}"
         } else if (aecOk) {
             "● AEC 模型已就绪"
@@ -430,6 +530,114 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         view.setBackgroundResource(if (ok) R.drawable.bg_cockpit_pill_mint else R.drawable.bg_cockpit_pill_amber)
         view.setTextColor(Color.parseColor(if (ok) "#7CEAC7" else "#FFC66D"))
     }
+
+    private fun presetDescriptorsFor(provider: VoiceProvider): List<PresetDescriptor> {
+        return when (provider) {
+            VoiceProvider.STEPFUN -> StepFunPreset.entries.map {
+                PresetDescriptor(
+                    id = it.id,
+                    label = it.label,
+                    shortLabel = it.shortLabel,
+                    model = it.model,
+                    url = it.url,
+                    defaultVoiceId = it.defaultVoiceId,
+                    voicePresets = it.voicePresets,
+                    hint = it.hint,
+                    isCustom = it == StepFunPreset.CUSTOM
+                )
+            }
+            VoiceProvider.QWEN -> QwenPreset.entries.map { it.toDescriptor() }
+            VoiceProvider.GLM -> GlmPreset.entries.map { it.toDescriptor() }
+            VoiceProvider.BAIDU -> BaiduPreset.entries.map { it.toDescriptor() }
+            VoiceProvider.DOUBAO -> emptyList()
+        }
+    }
+
+    private fun RealtimePresetOption.toDescriptor(): PresetDescriptor {
+        return PresetDescriptor(
+            id = id,
+            label = label,
+            shortLabel = shortLabel,
+            model = model,
+            url = url,
+            defaultVoiceId = defaultVoiceId,
+            voicePresets = voicePresets,
+            hint = hint,
+            isCustom = isCustom
+        )
+    }
+
+    private fun presetIndexFor(config: VoiceAssistantConfig): Int {
+        return when (config.provider) {
+            VoiceProvider.STEPFUN -> config.stepFunPreset.ordinal
+            VoiceProvider.QWEN -> config.qwenPreset.ordinal
+            VoiceProvider.GLM -> config.glmPreset.ordinal
+            VoiceProvider.BAIDU -> config.baiduPreset.ordinal
+            VoiceProvider.DOUBAO -> 0
+        }
+    }
+
+    private fun presetSectionLabel(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.STEPFUN -> "StepFun 接入预设"
+            VoiceProvider.QWEN -> "阿里云百炼接入预设"
+            VoiceProvider.GLM -> "智谱接入预设"
+            VoiceProvider.BAIDU -> "百度接入预设"
+            VoiceProvider.DOUBAO -> ""
+        }
+    }
+
+    private fun apiKeyLabel(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.DOUBAO -> "火山引擎 API Key（留空则使用构建时 local.properties）"
+            VoiceProvider.STEPFUN -> "StepFun API Key（留空则使用构建时 local.properties）"
+            VoiceProvider.QWEN -> "阿里云百炼 API Key（留空则使用构建时 local.properties）"
+            VoiceProvider.GLM -> "智谱 BigModel API Key（留空则使用构建时 local.properties）"
+            VoiceProvider.BAIDU -> "百度 API Key / access_token（留空则使用构建时 local.properties）"
+        }
+    }
+
+    private fun apiKeyHint(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.DOUBAO -> "请输入新版控制台 API Key"
+            VoiceProvider.STEPFUN -> "请输入 StepFun API Key"
+            VoiceProvider.QWEN -> "请输入 sk- 开头的百炼 API Key"
+            VoiceProvider.GLM -> "请输入智谱 API Key（id.secret）"
+            VoiceProvider.BAIDU -> "请输入千帆 bce-v3/... 或 24.xxx access_token"
+        }
+    }
+
+    private fun defaultModelFor(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.STEPFUN -> VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL
+            VoiceProvider.QWEN -> VoiceAssistantConfig.DEFAULT_QWEN_MODEL
+            VoiceProvider.GLM -> VoiceAssistantConfig.DEFAULT_GLM_MODEL
+            VoiceProvider.BAIDU -> VoiceAssistantConfig.DEFAULT_BAIDU_MODEL
+            VoiceProvider.DOUBAO -> VoiceAssistantConfig.DEFAULT_MODEL_VERSION
+        }
+    }
+
+    private fun defaultUrlFor(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.STEPFUN -> VoiceAssistantConfig.DEFAULT_STEPFUN_URL
+            VoiceProvider.QWEN -> VoiceAssistantConfig.DEFAULT_QWEN_URL
+            VoiceProvider.GLM -> VoiceAssistantConfig.DEFAULT_GLM_URL
+            VoiceProvider.BAIDU -> VoiceAssistantConfig.DEFAULT_BAIDU_URL
+            VoiceProvider.DOUBAO -> VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
+        }
+    }
+
+    private fun defaultVoiceIdFor(provider: VoiceProvider): String {
+        return when (provider) {
+            VoiceProvider.STEPFUN -> VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID
+            VoiceProvider.QWEN -> VoiceAssistantConfig.DEFAULT_QWEN_VOICE_ID
+            VoiceProvider.GLM -> VoiceAssistantConfig.DEFAULT_GLM_VOICE_ID
+            VoiceProvider.BAIDU -> VoiceAssistantConfig.DEFAULT_BAIDU_VOICE_ID
+            VoiceProvider.DOUBAO -> VoiceAssistantConfig.DEFAULT_VOICE_ID
+        }
+    }
+
+    private data class Quad(val a: String, val b: String, val c: String, val d: String)
 
     override fun onRequestPermissionsResult(
         requestCode: Int,

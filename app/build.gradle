@@ -23,6 +23,9 @@ def buildConfigString = { String value ->
 }
 def doubaoDefaultApiKey = buildConfigString(configValue("doubao.api.key", "DOUBAO_API_KEY"))
 def stepfunDefaultApiKey = buildConfigString(configValue("stepfun.api.key", "STEPFUN_API_KEY"))
+def qwenDefaultApiKey = buildConfigString(configValue("qwen.api.key", "QWEN_API_KEY"))
+def glmDefaultApiKey = buildConfigString(configValue("glm.api.key", "GLM_API_KEY"))
+def baiduDefaultApiKey = buildConfigString(configValue("baidu.api.key", "BAIDU_API_KEY"))
 def diagnosticUploadToken = buildConfigString(configValue("diagnostic.upload.token", "DIAGNOSTIC_UPLOAD_TOKEN"))
 def diagnosticUploadUrl = buildConfigString(configValue("diagnostic.upload.url", "DIAGNOSTIC_UPLOAD_URL"))
 def updateBaseUrl = buildConfigString(configValue("update.base.url", "UPDATE_BASE_URL"))
@@ -64,7 +67,10 @@ android {
             buildConfigField "String", "DIAGNOSTIC_UPLOAD_TOKEN", "\"\""
             buildConfigField "String", "DIAGNOSTIC_UPLOAD_URL", "\"\""
             buildConfigField "String", "DOUBAO_DEFAULT_API_KEY", "\"\""
-                    buildConfigField "String", "STEPFUN_DEFAULT_API_KEY", "\"\""
+            buildConfigField "String", "STEPFUN_DEFAULT_API_KEY", "\"\""
+            buildConfigField "String", "QWEN_DEFAULT_API_KEY", "\"\""
+            buildConfigField "String", "GLM_DEFAULT_API_KEY", "\"\""
+            buildConfigField "String", "BAIDU_DEFAULT_API_KEY", "\"\""
             buildConfigField "String", "UPDATE_BASE_URL", "\"\""
             buildConfigField "String", "UPDATE_SIGNING_CERT_SHA256", "\"\""
         }
@@ -75,7 +81,10 @@ android {
             buildConfigField "String", "DIAGNOSTIC_UPLOAD_TOKEN", "\"${diagnosticUploadToken}\""
             buildConfigField "String", "DIAGNOSTIC_UPLOAD_URL", "\"${diagnosticUploadUrl}\""
             buildConfigField "String", "DOUBAO_DEFAULT_API_KEY", "\"${doubaoDefaultApiKey}\""
-                    buildConfigField "String", "STEPFUN_DEFAULT_API_KEY", "\"${stepfunDefaultApiKey}\""
+            buildConfigField "String", "STEPFUN_DEFAULT_API_KEY", "\"${stepfunDefaultApiKey}\""
+            buildConfigField "String", "QWEN_DEFAULT_API_KEY", "\"${qwenDefaultApiKey}\""
+            buildConfigField "String", "GLM_DEFAULT_API_KEY", "\"${glmDefaultApiKey}\""
+            buildConfigField "String", "BAIDU_DEFAULT_API_KEY", "\"${baiduDefaultApiKey}\""
             buildConfigField "String", "UPDATE_BASE_URL", "\"${updateBaseUrl}\""
             buildConfigField "String", "UPDATE_SIGNING_CERT_SHA256", "\"${updateSigningCertSha256}\""
         }

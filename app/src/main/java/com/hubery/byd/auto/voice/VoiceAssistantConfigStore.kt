@@ -7,7 +7,7 @@ object VoiceAssistantConfigStore {
     private const val TAG = "VoiceConfigStore"
     private const val PREFS_NAME = "voice_assistant_prefs"
     private const val KEY_SCHEMA_VERSION = "config_schema_version"
-    private const val CURRENT_SCHEMA_VERSION = 5
+    private const val CURRENT_SCHEMA_VERSION = 6
 
     private const val KEY_API_KEY = "api_key"
     private const val KEY_PROVIDER = "provider"
@@ -16,6 +16,21 @@ object VoiceAssistantConfigStore {
     private const val KEY_STEPFUN_URL = "stepfun_url"
     private const val KEY_STEPFUN_MODEL = "stepfun_model"
     private const val KEY_STEPFUN_VOICE_ID = "stepfun_voice_id"
+    private const val KEY_QWEN_API_KEY = "qwen_api_key"
+    private const val KEY_QWEN_PRESET = "qwen_preset"
+    private const val KEY_QWEN_URL = "qwen_url"
+    private const val KEY_QWEN_MODEL = "qwen_model"
+    private const val KEY_QWEN_VOICE_ID = "qwen_voice_id"
+    private const val KEY_GLM_API_KEY = "glm_api_key"
+    private const val KEY_GLM_PRESET = "glm_preset"
+    private const val KEY_GLM_URL = "glm_url"
+    private const val KEY_GLM_MODEL = "glm_model"
+    private const val KEY_GLM_VOICE_ID = "glm_voice_id"
+    private const val KEY_BAIDU_API_KEY = "baidu_api_key"
+    private const val KEY_BAIDU_PRESET = "baidu_preset"
+    private const val KEY_BAIDU_URL = "baidu_url"
+    private const val KEY_BAIDU_MODEL = "baidu_model"
+    private const val KEY_BAIDU_VOICE_ID = "baidu_voice_id"
     private const val KEY_DIALOG_ADDRESS = "dialog_address"
     private const val KEY_DIALOG_URI = "dialog_uri"
     private const val KEY_FRONTIER_URL = "frontier_url"
@@ -78,6 +93,39 @@ object VoiceAssistantConfigStore {
             }
         }
 
+        val qwenModel = prefs.getString(KEY_QWEN_MODEL, defaults.qwenModel)
+            ?.trim()?.ifEmpty { defaults.qwenModel } ?: defaults.qwenModel
+        val qwenUrl = prefs.getString(KEY_QWEN_URL, defaults.qwenUrl)
+            ?.trim()?.ifEmpty { defaults.qwenUrl } ?: defaults.qwenUrl
+        val storedQwenPreset = QwenPreset.fromId(prefs.getString(KEY_QWEN_PRESET, null))
+        val qwenPreset = when {
+            storedQwenPreset == QwenPreset.CUSTOM -> QwenPreset.CUSTOM
+            storedQwenPreset != null && storedQwenPreset.matches(qwenModel, qwenUrl) -> storedQwenPreset
+            else -> QwenPreset.infer(qwenModel, qwenUrl)
+        }
+
+        val glmModel = prefs.getString(KEY_GLM_MODEL, defaults.glmModel)
+            ?.trim()?.ifEmpty { defaults.glmModel } ?: defaults.glmModel
+        val glmUrl = prefs.getString(KEY_GLM_URL, defaults.glmUrl)
+            ?.trim()?.ifEmpty { defaults.glmUrl } ?: defaults.glmUrl
+        val storedGlmPreset = GlmPreset.fromId(prefs.getString(KEY_GLM_PRESET, null))
+        val glmPreset = when {
+            storedGlmPreset == GlmPreset.CUSTOM -> GlmPreset.CUSTOM
+            storedGlmPreset != null && storedGlmPreset.matches(glmModel, glmUrl) -> storedGlmPreset
+            else -> GlmPreset.infer(glmModel, glmUrl)
+        }
+
+        val baiduModel = prefs.getString(KEY_BAIDU_MODEL, defaults.baiduModel)
+            ?.trim()?.ifEmpty { defaults.baiduModel } ?: defaults.baiduModel
+        val baiduUrl = prefs.getString(KEY_BAIDU_URL, defaults.baiduUrl)
+            ?.trim()?.ifEmpty { defaults.baiduUrl } ?: defaults.baiduUrl
+        val storedBaiduPreset = BaiduPreset.fromId(prefs.getString(KEY_BAIDU_PRESET, null))
+        val baiduPreset = when {
+            storedBaiduPreset == BaiduPreset.CUSTOM -> BaiduPreset.CUSTOM
+            storedBaiduPreset != null && storedBaiduPreset.matches(baiduModel, baiduUrl) -> storedBaiduPreset
+            else -> BaiduPreset.infer(baiduModel, baiduUrl)
+        }
+
         val config = VoiceAssistantConfig(
             apiKey = prefs.getString(KEY_API_KEY, "") ?: "",
             provider = VoiceProvider.fromId(prefs.getString(KEY_PROVIDER, null)),
@@ -87,6 +135,24 @@ object VoiceAssistantConfigStore {
             stepFunModel = stepFunModel,
             stepFunVoiceId = prefs.getString(KEY_STEPFUN_VOICE_ID, defaults.stepFunVoiceId)
                 ?.trim()?.ifEmpty { defaults.stepFunVoiceId } ?: defaults.stepFunVoiceId,
+            qwenApiKey = prefs.getString(KEY_QWEN_API_KEY, "") ?: "",
+            qwenPreset = qwenPreset,
+            qwenUrl = qwenUrl,
+            qwenModel = qwenModel,
+            qwenVoiceId = prefs.getString(KEY_QWEN_VOICE_ID, defaults.qwenVoiceId)
+                ?.trim()?.ifEmpty { defaults.qwenVoiceId } ?: defaults.qwenVoiceId,
+            glmApiKey = prefs.getString(KEY_GLM_API_KEY, "") ?: "",
+            glmPreset = glmPreset,
+            glmUrl = glmUrl,
+            glmModel = glmModel,
+            glmVoiceId = prefs.getString(KEY_GLM_VOICE_ID, defaults.glmVoiceId)
+                ?.trim()?.ifEmpty { defaults.glmVoiceId } ?: defaults.glmVoiceId,
+            baiduApiKey = prefs.getString(KEY_BAIDU_API_KEY, "") ?: "",
+            baiduPreset = baiduPreset,
+            baiduUrl = baiduUrl,
+            baiduModel = baiduModel,
+            baiduVoiceId = prefs.getString(KEY_BAIDU_VOICE_ID, defaults.baiduVoiceId)
+                ?.trim()?.ifEmpty { defaults.baiduVoiceId } ?: defaults.baiduVoiceId,
             dialogAddress = prefs.getString(KEY_DIALOG_ADDRESS, defaults.dialogAddress)
                 ?.trim()?.ifEmpty { defaults.dialogAddress } ?: defaults.dialogAddress,
             dialogUri = prefs.getString(KEY_DIALOG_URI, defaults.dialogUri)
@@ -142,6 +208,21 @@ object VoiceAssistantConfigStore {
             .putString(KEY_STEPFUN_URL, config.stepFunUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_URL })
             .putString(KEY_STEPFUN_MODEL, config.stepFunModel.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_MODEL })
             .putString(KEY_STEPFUN_VOICE_ID, config.stepFunVoiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID })
+            .putString(KEY_QWEN_API_KEY, config.qwenApiKey.trim())
+            .putString(KEY_QWEN_PRESET, config.qwenPreset.id)
+            .putString(KEY_QWEN_URL, config.qwenUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_QWEN_URL })
+            .putString(KEY_QWEN_MODEL, config.qwenModel.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_QWEN_MODEL })
+            .putString(KEY_QWEN_VOICE_ID, config.qwenVoiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_QWEN_VOICE_ID })
+            .putString(KEY_GLM_API_KEY, config.glmApiKey.trim())
+            .putString(KEY_GLM_PRESET, config.glmPreset.id)
+            .putString(KEY_GLM_URL, config.glmUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_GLM_URL })
+            .putString(KEY_GLM_MODEL, config.glmModel.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_GLM_MODEL })
+            .putString(KEY_GLM_VOICE_ID, config.glmVoiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_GLM_VOICE_ID })
+            .putString(KEY_BAIDU_API_KEY, config.baiduApiKey.trim())
+            .putString(KEY_BAIDU_PRESET, config.baiduPreset.id)
+            .putString(KEY_BAIDU_URL, config.baiduUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_BAIDU_URL })
+            .putString(KEY_BAIDU_MODEL, config.baiduModel.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_BAIDU_MODEL })
+            .putString(KEY_BAIDU_VOICE_ID, config.baiduVoiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_BAIDU_VOICE_ID })
             .putString(KEY_DIALOG_ADDRESS, config.dialogAddress.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS })
             .putString(KEY_DIALOG_URI, config.dialogUri.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_URI })
             .putString(KEY_FRONTIER_URL, config.frontierUrl.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_FRONTIER_URL })
@@ -160,9 +241,12 @@ object VoiceAssistantConfigStore {
 
         FileLogger.i(
             TAG,
-            "Voice config saved key=${maskedApiKey(config.effectiveApiKey())}" +
+            "Voice config saved key=${maskedApiKey(config.effectiveApiKeyForProvider())}" +
                 " provider=${config.provider.id}" +
                 " stepFunPreset=${config.stepFunPreset.id}" +
+                " qwenPreset=${config.qwenPreset.id}" +
+                " glmPreset=${config.glmPreset.id}" +
+                " baiduPreset=${config.baiduPreset.id}" +
                 " quic=${config.useQuicTransport}" +
                 " ball=${config.showFloatingBall}" +
                 " model=${config.modelVersion}" +

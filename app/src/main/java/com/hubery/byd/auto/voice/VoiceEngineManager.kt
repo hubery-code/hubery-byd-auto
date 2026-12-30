@@ -31,21 +31,23 @@ object VoiceEngineManager {
     private val doubaoStateListener = DoubaoVoiceEngineManager.StateListener {
         publishSnapshot(VoiceProvider.DOUBAO, it)
     }
-    private val stepFunStateListener = StepFunVoiceEngineManager.StateListener {
-        publishSnapshot(VoiceProvider.STEPFUN, it)
+    private val realtimeWsStateListener = RealtimeWebSocketEngineManager.StateListener {
+        val target = activeProvider?.takeIf { p -> p.isWebSocketRealtime } ?: VoiceProvider.STEPFUN
+        publishSnapshot(target, it)
     }
     private val doubaoAmplitudeListener = DoubaoVoiceEngineManager.AmplitudeListener {
         publishAmplitude(VoiceProvider.DOUBAO, it)
     }
-    private val stepFunAmplitudeListener = StepFunVoiceEngineManager.AmplitudeListener {
-        publishAmplitude(VoiceProvider.STEPFUN, it)
+    private val realtimeWsAmplitudeListener = RealtimeWebSocketEngineManager.AmplitudeListener {
+        val target = activeProvider?.takeIf { p -> p.isWebSocketRealtime } ?: VoiceProvider.STEPFUN
+        publishAmplitude(target, it)
     }
 
     init {
         DoubaoVoiceEngineManager.addListener(doubaoStateListener)
-        StepFunVoiceEngineManager.addListener(stepFunStateListener)
+        RealtimeWebSocketEngineManager.addListener(realtimeWsStateListener)
         DoubaoVoiceEngineManager.addAmplitudeListener(doubaoAmplitudeListener)
-        StepFunVoiceEngineManager.addAmplitudeListener(stepFunAmplitudeListener)
+        RealtimeWebSocketEngineManager.addAmplitudeListener(realtimeWsAmplitudeListener)
     }
 
     fun prepareEnvironment(application: Application) {
@@ -71,13 +73,15 @@ object VoiceEngineManager {
     }
 
     fun isSessionActive(): Boolean {
-        return DoubaoVoiceEngineManager.isSessionActive() || StepFunVoiceEngineManager.isSessionActive()
+        return DoubaoVoiceEngineManager.isSessionActive() || RealtimeWebSocketEngineManager.isSessionActive()
     }
 
-    fun isAecModelReady(context: Context): Boolean {
-        val provider = VoiceAssistantConfigStore.load(context).provider
-        return if (provider == VoiceProvider.STEPFUN) {
-            StepFunVoiceEngineManager.isAecReady()
+    fun isAecModelReady(
+        context: Context,
+        provider: VoiceProvider = VoiceAssistantConfigStore.load(context).provider
+    ): Boolean {
+        return if (provider.isWebSocketRealtime) {
+            RealtimeWebSocketEngineManager.isAecReady()
         } else {
             DoubaoVoiceEngineManager.isAecModelReady(context)
         }
@@ -87,22 +91,19 @@ object VoiceEngineManager {
         appContext = context.applicationContext
         val config = VoiceAssistantConfigStore.load(context)
         activeProvider = config.provider
-        when (config.provider) {
-            VoiceProvider.DOUBAO -> {
-                StepFunVoiceEngineManager.stopSession("")
-                DoubaoVoiceEngineManager.startSession(context)
-            }
-            VoiceProvider.STEPFUN -> {
-                DoubaoVoiceEngineManager.stopSession("")
-                StepFunVoiceEngineManager.startSession(context)
-            }
+        if (config.provider == VoiceProvider.DOUBAO) {
+            RealtimeWebSocketEngineManager.stopSession("")
+            DoubaoVoiceEngineManager.startSession(context)
+        } else {
+            DoubaoVoiceEngineManager.stopSession("")
+            RealtimeWebSocketEngineManager.startSession(context)
         }
     }
 
     fun stopSession(reason: String = "") {
         activeProvider = null
         DoubaoVoiceEngineManager.stopSession(reason)
-        StepFunVoiceEngineManager.stopSession(reason)
+        RealtimeWebSocketEngineManager.stopSession(reason)
         val snapshot = VoiceUiSnapshot(state = VoiceSessionState.IDLE, statusDetail = reason)
         postSnapshot(null, snapshot)
     }
@@ -110,18 +111,20 @@ object VoiceEngineManager {
     fun toggleMuteRecorder() {
         val context = appContext ?: return
         val provider = activeProvider ?: VoiceAssistantConfigStore.load(context).provider
-        when (provider) {
-            VoiceProvider.DOUBAO -> DoubaoVoiceEngineManager.toggleMuteRecorder()
-            VoiceProvider.STEPFUN -> StepFunVoiceEngineManager.toggleMuteRecorder()
+        if (provider == VoiceProvider.DOUBAO) {
+            DoubaoVoiceEngineManager.toggleMuteRecorder()
+        } else {
+            RealtimeWebSocketEngineManager.toggleMuteRecorder()
         }
     }
 
     fun interruptResponse() {
         val context = appContext ?: return
         val provider = activeProvider ?: VoiceAssistantConfigStore.load(context).provider
-        when (provider) {
-            VoiceProvider.DOUBAO -> DoubaoVoiceEngineManager.interruptResponse()
-            VoiceProvider.STEPFUN -> StepFunVoiceEngineManager.interruptResponse()
+        if (provider == VoiceProvider.DOUBAO) {
+            DoubaoVoiceEngineManager.interruptResponse()
+        } else {
+            RealtimeWebSocketEngineManager.interruptResponse()
         }
     }
 

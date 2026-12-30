@@ -8,6 +8,15 @@ doubao.api.key=
 # StepFun 实时语音默认 API Key（可选，STEPFUN_API_KEY）
 stepfun.api.key=
 
+# 阿里云百炼 Qwen-Omni 实时语音默认 API Key（可选，QWEN_API_KEY）
+qwen.api.key=
+
+# 智谱 GLM-Realtime 默认 API Key（可选，GLM_API_KEY）
+glm.api.key=
+
+# 百度端到端 Flex 实时语音默认 API Key 或 access_token（可选，BAIDU_API_KEY）
+baidu.api.key=
+
 # 诊断日志上传地址与 token（可选，留空则禁用上传；DIAGNOSTIC_UPLOAD_URL / DIAGNOSTIC_UPLOAD_TOKEN）
 diagnostic.upload.url=
 diagnostic.upload.token=

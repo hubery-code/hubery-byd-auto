@@ -102,11 +102,7 @@ object FloatVoiceAssistantManager {
 
         val config = VoiceAssistantConfigStore.load(ctx)
         applyWaveStyle(config.waveStyle)
-        val hasKey = if (config.provider == VoiceProvider.STEPFUN) {
-            config.effectiveStepFunApiKey().isNotEmpty()
-        } else {
-            config.effectiveApiKey().isNotEmpty()
-        }
+        val hasKey = config.effectiveApiKeyForProvider().isNotEmpty()
         val hasMic = ContextCompat.checkSelfPermission(
             ctx,
             Manifest.permission.RECORD_AUDIO

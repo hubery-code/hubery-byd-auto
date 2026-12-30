@@ -69,5 +69,10 @@ data class RealtimeAudioConfig(
             captureSampleRate = 16000,
             playbackSampleRate = 24000
         )
+
+        val BAIDU_16K = RealtimeAudioConfig(
+            captureSampleRate = 16000,
+            playbackSampleRate = 16000
+        )
     }
 }
