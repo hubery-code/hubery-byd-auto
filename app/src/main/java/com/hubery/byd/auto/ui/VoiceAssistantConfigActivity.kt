@@ -20,6 +20,7 @@ import com.hubery.byd.auto.R
 import com.hubery.byd.auto.voice.DoubaoVoiceEngineManager
 import com.hubery.byd.auto.voice.FloatVoiceAssistantManager
 import com.hubery.byd.auto.voice.FloatVoiceBallManager
+import com.hubery.byd.auto.voice.PcmAudioIo
 import com.hubery.byd.auto.voice.VoiceAssistantConfig
 import com.hubery.byd.auto.voice.VoiceAssistantConfigStore
 import com.hubery.byd.auto.voice.VoiceEngineManager
@@ -406,10 +407,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         btnRequestMic.visibility = if (micOk) View.GONE else View.VISIBLE
 
         val aecOk = VoiceEngineManager.isAecModelReady(this)
-        tvAecStatus.text = if (aecOk) {
-            if (provider == VoiceProvider.STEPFUN) "● 系统 AEC 已就绪" else "● AEC 模型已就绪"
+        tvAecStatus.text = if (provider == VoiceProvider.STEPFUN) {
+            "● ${PcmAudioIo.aecModeLabel()}"
+        } else if (aecOk) {
+            "● AEC 模型已就绪"
         } else {
-            if (provider == VoiceProvider.STEPFUN) "● 系统 AEC 不可用" else "● AEC 模型缺失"
+            "● AEC 模型缺失"
         }
         applyBadgeStyle(tvAecStatus, aecOk)
 

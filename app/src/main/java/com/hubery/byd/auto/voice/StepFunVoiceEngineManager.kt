@@ -329,6 +329,7 @@ object StepFunVoiceEngineManager {
                 resetIdleTimer()
             }
             StepFunDownlinkEvent.SpeechStarted -> {
+                logAecMetricsIfAvailable("barge_in")
                 FileLogger.i(TAG, "StepFun speech.started")
                 userSpeaking = true
                 audioIo?.clearPlayback()
@@ -433,7 +434,9 @@ object StepFunVoiceEngineManager {
 
     private fun startAudioIfNeeded(token: Int) {
         if (audioIoStarted || token != sessionToken.get()) return
+        val audioConfig = RealtimeAudioConfig.STEPFUN_24K
         val io = PcmAudioIo(
+            config = audioConfig,
             onFrame = { frame ->
                 if (!isTokenActive(token)) return@PcmAudioIo
                 val socket = webSocket ?: return@PcmAudioIo
@@ -445,10 +448,23 @@ object StepFunVoiceEngineManager {
         runCatching { io.start() }.onSuccess {
             audioIo = io
             audioIoStarted = true
-            FileLogger.i(TAG, "PCM audio IO started rate=${PcmAudioIo.SAMPLE_RATE} aec=${PcmAudioIo.isAecReady()}")
+            FileLogger.i(
+                TAG,
+                "PCM audio IO started rate=${audioConfig.captureSampleRate}/${audioConfig.playbackSampleRate} " +
+                    "softwareAec=${io.isUsingSoftwareAec} mode=${PcmAudioIo.aecModeLabel()}"
+            )
         }.onFailure { error ->
             handleEngineErrorOnWorker(token, "麦克风启动失败：${error.message}")
         }
+    }
+
+    private fun logAecMetricsIfAvailable(reason: String) {
+        val metrics = audioIo?.getAecMetrics() ?: return
+        FileLogger.i(
+            TAG,
+            "AEC3 metrics reason=$reason erl=${"%.1f".format(metrics.echoReturnLossDb)}dB " +
+                "erle=${"%.1f".format(metrics.echoReturnLossEnhancementDb)}dB delayMs=${metrics.delayMs}"
+        )
     }
 
     private fun maybeSendGreeting() {
@@ -619,6 +635,7 @@ object StepFunVoiceEngineManager {
         userSpeaking = false
         runCatching { webSocket?.close(1000, "client_stop") }
         webSocket = null
+        logAecMetricsIfAvailable("session_end")
         runCatching { audioIo?.stop() }
         audioIo = null
         audioIoStarted = false

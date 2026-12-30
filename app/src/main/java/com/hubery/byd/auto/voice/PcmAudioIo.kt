@@ -13,16 +13,23 @@ import android.os.Build
 import android.os.SystemClock
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal class PcmAudioIo(
-    private val sampleRate: Int = SAMPLE_RATE,
+    private val config: RealtimeAudioConfig = RealtimeAudioConfig(),
     private val onFrame: (ByteArray) -> Unit,
-    private val onAmplitude: (Float) -> Unit
+    private val onAmplitude: (Float) -> Unit,
+    private val processorFactory: (RealtimeAudioConfig) -> RealtimeAudioProcessor? = {
+        RealtimeAudioProcessor.createWebRtcOrNull(it)
+    }
 ) {
     private val playbackQueue = LinkedBlockingQueue<ByteArray>(2000)
     private val playbackLock = Object()
+    private val playbackGeneration = AtomicInteger(0)
+    private val playbackFramesWritten = AtomicLong(0L)
 
     @Volatile
     private var running = false
@@ -36,6 +43,13 @@ internal class PcmAudioIo(
     @Volatile
     private var echoHoldoffUntilElapsedMs = 0L
 
+    @Volatile
+    private var usingSoftwareAec = false
+
+    val isUsingSoftwareAec: Boolean
+        get() = usingSoftwareAec
+
+    private var processor: RealtimeAudioProcessor? = null
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
     private var echoCancler: AcousticEchoCanceler? = null
@@ -48,44 +62,83 @@ internal class PcmAudioIo(
 
     fun start() {
         check(!running) { "PCM audio IO already started" }
-        val minRecordBuffer = AudioRecord.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        val frameSize = sampleRate / 10 * 2
-        val recordBufferSize = maxOf(minRecordBuffer, frameSize * 2)
-        val recorder = createRecorder(recordBufferSize)
-        val player = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
+
+        val activeProcessor = runCatching { processorFactory(config) }.getOrNull()
+        val softwareAecActive = activeProcessor?.isSoftwareAecActive == true
+
+        val captureSliceSize = config.capture10msFrameBytes
+        val uplinkFrameSize = config.uplinkFrameBytes
+        val playbackChunkSize = config.playbackChunkBytes
+
+        var recorder: AudioRecord? = null
+        var player: AudioTrack? = null
+        try {
+            val minRecordBuffer = AudioRecord.getMinBufferSize(
+                config.captureSampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
             )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(maxOf(frameSize * 2, AudioTrack.getMinBufferSize(
-                sampleRate,
+            val recordBufferSize = maxOf(minRecordBuffer, captureSliceSize * 4)
+            recorder = createRecorder(config.captureSampleRate, recordBufferSize)
+
+            val minTrackBuffer = AudioTrack.getMinBufferSize(
+                config.playbackSampleRate,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
-            )))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+            )
+            player = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(config.playbackSampleRate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(playbackChunkSize * 4, minTrackBuffer))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
 
-        audioRecord = recorder
-        audioTrack = player
-        installAudioEffects(recorder.audioSessionId)
-        recorder.startRecording()
-        player.play()
-        running = true
-        recordThread = Thread({ recordLoop(frameSize) }, "StepFunPcmRecorder").apply { start() }
-        playbackThread = Thread({ playbackLoop() }, "StepFunPcmPlayer").apply { start() }
+            processor = activeProcessor
+            usingSoftwareAec = softwareAecActive
+            audioRecord = recorder
+            audioTrack = player
+            playbackFramesWritten.set(0L)
+            playbackGeneration.incrementAndGet()
+
+            // Avoid stacking system 3A on top of WebRTC AEC3 linear adaptive filtering.
+            if (!softwareAecActive) {
+                installAudioEffects(recorder.audioSessionId)
+            }
+
+            recorder.startRecording()
+            player.play()
+            running = true
+            recordThread = Thread(
+                { recordLoop(captureSliceSize, uplinkFrameSize) },
+                "RealtimePcmRecorder"
+            ).apply { start() }
+            playbackThread = Thread(
+                { playbackLoop(playbackChunkSize) },
+                "RealtimePcmPlayer"
+            ).apply { start() }
+        } catch (error: Throwable) {
+            running = false
+            releaseAudioEffects()
+            runCatching { recorder?.release() }
+            runCatching { player?.release() }
+            runCatching { activeProcessor?.close() }
+            audioRecord = null
+            audioTrack = null
+            processor = null
+            usingSoftwareAec = false
+            throw error
+        }
     }
 
     fun setMuted(value: Boolean) {
@@ -95,9 +148,10 @@ internal class PcmAudioIo(
     fun setPlaybackGated(gated: Boolean) {
         playbackGated = gated
         if (gated) {
+            val tailMs = if (usingSoftwareAec) SOFTWARE_AEC_DRAIN_TAIL_MS else PLAYBACK_ECHO_HOLDOFF_MS
             echoHoldoffUntilElapsedMs = maxOf(
                 echoHoldoffUntilElapsedMs,
-                SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
+                SystemClock.elapsedRealtime() + tailMs
             )
         }
     }
@@ -105,9 +159,10 @@ internal class PcmAudioIo(
     fun appendPlayback(data: ByteArray) {
         if (!running || data.isEmpty()) return
         playbackGated = true
+        val tailMs = if (usingSoftwareAec) SOFTWARE_AEC_DRAIN_TAIL_MS else PLAYBACK_ECHO_HOLDOFF_MS
         echoHoldoffUntilElapsedMs = maxOf(
             echoHoldoffUntilElapsedMs,
-            SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
+            SystemClock.elapsedRealtime() + tailMs
         )
         playbackQueue.offer(data)
         synchronized(playbackLock) { playbackLock.notifyAll() }
@@ -122,9 +177,12 @@ internal class PcmAudioIo(
     }
 
     fun clearPlayback() {
+        playbackGeneration.incrementAndGet()
         playbackQueue.clear()
         playbackGated = false
         echoHoldoffUntilElapsedMs = 0L
+        playbackFramesWritten.set(0L)
+        processor?.clearRenderBuffer()
         synchronized(playbackLock) {
             playbackEndPending = false
             playbackDrainCallback = null
@@ -135,6 +193,8 @@ internal class PcmAudioIo(
         if (running) runCatching { audioTrack?.play() }
     }
 
+    fun getAecMetrics(): Aec3Metrics? = processor?.snapshotMetrics()
+
     fun stop() {
         running = false
         clearPlayback()
@@ -143,6 +203,9 @@ internal class PcmAudioIo(
         recordThread?.join(300)
         playbackThread?.join(300)
         releaseAudioEffects()
+        runCatching { processor?.close() }
+        processor = null
+        usingSoftwareAec = false
         runCatching { audioRecord?.release() }
         runCatching { audioTrack?.release() }
         audioRecord = null
@@ -152,7 +215,7 @@ internal class PcmAudioIo(
     }
 
     @SuppressLint("MissingPermission")
-    private fun createRecorder(bufferSize: Int): AudioRecord {
+    private fun createRecorder(sampleRate: Int, bufferSize: Int): AudioRecord {
         val sources = listOf(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
             MediaRecorder.AudioSource.MIC
@@ -206,52 +269,109 @@ internal class PcmAudioIo(
         automaticGainControl = null
     }
 
-    private fun recordLoop(frameSize: Int) {
-        val frameBuffer = ByteArray(frameSize)
-        var filled = 0
+    private fun recordLoop(sliceSize: Int, uplinkFrameSize: Int) {
+        val sliceBuffer = ByteArray(sliceSize)
+        var sliceFilled = 0
+        val uplinkBuffer = ByteArray(uplinkFrameSize)
+        var uplinkFilled = 0
+
         while (running) {
-            val remaining = frameSize - filled
-            val read = audioRecord?.read(frameBuffer, filled, remaining) ?: break
+            val remaining = sliceSize - sliceFilled
+            val read = audioRecord?.read(sliceBuffer, sliceFilled, remaining) ?: break
             if (read <= 0) continue
-            filled += read
-            if (filled < frameSize) continue
-            val frame = frameBuffer.copyOf(frameSize)
-            filled = 0
-            val gated = isEchoGated(
-                playbackGated = playbackGated,
-                queueEmpty = playbackQueue.isEmpty(),
-                nowElapsedMs = SystemClock.elapsedRealtime(),
-                holdoffUntilMs = echoHoldoffUntilElapsedMs
-            )
-            if (!gated) {
-                dispatchAmplitude(frame)
-                if (!muted) onFrame(frame)
+            sliceFilled += read
+            if (sliceFilled < sliceSize) continue
+            sliceFilled = 0
+
+            val activeProcessor = processor
+            val softwareAec = usingSoftwareAec && activeProcessor != null
+            val processedSlice = if (softwareAec && activeProcessor != null) {
+                activeProcessor.processCapturePcm16(
+                    pcm16Le = sliceBuffer,
+                    offset = 0,
+                    length = sliceSize,
+                    streamDelayMs = estimateStreamDelayMs()
+                )
+            } else {
+                sliceBuffer
+            }
+
+            if (processedSlice.isEmpty()) continue
+
+            var pos = 0
+            while (pos < processedSlice.size) {
+                val toCopy = minOf(uplinkFrameSize - uplinkFilled, processedSlice.size - pos)
+                System.arraycopy(processedSlice, pos, uplinkBuffer, uplinkFilled, toCopy)
+                uplinkFilled += toCopy
+                pos += toCopy
+                if (uplinkFilled < uplinkFrameSize) continue
+
+                val frame = uplinkBuffer.copyOf(uplinkFrameSize)
+                uplinkFilled = 0
+                val gated = shouldGateCapture(
+                    softwareAecActive = softwareAec,
+                    playbackGated = playbackGated,
+                    queueEmpty = playbackQueue.isEmpty(),
+                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                    holdoffUntilMs = echoHoldoffUntilElapsedMs
+                )
+                if (!gated) {
+                    dispatchAmplitude(frame)
+                    if (!muted) onFrame(frame)
+                }
             }
         }
-        val evenRemainder = filled and 1.inv()
-        val tailGated = isEchoGated(
+
+        val evenRemainder = uplinkFilled and 1.inv()
+        val tailGated = shouldGateCapture(
+            softwareAecActive = usingSoftwareAec,
             playbackGated = playbackGated,
             queueEmpty = playbackQueue.isEmpty(),
             nowElapsedMs = SystemClock.elapsedRealtime(),
             holdoffUntilMs = echoHoldoffUntilElapsedMs
         )
         if (evenRemainder > 0 && !muted && !tailGated) {
-            val tail = frameBuffer.copyOf(evenRemainder)
+            val tail = uplinkBuffer.copyOf(evenRemainder)
             dispatchAmplitude(tail)
             onFrame(tail)
         }
     }
 
-    private fun playbackLoop() {
+    private fun playbackLoop(chunkSize: Int) {
         while (running) {
             val data = playbackQueue.poll(100, TimeUnit.MILLISECONDS)
             if (data != null) {
-                runCatching { audioTrack?.play() }
-                val written = runCatching { audioTrack?.write(data, 0, data.size) }.getOrDefault(-1) ?: -1
-                echoHoldoffUntilElapsedMs = SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
-                if (written > 0) dispatchAmplitude(data.copyOf(written))
+                val gen = playbackGeneration.get()
+                var offset = 0
+                while (running && offset < data.size && gen == playbackGeneration.get()) {
+                    val remaining = data.size - offset
+                    val chunkLen = minOf(chunkSize, remaining) and 1.inv()
+                    if (chunkLen <= 0) break
+
+                    processor?.feedRenderPcm16(data, offset, chunkLen)
+
+                    runCatching { audioTrack?.play() }
+                    val written = runCatching {
+                        audioTrack?.write(data, offset, chunkLen)
+                    }.getOrDefault(-1) ?: -1
+
+                    if (written > 0) {
+                        playbackFramesWritten.addAndGet(written / 2L)
+                        val tailMs = if (usingSoftwareAec) {
+                            SOFTWARE_AEC_DRAIN_TAIL_MS
+                        } else {
+                            PLAYBACK_ECHO_HOLDOFF_MS
+                        }
+                        echoHoldoffUntilElapsedMs = SystemClock.elapsedRealtime() + tailMs
+                        dispatchAmplitude(data.copyOfRange(offset, offset + written))
+                    } else if (written < 0) {
+                        break
+                    }
+                    offset += chunkLen
+                }
                 continue
             }
+
             var callbackToInvoke: (() -> Unit)? = null
             var waitForHoldoff = false
             synchronized(playbackLock) {
@@ -267,11 +387,22 @@ internal class PcmAudioIo(
                 }
             }
             if (waitForHoldoff) {
-                runCatching { Thread.sleep(30L) }
+                runCatching { Thread.sleep(20L) }
                 continue
             }
             callbackToInvoke?.invoke()
         }
+    }
+
+    private fun estimateStreamDelayMs(): Int {
+        val track = audioTrack ?: return config.initialAecDelayMs
+        val written = playbackFramesWritten.get()
+        if (written <= 0L) return config.initialAecDelayMs
+        val head = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(0L)
+        if (head > written) return config.initialAecDelayMs
+        val bufferedFrames = written - head
+        val playbackQueueMs = ((bufferedFrames * 1000L) / config.playbackSampleRate).toInt()
+        return (playbackQueueMs + RECORD_BUFFER_ESTIMATE_MS).coerceIn(MIN_AEC_DELAY_MS, MAX_AEC_DELAY_MS)
     }
 
     private fun dispatchAmplitude(data: ByteArray) {
@@ -280,8 +411,12 @@ internal class PcmAudioIo(
     }
 
     companion object {
-        const val SAMPLE_RATE = 24000
+        const val SAMPLE_RATE = RealtimeAudioConfig.DEFAULT_SAMPLE_RATE
         const val PLAYBACK_ECHO_HOLDOFF_MS = 550L
+        const val SOFTWARE_AEC_DRAIN_TAIL_MS = 80L
+        private const val RECORD_BUFFER_ESTIMATE_MS = 40
+        private const val MIN_AEC_DELAY_MS = 20
+        private const val MAX_AEC_DELAY_MS = 250
 
         internal fun isEchoGated(
             playbackGated: Boolean,
@@ -290,6 +425,17 @@ internal class PcmAudioIo(
             holdoffUntilMs: Long
         ): Boolean {
             return playbackGated || !queueEmpty || nowElapsedMs < holdoffUntilMs
+        }
+
+        internal fun shouldGateCapture(
+            softwareAecActive: Boolean,
+            playbackGated: Boolean,
+            queueEmpty: Boolean,
+            nowElapsedMs: Long,
+            holdoffUntilMs: Long
+        ): Boolean {
+            if (softwareAecActive) return false
+            return isEchoGated(playbackGated, queueEmpty, nowElapsedMs, holdoffUntilMs)
         }
 
         internal fun computeRmsAmplitude(data: ByteArray): Float {
@@ -308,7 +454,7 @@ internal class PcmAudioIo(
             return abs((rms / 32768.0).coerceIn(0.0, 1.0).toFloat())
         }
 
-        fun isAecReady(): Boolean {
+        private fun isSystemAecAvailable(): Boolean {
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     AcousticEchoCanceler.isAvailable()
@@ -317,6 +463,18 @@ internal class PcmAudioIo(
                 }
             } catch (_: Throwable) {
                 false
+            }
+        }
+
+        fun isAecReady(): Boolean {
+            return WebRtcAec3Native.isAvailable() || isSystemAecAvailable()
+        }
+
+        fun aecModeLabel(): String {
+            return when {
+                WebRtcAec3Native.isAvailable() -> RealtimeAudioProcessor.MODE_WEBRTC_AEC3
+                isSystemAecAvailable() -> "系统 AEC 已就绪"
+                else -> "AEC 不可用（半双工保护）"
             }
         }
     }

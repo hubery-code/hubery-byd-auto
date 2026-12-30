@@ -36,6 +36,7 @@ def releaseKeyPassword = configValue("release.keystore.keyPassword", "RELEASE_KE
 android {
     namespace 'com.hubery.byd.auto'
     compileSdk 34
+    ndkVersion '26.1.10909125'
 
     defaultConfig {
         applicationId "com.hubery.byd.auto"
@@ -45,6 +46,12 @@ android {
         versionName providers.gradleProperty("appVersionName").get()
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++20'
+                arguments '-DANDROID_STL=c++_static'
+            }
         }
     }
 
@@ -116,6 +123,13 @@ android {
     }
     buildFeatures {
         buildConfig true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
     }
 
     packaging {

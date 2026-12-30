@@ -27,6 +27,7 @@ Thumbs.db
 # NDK
 obj/
 .externalNativeBuild/
+.cxx/
 cmake-build-debug/
 
 # Log files
