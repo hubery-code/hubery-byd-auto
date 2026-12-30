@@ -325,6 +325,11 @@
     <string name="voice_action_interrupt">打断</string>
     <string name="voice_action_close">关闭</string>
     <string name="voice_action_settings">设置</string>
+    <!-- 字幕显示位置：九宫格仅在悬浮按钮关闭时生效；悬浮按钮开启时字幕跟随按钮下方 -->
+    <string name="voice_subtitle_pos_title">字幕显示位置（点选九宫格，示例字幕实时预览）</string>
+    <string name="voice_subtitle_pos_hint_follow">已开启悬浮按钮：对话字幕固定显示在悬浮按钮正下方并跟随拖动；悬浮按钮贴近屏幕底部时自动翻到按钮上方。九宫格仅在悬浮按钮关闭时生效。</string>
+    <string name="voice_subtitle_pos_hint_fixed">悬浮按钮关闭时，对话字幕显示在所选位置。</string>
+    <string name="voice_subtitle_pos_cell_desc">字幕位置：%1$s</string>
     <string name="voice_cfg_save">保存配置</string>
     <string name="voice_cfg_reset">恢复默认</string>
     <string name="voice_cfg_test">立即呼出豆包测试</string>

@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -45,10 +46,59 @@ object FloatVoiceBallManager {
     private var pulseAnimator: ObjectAnimator? = null
     private var snapAnimator: ValueAnimator? = null
     private var lastRenderedState: VoiceSessionState? = null
+    private var ballSizePx: Int = 0
+    private val positionListeners = mutableListOf<() -> Unit>()
 
     @Volatile
     var isShowing: Boolean = false
         private set
+
+    /** 当前悬浮球矩形，坐标系与其窗口一致（TOP|START）；未显示时为 null */
+    fun currentBounds(): Rect? {
+        val params = layoutParams ?: return null
+        if (ballSizePx <= 0) return null
+        return Rect(params.x, params.y, params.x + ballSizePx, params.y + ballSizePx)
+    }
+
+    /** 球允许到达的最上沿（避开状态栏），字幕跟随时作为上方安全边界 */
+    fun topLimitPx(ctx: Context): Int = minY(ctx)
+
+    /** 悬浮球位置变化（拖动、贴边动画、显示/隐藏）时回调；字幕用它跟随重排 */
+    fun addPositionListener(listener: () -> Unit) {
+        positionListeners.add(listener)
+    }
+
+    fun removePositionListener(listener: () -> Unit) {
+        positionListeners.remove(listener)
+    }
+
+    /**
+     * 把球重新加到最上层。字幕条 / 字幕是会话开始后才加的窗口，默认会盖住球；
+     * 球被盖住就拖不动，字幕"跟随悬浮球"也就无从谈起，所以每次字幕出现时把球提到最上面。
+     */
+    fun bringToTop() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { bringToTop() }
+            return
+        }
+        val view = ballView ?: return
+        val wm = windowManager ?: return
+        val params = layoutParams ?: return
+        if (view.parent == null) return
+        runCatching { wm.removeViewImmediate(view) }
+        runCatching { wm.addView(view, params) }
+            .onFailure {
+                FileLogger.e(TAG, "Failed to bring floating voice ball to top", it)
+                isShowing = false
+                clearReferences()
+                // 球没了：让字幕按九宫格重新落点，别停在"跟随"坐标上
+                notifyPositionChanged()
+            }
+    }
+
+    private fun notifyPositionChanged() {
+        positionListeners.toList().forEach { it() }
+    }
 
     fun ensureShown(context: Context) {
         val ctx = context.applicationContext
@@ -141,10 +191,12 @@ object FloatVoiceBallManager {
             ballView = container
             iconView = icon
             layoutParams = params
+            this.ballSizePx = ballSizePx
             isShowing = true
             lastRenderedState = null
             updateState(DoubaoVoiceEngineManager.currentSnapshot.state)
             FileLogger.i(TAG, "Floating voice ball shown x=$initialX y=$initialY edgeRight=$initialEdgeRight")
+            notifyPositionChanged()
         } catch (error: Exception) {
             FileLogger.e(TAG, "Failed to show floating voice ball", error)
             clearReferences()
@@ -165,6 +217,7 @@ object FloatVoiceBallManager {
                 .onFailure { runCatching { windowManager?.removeView(view) } }
         }
         isShowing = false
+        notifyPositionChanged()
         clearReferences()
     }
 
@@ -240,6 +293,7 @@ object FloatVoiceBallManager {
                         params.x = (startX + dx).coerceIn(0, (screenWidth - ballSizePx).coerceAtLeast(0))
                         params.y = (startY + dy).coerceIn(minY(ctx), maxY(ctx, ballSizePx))
                         runCatching { wm.updateViewLayout(view, params) }
+                        notifyPositionChanged()
                     }
                     true
                 }
@@ -289,6 +343,7 @@ object FloatVoiceBallManager {
                 if (v.parent != null) {
                     runCatching { wm.updateViewLayout(v, params) }
                 }
+                notifyPositionChanged()
             }
             start()
         }
@@ -338,5 +393,6 @@ object FloatVoiceBallManager {
         windowManager = null
         layoutParams = null
         lastRenderedState = null
+        ballSizePx = 0
     }
 }

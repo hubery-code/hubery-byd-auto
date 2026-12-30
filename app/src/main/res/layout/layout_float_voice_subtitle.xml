@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    对话字幕的独立窗口（工具角标 + 字幕药丸）。
+    位置由 VoiceSubtitlePlacement 决定：悬浮球显示时跟随球下方，否则按设置页九宫格落点。
+    不放水平内边距：跟随悬浮球时要以药丸的可见边缘与球对齐。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/voice_subtitle_root"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent"
+    android:clickable="true"
+    android:focusable="false"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/tv_voice_tool_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/bg_voice_action_chip"
+        android:ellipsize="end"
+        android:maxWidth="360dp"
+        android:paddingStart="11dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="11dp"
+        android:paddingBottom="2dp"
+        android:singleLine="true"
+        android:textColor="@color/cockpit_mint_text"
+        android:textSize="11.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tv_voice_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_voice_subtitle_pill"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:maxWidth="560dp"
+        android:paddingStart="16dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="6dp"
+        android:text="@string/voice_status_listening"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+</LinearLayout>

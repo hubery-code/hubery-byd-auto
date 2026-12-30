@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
@@ -23,6 +26,7 @@ import com.hubery.byd.auto.voice.FloatVoiceBallManager
 import com.hubery.byd.auto.voice.VoiceAssistantConfig
 import com.hubery.byd.auto.voice.VoiceAssistantConfigStore
 import com.hubery.byd.auto.voice.VoiceSessionState
+import com.hubery.byd.auto.voice.VoiceSubtitleAnchor
 import com.hubery.byd.auto.voice.VoiceUiSnapshot
 import com.hubery.byd.auto.voice.VoiceWaveStyle
 import com.hubery.byd.auto.voice.VoiceWaveView
@@ -43,6 +47,12 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     private lateinit var switchFloatingBall: SwitchMaterial
     private lateinit var spWaveStyle: Spinner
     private lateinit var previewWaveView: VoiceWaveView
+    private lateinit var gridSubtitlePos: GridLayout
+    private lateinit var tvSubtitlePosHint: TextView
+    private lateinit var previewSubtitle: TextView
+    private val subtitlePosRings = mutableListOf<View>()
+    private val subtitlePosPills = mutableListOf<View>()
+    private var selectedSubtitleAnchor: VoiceSubtitleAnchor = VoiceSubtitleAnchor.BOTTOM_CENTER
     private lateinit var etModel: EditText
     private lateinit var etAddress: EditText
     private lateinit var etFrontierUrl: EditText
@@ -106,6 +116,10 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         previewWaveView = findViewById(R.id.preview_voice_wave)
         previewWaveView.setPreviewMode(true)
         previewWaveView.setSessionState(VoiceSessionState.LISTENING)
+        gridSubtitlePos = findViewById(R.id.grid_voice_subtitle_pos)
+        tvSubtitlePosHint = findViewById(R.id.tv_voice_subtitle_pos_hint)
+        previewSubtitle = findViewById(R.id.preview_voice_subtitle)
+        buildSubtitlePositionGrid()
         etModel = findViewById(R.id.et_voice_model)
         etAddress = findViewById(R.id.et_voice_address)
         etFrontierUrl = findViewById(R.id.et_voice_frontier_url)
@@ -120,6 +134,74 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         btnReset = findViewById(R.id.btn_voice_cfg_reset)
         btnSave = findViewById(R.id.btn_voice_cfg_save)
         btnTest = findViewById(R.id.btn_voice_cfg_test)
+    }
+
+    /** 九宫格格子：ripple 背景一层 + 选中描边一层 + 字幕药丸示意一层，按 Anchor 顺序 3×3 排列 */
+    private fun buildSubtitlePositionGrid() {
+        val density = resources.displayMetrics.density
+        val cellMarginPx = (3 * density).toInt()
+        // ripple 背景取主题属性；拿完立即 recycle，避免泄漏
+        val rippleAttrs = theme.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+        val rippleRes = rippleAttrs.getResourceId(0, 0)
+        rippleAttrs.recycle()
+        val cellSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+        val matchParent = ViewGroup.LayoutParams.MATCH_PARENT
+
+        VoiceSubtitleAnchor.entries.forEach { anchor ->
+            val ring = View(this).apply {
+                setBackgroundResource(R.drawable.bg_voice_subtitle_pos_selected)
+                visibility = View.GONE
+            }
+            val pill = View(this).apply {
+                setBackgroundResource(R.drawable.bg_voice_subtitle_pill)
+                alpha = 0.35f
+            }
+            val cell = FrameLayout(this).apply {
+                if (rippleRes != 0) setBackgroundResource(rippleRes)
+                isClickable = true
+                isFocusable = true
+                contentDescription = getString(R.string.voice_subtitle_pos_cell_desc, anchor.label)
+                setOnClickListener {
+                    selectedSubtitleAnchor = anchor
+                    renderSubtitlePositionUi()
+                }
+                addView(ring, FrameLayout.LayoutParams(matchParent, matchParent))
+                addView(
+                    pill,
+                    FrameLayout.LayoutParams(
+                        (44 * density).toInt(), (10 * density).toInt(), android.view.Gravity.CENTER
+                    )
+                )
+            }
+            cell.layoutParams = GridLayout.LayoutParams(cellSpec, cellSpec).apply {
+                width = 0
+                height = 0
+                setMargins(cellMarginPx, cellMarginPx, cellMarginPx, cellMarginPx)
+            }
+            gridSubtitlePos.addView(cell)
+            subtitlePosRings.add(ring)
+            subtitlePosPills.add(pill)
+        }
+    }
+
+    /** 九宫格选中态 + 示例字幕预览位置；悬浮按钮开启时九宫格变灰并提示"跟随悬浮按钮" */
+    private fun renderSubtitlePositionUi() {
+        val followBall = switchFloatingBall.isChecked
+        gridSubtitlePos.alpha = if (followBall) 0.45f else 1f
+        tvSubtitlePosHint.setText(
+            if (followBall) R.string.voice_subtitle_pos_hint_follow else R.string.voice_subtitle_pos_hint_fixed
+        )
+        VoiceSubtitleAnchor.entries.forEachIndexed { index, anchor ->
+            val selected = anchor == selectedSubtitleAnchor
+            subtitlePosRings[index].visibility = if (selected) View.VISIBLE else View.GONE
+            subtitlePosPills[index].alpha = if (selected) 1f else 0.35f
+        }
+
+        val marginPx = (10 * resources.displayMetrics.density).toInt()
+        previewSubtitle.layoutParams = (previewSubtitle.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = selectedSubtitleAnchor.row.gravity or selectedSubtitleAnchor.column.gravity
+            setMargins(marginPx, marginPx, marginPx, marginPx)
+        }
     }
 
     private fun setupSpinners() {
@@ -176,6 +258,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         switchFloatingBall.isChecked = config.showFloatingBall
         spWaveStyle.setSelection(config.waveStyle.ordinal)
         previewWaveView.setWaveStyle(config.waveStyle)
+        selectedSubtitleAnchor = config.subtitlePosition
         etModel.setText(config.modelVersion)
         etAddress.setText(config.dialogAddress)
         etFrontierUrl.setText(config.frontierUrl)
@@ -189,6 +272,9 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         }
         spIdleTimeout.setSelection(timeoutIndex)
         etInstructions.setText(config.customInstructions)
+
+        // 放在最后：上面给开关赋值会先触发监听，用旧锚点渲染一次，这里用最终配置再渲染一遍兜底
+        renderSubtitlePositionUi()
     }
 
     private fun readConfigFromUi(): VoiceAssistantConfig {
@@ -205,6 +291,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             waveStyle = VoiceWaveStyle.entries.getOrElse(spWaveStyle.selectedItemPosition) {
                 VoiceWaveStyle.AURORA_RIBBON
             },
+            subtitlePosition = selectedSubtitleAnchor,
             modelVersion = etModel.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_MODEL_VERSION },
             voiceId = etVoiceId.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_VOICE_ID },
             enableVehicleTools = switchTools.isChecked,
@@ -217,6 +304,9 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun bindActions() {
+        // 开关变化只影响提示文案和九宫格置灰；字幕位置本身由 loadConfigToUi 末尾统一渲染
+        switchFloatingBall.setOnCheckedChangeListener { _, _ -> renderSubtitlePositionUi() }
+
         btnToggleKeyVis.setOnClickListener {
             keyVisible = !keyVisible
             etApiKey.inputType = if (keyVisible) {

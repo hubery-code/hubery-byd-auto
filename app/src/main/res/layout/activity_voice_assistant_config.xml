@@ -340,6 +340,35 @@
                                     app:trackTint="@color/cockpit_switch_track" />
                             </LinearLayout>
 
+                            <!-- 字幕显示位置：九宫格格子由 Activity 动态生成（cell/ring/pill 三层）。
+                                 悬浮按钮开启时字幕改为跟随按钮，这里只变灰作提示 -->
+                            <TextView
+                                android:id="@+id/tv_voice_subtitle_pos_title"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/voice_subtitle_pos_title"
+                                android:textColor="@color/cockpit_text_secondary"
+                                android:textSize="11.5sp" />
+
+                            <GridLayout
+                                android:id="@+id/grid_voice_subtitle_pos"
+                                android:layout_width="match_parent"
+                                android:layout_height="156dp"
+                                android:layout_marginTop="4dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:columnCount="3"
+                                android:padding="6dp"
+                                android:rowCount="3" />
+
+                            <TextView
+                                android:id="@+id/tv_voice_subtitle_pos_hint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:textColor="@color/cockpit_text_muted"
+                                android:textSize="11sp" />
+
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -369,7 +398,9 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent" />
 
+                                <!-- 示例字幕：随九宫格选择移动，实时预览落点 -->
                                 <TextView
+                                    android:id="@+id/preview_voice_subtitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_gravity="bottom|center_horizontal"

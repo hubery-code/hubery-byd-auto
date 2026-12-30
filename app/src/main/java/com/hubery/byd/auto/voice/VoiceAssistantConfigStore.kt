@@ -16,6 +16,7 @@ object VoiceAssistantConfigStore {
     private const val KEY_USE_QUIC = "use_quic_transport"
     private const val KEY_SHOW_FLOATING_BALL = "show_floating_ball"
     private const val KEY_WAVE_STYLE = "voice_wave_style"
+    private const val KEY_SUBTITLE_POSITION = "voice_subtitle_position"
     private const val KEY_BALL_POS_VERSION = "ball_pos_version"
     private const val CURRENT_BALL_POS_VERSION = 2
     private const val KEY_BALL_POS_Y = "ball_pos_y"
@@ -48,6 +49,7 @@ object VoiceAssistantConfigStore {
             useQuicTransport = effectiveQuic,
             showFloatingBall = prefs.getBoolean(KEY_SHOW_FLOATING_BALL, defaults.showFloatingBall),
             waveStyle = VoiceWaveStyle.fromId(prefs.getString(KEY_WAVE_STYLE, null)),
+            subtitlePosition = VoiceSubtitleAnchor.fromId(prefs.getString(KEY_SUBTITLE_POSITION, null)),
             modelVersion = prefs.getString(KEY_MODEL_VERSION, defaults.modelVersion)
                 ?.trim()?.ifEmpty { defaults.modelVersion } ?: defaults.modelVersion,
             voiceId = prefs.getString(KEY_VOICE_ID, defaults.voiceId)
@@ -87,6 +89,7 @@ object VoiceAssistantConfigStore {
             .putBoolean(KEY_USE_QUIC, config.useQuicTransport)
             .putBoolean(KEY_SHOW_FLOATING_BALL, config.showFloatingBall)
             .putString(KEY_WAVE_STYLE, config.waveStyle.id)
+            .putString(KEY_SUBTITLE_POSITION, config.subtitlePosition.id)
             .putString(KEY_MODEL_VERSION, config.modelVersion.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_MODEL_VERSION })
             .putString(KEY_VOICE_ID, config.voiceId.trim().ifEmpty { VoiceAssistantConfig.DEFAULT_VOICE_ID })
             .putBoolean(KEY_ENABLE_VEHICLE_TOOLS, config.enableVehicleTools)
@@ -104,6 +107,7 @@ object VoiceAssistantConfigStore {
                 " ball=${config.showFloatingBall}" +
                 " model=${config.modelVersion}" +
                 " voice=${config.voiceId}" +
+                " subtitle=${config.subtitlePosition.id}" +
                 " tools=${config.enableVehicleTools}" +
                 " doorLock=${config.allowDoorLockTool}" +
                 " idle=${safeTimeout}s"

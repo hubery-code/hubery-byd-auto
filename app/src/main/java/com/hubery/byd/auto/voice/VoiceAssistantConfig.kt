@@ -18,6 +18,45 @@ enum class VoiceWaveStyle(val id: String, val label: String) {
     }
 }
 
+/** 字幕在九宫格里的行 / 列，设置页预览和落点计算共用 */
+enum class VoiceSubtitleRow(val gravity: Int) {
+    TOP(android.view.Gravity.TOP),
+    MIDDLE(android.view.Gravity.CENTER_VERTICAL),
+    BOTTOM(android.view.Gravity.BOTTOM)
+}
+
+enum class VoiceSubtitleColumn(val gravity: Int) {
+    START(android.view.Gravity.START),
+    CENTER(android.view.Gravity.CENTER_HORIZONTAL),
+    END(android.view.Gravity.END)
+}
+
+/**
+ * 对话字幕的固定显示位置（九宫格）。只在悬浮球未显示时生效；
+ * 悬浮球显示时字幕改为跟随球下方，见 [VoiceSubtitlePlacement]。
+ */
+enum class VoiceSubtitleAnchor(
+    val id: String,
+    val label: String,
+    val row: VoiceSubtitleRow,
+    val column: VoiceSubtitleColumn
+) {
+    TOP_LEFT("top_left", "左上", VoiceSubtitleRow.TOP, VoiceSubtitleColumn.START),
+    TOP_CENTER("top_center", "中上", VoiceSubtitleRow.TOP, VoiceSubtitleColumn.CENTER),
+    TOP_RIGHT("top_right", "右上", VoiceSubtitleRow.TOP, VoiceSubtitleColumn.END),
+    MIDDLE_LEFT("middle_left", "左中", VoiceSubtitleRow.MIDDLE, VoiceSubtitleColumn.START),
+    CENTER("center", "正中", VoiceSubtitleRow.MIDDLE, VoiceSubtitleColumn.CENTER),
+    MIDDLE_RIGHT("middle_right", "右中", VoiceSubtitleRow.MIDDLE, VoiceSubtitleColumn.END),
+    BOTTOM_LEFT("bottom_left", "左下", VoiceSubtitleRow.BOTTOM, VoiceSubtitleColumn.START),
+    BOTTOM_CENTER("bottom_center", "底部居中", VoiceSubtitleRow.BOTTOM, VoiceSubtitleColumn.CENTER),
+    BOTTOM_RIGHT("bottom_right", "右下", VoiceSubtitleRow.BOTTOM, VoiceSubtitleColumn.END);
+
+    companion object {
+        fun fromId(raw: String?): VoiceSubtitleAnchor =
+            entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: BOTTOM_CENTER
+    }
+}
+
 data class VoiceAssistantConfig(
     val apiKey: String = "",
     val dialogAddress: String = DEFAULT_DIALOG_ADDRESS,
@@ -26,6 +65,7 @@ data class VoiceAssistantConfig(
     val useQuicTransport: Boolean = false,
     val showFloatingBall: Boolean = true,
     val waveStyle: VoiceWaveStyle = VoiceWaveStyle.AURORA_RIBBON,
+    val subtitlePosition: VoiceSubtitleAnchor = VoiceSubtitleAnchor.BOTTOM_CENTER,
     val modelVersion: String = DEFAULT_MODEL_VERSION,
     val voiceId: String = DEFAULT_VOICE_ID,
     val enableVehicleTools: Boolean = true,

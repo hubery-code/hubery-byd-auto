@@ -22,7 +22,9 @@ import com.hubery.byd.auto.manager.PermissionAutoGrantManager
 import com.hubery.byd.auto.util.FileLogger
 
 /**
- * Full-width, borderless bottom-edge glowing audio-wave overlay anchored directly above the nav bar.
+ * Full-width, borderless bottom-edge glowing audio-wave overlay anchored directly above the nav bar,
+ * plus a separate subtitle window whose position is decided by [VoiceSubtitlePlacement]
+ * (follows the floating ball when it is showing, otherwise the 9-grid anchor from settings).
  * Automatically fades out when the session returns to IDLE or shortly after an ERROR.
  */
 @SuppressLint("StaticFieldLeak")
@@ -33,6 +35,15 @@ object FloatVoiceAssistantManager {
     private const val FADE_IN_MS = 200L
     private const val FADE_OUT_MS = 240L
 
+    /** 字幕离屏幕左右边缘的最小距离（九宫格左右两列 / 跟随悬浮球时的夹边） */
+    private const val SUBTITLE_SIDE_MARGIN_DP = 16
+    /** 九宫格顶行：再往下留一点，别贴着状态栏安全区 */
+    private const val SUBTITLE_TOP_GAP_DP = 8
+    /** 九宫格底行：与历史位置一致，药丸在音波条上再内缩 16dp */
+    private const val SUBTITLE_BOTTOM_INSET_DP = 16
+    /** 跟随悬浮球时字幕与球之间的间距 */
+    private const val SUBTITLE_BALL_GAP_DP = 8
+
     private val handler = Handler(Looper.getMainLooper())
 
     private var windowManager: WindowManager? = null
@@ -40,6 +51,8 @@ object FloatVoiceAssistantManager {
     private var waveView: VoiceWaveView? = null
     private var tvToolBadge: TextView? = null
     private var tvSubtitle: TextView? = null
+    private var subtitleView: View? = null
+    private var subtitleParams: WindowManager.LayoutParams? = null
     private var appContext: Context? = null
     private var isDismissing: Boolean = false
     private var hasEnteredActiveSession: Boolean = false
@@ -66,6 +79,9 @@ object FloatVoiceAssistantManager {
             waveView?.setAmplitude(level)
         }
     }
+
+    /** 悬浮球拖动 / 贴边 / 显示隐藏时，字幕跟着重排 */
+    private val ballPositionListener: () -> Unit = { relayoutSubtitle() }
 
     fun toggle(context: Context) {
         val ctx = context.applicationContext
@@ -144,13 +160,16 @@ object FloatVoiceAssistantManager {
         if (isShowing) {
             rootView?.animate()?.cancel()
             rootView?.alpha = 1f
+            subtitleView?.animate()?.cancel()
+            subtitleView?.alpha = 1f
             return true
         }
         return try {
             val themedContext = ContextThemeWrapper(ctx, R.style.Theme_Hubery_Car)
-            val view = LayoutInflater.from(themedContext)
-                .inflate(R.layout.layout_float_voice_assistant, null)
-            bindViews(view)
+            val inflater = LayoutInflater.from(themedContext)
+            val view = inflater.inflate(R.layout.layout_float_voice_assistant, null)
+            val subtitle = inflater.inflate(R.layout.layout_float_voice_subtitle, null)
+            bindViews(view, subtitle)
 
             val bottomMarginPx = computeBottomMarginPx(ctx)
             val params = WindowManager.LayoutParams(
@@ -172,9 +191,35 @@ object FloatVoiceAssistantManager {
             rootView = view
             view.alpha = 0f
             wm.addView(view, params)
+
+            val subtitleLayoutParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                windowAnimations = 0
+            }
+            subtitleView = subtitle
+            subtitleParams = subtitleLayoutParams
+            applySubtitlePlacement(subtitle, subtitleLayoutParams, force = true)
+            subtitle.alpha = 0f
+            wm.addView(subtitle, subtitleLayoutParams)
+
+            // 音波条和字幕都是会话开始后才加的窗口，会盖住悬浮球；球被盖住就拖不动、
+            // "字幕跟随球"也就无从谈起。所以两个窗口都加完后，再把球提到最上层。
+            FloatVoiceBallManager.bringToTop()
+
             isShowing = true
+            FloatVoiceBallManager.addPositionListener(ballPositionListener)
 
             view.animate()
+                .alpha(1f)
+                .setDuration(FADE_IN_MS)
+                .start()
+            subtitle.animate()
                 .alpha(1f)
                 .setDuration(FADE_IN_MS)
                 .start()
@@ -187,6 +232,14 @@ object FloatVoiceAssistantManager {
             true
         } catch (error: Exception) {
             FileLogger.e(TAG, "Failed to show voice wave overlay", error)
+            // 两个窗口任何一个加失败都要把已加上去的摘掉，否则会留下一条点不掉的音波条
+            val wm = windowManager
+            listOfNotNull(subtitleView, rootView).forEach { attached ->
+                if (attached.parent != null) {
+                    runCatching { wm?.removeViewImmediate(attached) }
+                }
+            }
+            FloatVoiceBallManager.removePositionListener(ballPositionListener)
             clearReferences()
             false
         }
@@ -202,21 +255,31 @@ object FloatVoiceAssistantManager {
         isDismissing = true
         handler.removeCallbacks(autoDismissErrorRunnable)
         view.animate().cancel()
+        subtitleView?.animate()?.cancel()
         view.animate()
             .alpha(0f)
             .setDuration(FADE_OUT_MS)
             .withEndAction { hideOverlayImmediate() }
             .start()
+        subtitleView
+            ?.takeIf { it.parent != null }
+            ?.animate()
+            ?.alpha(0f)
+            ?.setDuration(FADE_OUT_MS)
+            ?.start()
     }
 
     private fun hideOverlayImmediate() {
         handler.removeCallbacks(autoDismissErrorRunnable)
         DoubaoVoiceEngineManager.removeListener(stateListener)
         DoubaoVoiceEngineManager.removeAmplitudeListener(amplitudeListener)
-        val view = rootView
-        if (view != null && view.parent != null) {
-            runCatching { windowManager?.removeViewImmediate(view) }
-                .onFailure { runCatching { windowManager?.removeView(view) } }
+        FloatVoiceBallManager.removePositionListener(ballPositionListener)
+        val wm = windowManager
+        listOfNotNull(subtitleView, rootView).forEach { view ->
+            if (view.parent != null) {
+                runCatching { wm?.removeViewImmediate(view) }
+                    .onFailure { runCatching { wm?.removeView(view) } }
+            }
         }
         isShowing = false
         isDismissing = false
@@ -224,15 +287,15 @@ object FloatVoiceAssistantManager {
         clearReferences()
     }
 
-    private fun bindViews(root: View) {
+    private fun bindViews(root: View, subtitle: View) {
         waveView = root.findViewById(R.id.voice_wave_view)
-        tvToolBadge = root.findViewById(R.id.tv_voice_tool_badge)
-        tvSubtitle = root.findViewById(R.id.tv_voice_subtitle)
+        tvToolBadge = subtitle.findViewById(R.id.tv_voice_tool_badge)
+        tvSubtitle = subtitle.findViewById(R.id.tv_voice_subtitle)
 
-        // Tap anywhere on the wave strip to stop & dismiss cleanly (no cluttered buttons).
-        root.setOnClickListener {
-            dismissAndStop()
-        }
+        // Tap anywhere on the wave strip or the subtitle to stop & dismiss cleanly (no cluttered buttons).
+        val dismiss = View.OnClickListener { dismissAndStop() }
+        root.setOnClickListener(dismiss)
+        subtitle.setOnClickListener(dismiss)
     }
 
     private fun renderBriefNotice(message: String) {
@@ -240,6 +303,7 @@ object FloatVoiceAssistantManager {
         tvToolBadge?.visibility = View.GONE
         tvSubtitle?.text = message
         tvSubtitle?.setTextColor(Color.parseColor("#FFC66D"))
+        relayoutSubtitle()
         handler.removeCallbacks(autoDismissErrorRunnable)
         handler.postDelayed(autoDismissErrorRunnable, ERROR_AUTO_DISMISS_MS)
     }
@@ -256,6 +320,7 @@ object FloatVoiceAssistantManager {
                 handler.removeCallbacks(autoDismissErrorRunnable)
                 isDismissing = false
                 rootView?.alpha = 1f
+                subtitleView?.alpha = 1f
             }
             VoiceSessionState.IDLE -> {
                 // Auto-dismiss smoothly once the session finishes or is closed.
@@ -269,6 +334,7 @@ object FloatVoiceAssistantManager {
                 tvToolBadge?.visibility = View.GONE
                 tvSubtitle?.text = snapshot.statusDetail.ifBlank { ctx.getString(R.string.voice_status_error) }
                 tvSubtitle?.setTextColor(Color.parseColor("#FF8E97"))
+                relayoutSubtitle()
                 handler.removeCallbacks(autoDismissErrorRunnable)
                 handler.postDelayed(autoDismissErrorRunnable, ERROR_AUTO_DISMISS_MS)
                 return
@@ -315,6 +381,78 @@ object FloatVoiceAssistantManager {
                 else -> Color.WHITE
             }
         )
+        // 跟随悬浮球时字幕高度会随文字行数变化，每次文案更新后重新落点
+        relayoutSubtitle()
+    }
+
+    /**
+     * 按当前状态重算字幕落点：悬浮球显示中就跟随球，否则按设置页九宫格。
+     * 文字变化、球拖动、球显示/隐藏都会走到这里；落点没变就不动窗口。
+     */
+    private fun relayoutSubtitle() {
+        val view = subtitleView ?: return
+        val params = subtitleParams ?: return
+        if (!isShowing) return
+        applySubtitlePlacement(view, params, force = false)
+    }
+
+    private fun applySubtitlePlacement(
+        view: View,
+        params: WindowManager.LayoutParams,
+        force: Boolean
+    ) {
+        val ctx = appContext ?: return
+        val density = ctx.resources.displayMetrics.density
+        val sideMarginPx = (SUBTITLE_SIDE_MARGIN_DP * density).toInt()
+        val ballBounds = FloatVoiceBallManager.currentBounds().takeIf { FloatVoiceBallManager.isShowing }
+        val placement: VoiceSubtitlePlacement.Placement = if (ballBounds != null) {
+            val screenWidth = ctx.resources.displayMetrics.widthPixels
+            // 跟随模式要先量出字幕当前尺寸（文字行数、角标显隐都会改变高度）
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(screenWidth, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            VoiceSubtitlePlacement.forBall(
+                pillWidthPx = view.measuredWidth,
+                pillHeightPx = view.measuredHeight,
+                ballLeftPx = ballBounds.left,
+                ballTopPx = ballBounds.top,
+                ballSizePx = ballBounds.width(),
+                screenWidthPx = screenWidth,
+                topLimitPx = FloatVoiceBallManager.topLimitPx(ctx),
+                bottomLimitPx = VoiceOverlayBounds.computeNavBarTopPx(ctx),
+                gapPx = (SUBTITLE_BALL_GAP_DP * density).toInt(),
+                sideMarginPx = sideMarginPx
+            )
+        } else {
+            VoiceSubtitlePlacement.forGrid(
+                anchor = VoiceAssistantConfigStore.load(ctx).subtitlePosition,
+                sideMarginPx = sideMarginPx,
+                topInsetPx = FloatVoiceBallManager.topLimitPx(ctx) +
+                    (SUBTITLE_TOP_GAP_DP * density).toInt(),
+                bottomInsetPx = computeBottomMarginPx(ctx) +
+                    (SUBTITLE_BOTTOM_INSET_DP * density).toInt()
+            )
+        }
+
+        if (!force &&
+            params.gravity == placement.gravity &&
+            params.x == placement.x &&
+            params.y == placement.y
+        ) {
+            return
+        }
+        params.gravity = placement.gravity
+        params.x = placement.x
+        params.y = placement.y
+        FileLogger.i(
+            TAG,
+            "Subtitle placed followBall=${ballBounds != null} gravity=${placement.gravity} " +
+                "x=${placement.x} y=${placement.y}"
+        )
+        if (view.parent != null) {
+            runCatching { windowManager?.updateViewLayout(view, params) }
+        }
     }
 
     private fun computeBottomMarginPx(ctx: Context): Int {
@@ -323,6 +461,8 @@ object FloatVoiceAssistantManager {
 
     private fun clearReferences() {
         rootView = null
+        subtitleView = null
+        subtitleParams = null
         windowManager = null
         waveView = null
         tvToolBadge = null
