@@ -91,6 +91,5 @@ data class VoiceAssistantConfig(
         )
 
         val STEPFUN_VOICE_PRESETS = StepFunPreset.AUDIO_3_PAYG.voicePresets
-        val STEPFUN_AUDIO25_VOICE_PRESETS = StepFunPreset.AUDIO_25_PAYG.voicePresets
     }
 }

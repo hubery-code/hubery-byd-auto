@@ -7,7 +7,7 @@ object VoiceAssistantConfigStore {
     private const val TAG = "VoiceConfigStore"
     private const val PREFS_NAME = "voice_assistant_prefs"
     private const val KEY_SCHEMA_VERSION = "config_schema_version"
-    private const val CURRENT_SCHEMA_VERSION = 4
+    private const val CURRENT_SCHEMA_VERSION = 5
 
     private const val KEY_API_KEY = "api_key"
     private const val KEY_PROVIDER = "provider"
@@ -43,16 +43,39 @@ object VoiceAssistantConfigStore {
         // Migrate v1 installs (which defaulted to QUIC + openspeech mismatch) to stable WebSocket.
         val effectiveQuic = if (storedVersion < 2) false else rawQuic
 
-        val stepFunModel = prefs.getString(KEY_STEPFUN_MODEL, defaults.stepFunModel)
+        val rawStepFunModel = prefs.getString(KEY_STEPFUN_MODEL, defaults.stepFunModel)
             ?.trim()?.ifEmpty { defaults.stepFunModel } ?: defaults.stepFunModel
-        val stepFunUrl = prefs.getString(KEY_STEPFUN_URL, defaults.stepFunUrl)
+        val rawStepFunUrl = prefs.getString(KEY_STEPFUN_URL, defaults.stepFunUrl)
             ?.trim()?.ifEmpty { defaults.stepFunUrl } ?: defaults.stepFunUrl
-        val storedStepFunPreset = StepFunPreset.fromId(prefs.getString(KEY_STEPFUN_PRESET, null))
-        val stepFunPreset = when {
-            storedStepFunPreset == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
-            storedStepFunPreset != null && storedStepFunPreset.matches(stepFunModel, stepFunUrl) ->
-                storedStepFunPreset
-            else -> StepFunPreset.infer(stepFunModel, stepFunUrl)
+        val rawStepFunPresetId = prefs.getString(KEY_STEPFUN_PRESET, null)
+        val migratedLegacy25 = rawStepFunModel.equals("stepaudio-2.5-realtime", ignoreCase = true) ||
+            rawStepFunPresetId.equals("stepaudio_25_payg", ignoreCase = true) ||
+            rawStepFunPresetId.equals("stepaudio_25_step_plan", ignoreCase = true)
+        val stepFunPreset: StepFunPreset
+        val stepFunModel: String
+        val stepFunUrl: String
+        if (migratedLegacy25) {
+            val migratedPreset = if (
+                rawStepFunPresetId.equals("stepaudio_25_step_plan", ignoreCase = true) ||
+                rawStepFunUrl.contains("/step_plan/", ignoreCase = true)
+            ) {
+                StepFunPreset.AUDIO_3_STEP_PLAN
+            } else {
+                StepFunPreset.AUDIO_3_PAYG
+            }
+            stepFunPreset = migratedPreset
+            stepFunModel = migratedPreset.model
+            stepFunUrl = migratedPreset.url
+        } else {
+            val storedStepFunPreset = StepFunPreset.fromId(rawStepFunPresetId)
+            stepFunModel = rawStepFunModel
+            stepFunUrl = rawStepFunUrl
+            stepFunPreset = when {
+                storedStepFunPreset == StepFunPreset.CUSTOM -> StepFunPreset.CUSTOM
+                storedStepFunPreset != null && storedStepFunPreset.matches(stepFunModel, stepFunUrl) ->
+                    storedStepFunPreset
+                else -> StepFunPreset.infer(stepFunModel, stepFunUrl)
+            }
         }
 
         val config = VoiceAssistantConfig(
@@ -90,12 +113,19 @@ object VoiceAssistantConfigStore {
             customInstructions = prefs.getString(KEY_CUSTOM_INSTRUCTIONS, "") ?: ""
         )
 
-        if (storedVersion < CURRENT_SCHEMA_VERSION) {
+        if (storedVersion < CURRENT_SCHEMA_VERSION || migratedLegacy25) {
             prefs.edit()
                 .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
                 .putBoolean(KEY_USE_QUIC, effectiveQuic)
+                .putString(KEY_STEPFUN_PRESET, stepFunPreset.id)
+                .putString(KEY_STEPFUN_MODEL, stepFunModel)
+                .putString(KEY_STEPFUN_URL, stepFunUrl)
                 .apply()
-            FileLogger.i(TAG, "Migrated voice config schema $storedVersion -> $CURRENT_SCHEMA_VERSION (useQuic=$effectiveQuic)")
+            FileLogger.i(
+                TAG,
+                "Migrated voice config schema $storedVersion -> $CURRENT_SCHEMA_VERSION " +
+                    "(useQuic=$effectiveQuic, migratedLegacy25=$migratedLegacy25, stepFunPreset=${stepFunPreset.id})"
+            )
         }
         return config
     }

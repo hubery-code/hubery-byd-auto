@@ -4,22 +4,20 @@ private val STEPFUN_AUDIO3_VOICES = listOf(
     VoicePreset("qingchunshaonv", "清纯少女"),
     VoicePreset("wenrounansheng", "温柔男声"),
     VoicePreset("elegantgentle-female", "气质温婉"),
-    VoicePreset("livelybreezy-female", "活力轻快")
-)
-
-private val STEPFUN_AUDIO25_VOICES = listOf(
-    VoicePreset("linjiajiejie", "邻家姐姐"),
-    VoicePreset("qingchunshaonv", "清纯少女"),
-    VoicePreset("wenrounansheng", "温柔男声"),
-    VoicePreset("elegantgentle-female", "气质温婉"),
     VoicePreset("livelybreezy-female", "活力轻快"),
+    VoicePreset("linjiajiejie", "邻家姐姐"),
+    VoicePreset("jingdiannvsheng", "经典女声"),
+    VoicePreset("qingjuannvsheng", "清隽女声"),
+    VoicePreset("qingshunvsheng", "轻熟女声"),
+    VoicePreset("tianrunnvsheng", "甜润女声"),
+    VoicePreset("nuanxinlizi", "暖心栗子"),
+    VoicePreset("kailangqingnian", "开朗青年"),
+    VoicePreset("linjiagege", "邻家哥哥"),
     VoicePreset("cixingnansheng", "磁性男声"),
     VoicePreset("wenrounvsheng", "温柔女声"),
-    VoicePreset("qingjuannvsheng", "清隽女声"),
     VoicePreset("xiaoyue", "小跃"),
     VoicePreset("zixinnansheng", "自信男声"),
     VoicePreset("wenroushunv", "温柔熟女"),
-    VoicePreset("jingdiannvsheng", "经典女声"),
     VoicePreset("tianmeinvsheng", "甜美女声"),
     VoicePreset("yinhejingling", "银河精灵"),
     VoicePreset("dushexiaoyu", "温和小宇"),
@@ -44,9 +42,6 @@ private val STEPFUN_AUDIO25_VOICES = listOf(
     VoicePreset("shuangkuaijiejie", "爽快姐姐")
 )
 
-private val STEPFUN_ALL_VOICES = (STEPFUN_AUDIO3_VOICES + STEPFUN_AUDIO25_VOICES)
-    .distinctBy { it.id }
-
 enum class StepFunPreset(
     val id: String,
     val label: String,
@@ -65,27 +60,17 @@ enum class StepFunPreset(
         url = "wss://api.stepfun.com/v1/realtime",
         defaultVoiceId = "qingchunshaonv",
         voicePresets = STEPFUN_AUDIO3_VOICES,
-        hint = "0.65 元/会话分钟，双方说话时间均计费；不支持 Step Plan 额度。"
+        hint = "0.65 元/会话分钟，双方说话时间均计费，使用开放平台按量付费余额。"
     ),
-    AUDIO_25_PAYG(
-        id = "stepaudio_25_payg",
-        label = "StepAudio 2.5 Realtime（按量付费）",
-        shortLabel = "StepAudio 2.5 · 按量",
-        model = "stepaudio-2.5-realtime",
-        url = "wss://api.stepfun.com/v1/realtime",
-        defaultVoiceId = "linjiajiejie",
-        voicePresets = STEPFUN_AUDIO25_VOICES,
-        hint = "按 Token 计费，使用开放平台按量付费余额。"
-    ),
-    AUDIO_25_STEP_PLAN(
-        id = "stepaudio_25_step_plan",
-        label = "StepAudio 2.5 Realtime（Step Plan）",
-        shortLabel = "StepAudio 2.5 · Step Plan",
-        model = "stepaudio-2.5-realtime",
+    AUDIO_3_STEP_PLAN(
+        id = "stepaudio_3_step_plan",
+        label = "StepAudio 3 Realtime（Step Plan）",
+        shortLabel = "StepAudio 3 · Step Plan",
+        model = "stepaudio-3-realtime",
         url = "wss://api.stepfun.com/step_plan/v1/realtime",
-        defaultVoiceId = "linjiajiejie",
-        voicePresets = STEPFUN_AUDIO25_VOICES,
-        hint = "使用 Step Plan Credit，需已订阅 Step Plan。"
+        defaultVoiceId = "qingchunshaonv",
+        voicePresets = STEPFUN_AUDIO3_VOICES,
+        hint = "使用 Step Plan Credit 额度（同一 API Key，走 /step_plan/v1/realtime）。"
     ),
     CUSTOM(
         id = "custom",
@@ -94,7 +79,7 @@ enum class StepFunPreset(
         model = "",
         url = "",
         defaultVoiceId = "",
-        voicePresets = STEPFUN_ALL_VOICES,
+        voicePresets = STEPFUN_AUDIO3_VOICES,
         hint = "手动填写模型、WebSocket 地址和音色 ID。"
     );
 

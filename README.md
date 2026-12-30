@@ -103,11 +103,10 @@ debug.keystore.keyPassword=android
 
 模板见 [local.properties.example](local.properties.example)。上述配置也支持同名环境变量（如 `RELEASE_KEYSTORE_PATH`、`DOUBAO_API_KEY`），环境变量优先级高于 `local.properties`，适合 CI 注入。
 
-语音设置页支持三种 StepFun 接入预设：
+语音设置页支持两种 StepFun 接入预设（均为 `stepaudio-3-realtime`）：
 
 - `StepAudio 3 Realtime（按量付费）`：`stepaudio-3-realtime`，走 `/v1/realtime`。
-- `StepAudio 2.5 Realtime（按量付费）`：`stepaudio-2.5-realtime`，走 `/v1/realtime`。
-- `StepAudio 2.5 Realtime（Step Plan）`：`stepaudio-2.5-realtime`，走 `/step_plan/v1/realtime`，消耗 Step Plan Credit。
+- `StepAudio 3 Realtime（Step Plan）`：`stepaudio-3-realtime`，走 `/step_plan/v1/realtime`，消耗 Step Plan Credit。
 
 切换预设时会自动联动模型、WebSocket 地址和音色清单；也可选择“自定义 StepFun 接入”手动填写。
 
