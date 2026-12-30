@@ -71,6 +71,21 @@ internal object VoiceOverlayBounds {
         )
     }
 
+    /**
+     * 悬浮导航栏顶边，与悬浮球窗口同一坐标系（TOP 起算）。
+     * 字幕跟随时作为下方安全边界：字幕不能钻到导航栏后面。
+     */
+    fun computeNavBarTopPx(ctx: Context): Int {
+        val metrics = ctx.resources.displayMetrics
+        val navBounds = FloatNavBarManager.getNavBarTopAndHeightOnScreen()
+        return resolveNavBarTopPx(
+            appHeightPx = metrics.heightPixels,
+            realHeightPx = getRealScreenHeightPx(ctx, metrics.heightPixels),
+            navBarTopOnScreenPx = navBounds?.first,
+            fallbackNavHeightPx = (DEFAULT_NAV_HEIGHT_DP * metrics.density).toInt()
+        )
+    }
+
     fun computeBallMaxY(
         ctx: Context,
         minYPx: Int,
