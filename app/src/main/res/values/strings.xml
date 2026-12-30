@@ -316,7 +316,7 @@
     <string name="voice_status_tool_executing">正在执行车控…</string>
     <string name="voice_status_muted">麦克风已静音</string>
     <string name="voice_status_error">连接异常</string>
-    <string name="voice_hint_need_key">尚未配置火山引擎 API Key，请前往设置页填写</string>
+    <string name="voice_hint_need_key">尚未配置豆包语音控制台 API Key，请前往设置页填写</string>
     <string name="voice_hint_need_mic">缺少麦克风录音权限，请先授权后再启动对话</string>
     <string name="voice_hint_listening">例如：“打开左边车窗” 或 “今天天气怎么样”</string>
     <string name="voice_action_open_settings">去配置</string>
@@ -331,4 +331,21 @@
     <string name="voice_cfg_saved">豆包语音配置已保存</string>
     <string name="voice_cfg_reset_done">已恢复默认语音配置</string>
     <string name="voice_cfg_need_key_toast">请先填写 API Key 再测试对话</string>
+
+    <!-- 豆包语音 Key 指引：告诉用户要哪种 Key、去哪拿、怎么分辨填错 -->
+    <string name="voice_cfg_key_label">豆包语音控制台 API Key（不是火山方舟 Key）</string>
+    <string name="voice_cfg_key_builtin_note">（留空则使用本版本内置 Key）</string>
+    <string name="voice_cfg_key_hint">粘贴「豆包语音控制台 → API Key 管理」里的 Key</string>
+    <string name="voice_key_check_ok">格式正确：豆包语音控制台 Key</string>
+    <string name="voice_key_check_ark">这是火山方舟 Key（ark- 开头），端到端语音不接受，请换用豆包语音控制台的 Key</string>
+    <string name="voice_key_check_legacy">这看起来是旧版 Access Token 或其他平台的 Key，请换用豆包语音控制台的 API Key</string>
+    <string name="voice_key_check_unknown">格式不像豆包语音控制台 Key（通常是 8-4-4-4-12 的 UUID），请确认来源</string>
+    <string name="voice_key_open_console">打开豆包语音控制台创建 Key →</string>
+    <string name="voice_key_copy_link">复制链接</string>
+    <string name="voice_key_help">填写说明：哪种 Key 才对？怎么开通、怎么创建？</string>
+    <string name="voice_key_help_title">豆包语音 API Key 填写说明</string>
+    <string name="voice_key_console_url">https://console.volcengine.com/speech/new/setting/apikeys?projectName=default</string>
+    <string name="voice_key_help_message">【要填哪种 Key】\n这里只认「豆包语音控制台」的 API Key（请求头 X-Api-Key），通常长得像 8-4-4-4-12 的 UUID。\n下面两种都不能用：\n· 火山方舟 API Key（ark- 开头）——那是给文本大模型用的，填这里会报 45000010\n· 旧版语音的 App ID + Access Token（三段式 xxx.yyy.zzz）\n\n【怎么拿到 Key】（建议在手机或电脑浏览器上操作，车机浏览器通常没登录）\n1. 打开 %1$s ，用火山引擎账号登录\n2. 「API Key 管理」页会自动创建一个 Key，点「复制」即可；也可以点「创建API Key」新建\n3. 回到这里粘贴，点「保存配置」，再点「立即呼出豆包测试」\n\n【要不要先开通服务】\n新账号一般自带免费体验额度，控制台自动创建的 Key 可以直接用。\n如果测试时提示未开通或额度不足，再到「服务管理」里给「端到端实时语音」点「开通」——这是按 Token 后付费，免费额度用完会自动计费，按需再开。\n\n【常见报错】\n· API Key 鉴权失败 / 服务错误(45000010)：Key 类型填错，或 Key 已被禁用、删除\n· 并发会话数超限：同一把 Key 同时开的会话太多，稍后再试</string>
+    <string name="voice_key_link_copied">已复制控制台链接，请在手机或电脑浏览器打开</string>
+    <string name="voice_key_no_browser">车机没有可用浏览器，已复制链接，请在手机或电脑浏览器打开</string>
 </resources>

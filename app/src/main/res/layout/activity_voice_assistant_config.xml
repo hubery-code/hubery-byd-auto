@@ -217,10 +217,11 @@
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_voice_key_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
-                                android:text="火山引擎 API Key（留空则使用构建时 local.properties）"
+                                android:text="@string/voice_cfg_key_label"
                                 android:textColor="@color/cockpit_text_secondary"
                                 android:textSize="11.5sp" />
 
@@ -237,7 +238,7 @@
                                     android:layout_height="40dp"
                                     android:layout_weight="1"
                                     android:background="@drawable/bg_cockpit_inset_box"
-                                    android:hint="请输入新版控制台 API Key"
+                                    android:hint="@string/voice_cfg_key_hint"
                                     android:inputType="textPassword"
                                     android:paddingStart="10dp"
                                     android:paddingEnd="10dp"
@@ -262,6 +263,76 @@
                                     android:textSize="12sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
+
+                            <!-- 实时体检：ark- 开头 / 三段式 Token 这类填错的 Key，保存前就指出来 -->
+                            <TextView
+                                android:id="@+id/tv_voice_key_check"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:paddingStart="8dp"
+                                android:paddingTop="3dp"
+                                android:paddingEnd="8dp"
+                                android:paddingBottom="3dp"
+                                android:textSize="11sp"
+                                android:visibility="gone" />
+
+                            <!-- 控制台入口：直达 API Key 管理页；车机没浏览器时退化为复制链接 -->
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:background="@drawable/bg_cockpit_inset_box"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="10dp"
+                                android:paddingTop="4dp"
+                                android:paddingEnd="6dp"
+                                android:paddingBottom="4dp">
+
+                                <TextView
+                                    android:id="@+id/btn_voice_key_console"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:paddingTop="6dp"
+                                    android:paddingEnd="6dp"
+                                    android:paddingBottom="6dp"
+                                    android:text="@string/voice_key_open_console"
+                                    android:textColor="@color/cockpit_blue_text"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btn_voice_key_copy_link"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="?attr/selectableItemBackground"
+                                    android:clickable="true"
+                                    android:focusable="true"
+                                    android:padding="6dp"
+                                    android:text="@string/voice_key_copy_link"
+                                    android:textColor="@color/cockpit_text_secondary"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/btn_voice_key_help"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:paddingTop="4dp"
+                                android:paddingBottom="4dp"
+                                android:text="@string/voice_key_help"
+                                android:textColor="@color/cockpit_text_muted"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
 
                             <TextView
                                 android:layout_width="wrap_content"
