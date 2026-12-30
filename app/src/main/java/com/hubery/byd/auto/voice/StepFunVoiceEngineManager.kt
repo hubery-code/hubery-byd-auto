@@ -34,6 +34,8 @@ object StepFunVoiceEngineManager {
     private const val END_SESSION_AUDIO_DELAY_MS = 350L
     private const val END_SESSION_FALLBACK_MS = 6_000L
     private const val POST_REPLY_AUDIO_DELAY_MS = 250L
+    private const val SESSION_UPDATE_FALLBACK_MS = 1_500L
+    private const val MAX_WS_QUEUE_BYTES = 1_048_576L
     private const val AMPLITUDE_DISPATCH_INTERVAL_MS = 33L
 
     fun interface StateListener {
@@ -65,10 +67,14 @@ object StepFunVoiceEngineManager {
 
     private var appContext: Context? = null
     private var activeConfig: VoiceAssistantConfig? = null
+    @Volatile
     private var webSocket: WebSocket? = null
     private var audioIo: PcmAudioIo? = null
     private var audioIoStarted = false
     private var intentionalClose = false
+    private var sessionUpdateSent = false
+    private var pendingSessionUpdateRunnable: Runnable? = null
+    private var userSpeaking = false
     private var responseActive = false
     private var audioActive = false
     private var awaitingPostToolResponse = false
@@ -168,7 +174,9 @@ object StepFunVoiceEngineManager {
     fun interruptResponse() {
         workerHandler.post {
             audioIo?.clearPlayback()
-            webSocket?.send(StepFunRealtimeProtocol.buildResponseCancelPayload())
+            if (responseActive) {
+                webSocket?.send(StepFunRealtimeProtocol.buildResponseCancelPayload())
+            }
             audioActive = false
             responseActive = false
             updateSnapshot { it.copy(state = VoiceSessionState.LISTENING, statusDetail = "已打断播报") }
@@ -186,6 +194,8 @@ object StepFunVoiceEngineManager {
         cleanupInternal()
         activeConfig = config
         intentionalClose = false
+        sessionUpdateSent = false
+        userSpeaking = false
         responseActive = false
         audioActive = false
         awaitingPostToolResponse = false
@@ -204,7 +214,7 @@ object StepFunVoiceEngineManager {
             )
         )
         val url = runCatching {
-            config.stepFunUrl.toHttpUrl()
+            StepFunRealtimeProtocol.normalizeWebSocketUrl(config.stepFunUrl).toHttpUrl()
                 .newBuilder()
                 .setQueryParameter("model", config.stepFunModel)
                 .build()
@@ -229,23 +239,41 @@ object StepFunVoiceEngineManager {
         return object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (token != sessionToken.get()) return
-                val config = activeConfig ?: return
-                val tools = if (config.enableVehicleTools) {
-                    VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(config.allowDoorLockTool)
-                } else {
-                    null
+                workerHandler.post {
+                    pendingSessionUpdateRunnable?.let { workerHandler.removeCallbacks(it) }
+                    val fallback = Runnable {
+                        pendingSessionUpdateRunnable = null
+                        sendSessionUpdateIfNeeded(token)
+                    }
+                    pendingSessionUpdateRunnable = fallback
+                    workerHandler.postDelayed(fallback, SESSION_UPDATE_FALLBACK_MS)
                 }
-                webSocket.send(StepFunRealtimeProtocol.buildSessionUpdatePayload(config, tools))
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (token != sessionToken.get()) return
+                val type = runCatching { JSONObject(text).optString("type") }.getOrDefault("unknown")
+                FileLogger.d(TAG, "StepFun downlink type=$type")
+                if (type == StepFunRealtimeProtocol.TYPE_ERROR) {
+                    FileLogger.e(TAG, "StepFun error payload=$text")
+                }
+                if (type == StepFunRealtimeProtocol.TYPE_RESPONSE_DONE) {
+                    val status = runCatching {
+                        JSONObject(text).optJSONObject("response")?.optString("status").orEmpty()
+                    }.getOrDefault("")
+                    if (status == "incomplete" || status == "cancelled") {
+                        FileLogger.i(TAG, "StepFun response.done status=$status")
+                    } else if (status.isNotBlank() && status != "completed") {
+                        FileLogger.e(TAG, "StepFun response.done status=$status payload=$text")
+                    }
+                }
                 workerHandler.post { handleTextOnWorker(token, text) }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (token != sessionToken.get() || intentionalClose) return
                 workerHandler.post {
+                    FileLogger.e(TAG, "StepFun WebSocket failure code=${response?.code} message=${t.message}")
                     val detail = VoiceErrorFormatter.format(response?.code?.toString(), t.message)
                     handleEngineErrorOnWorker(token, detail)
                 }
@@ -254,6 +282,7 @@ object StepFunVoiceEngineManager {
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (token != sessionToken.get() || intentionalClose) return
                 workerHandler.post {
+                    FileLogger.e(TAG, "StepFun WebSocket closed code=$code reason=$reason")
                     handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(code.toString(), reason))
                 }
             }
@@ -274,6 +303,7 @@ object StepFunVoiceEngineManager {
                     audioActive = true
                     updateSnapshot { it.copy(state = VoiceSessionState.SPEAKING) }
                 }
+                audioIo?.setPlaybackGated(true)
                 audioIo?.appendPlayback(audio)
             }
             resetIdleTimer()
@@ -281,9 +311,12 @@ object StepFunVoiceEngineManager {
         }
         when (val event = StepFunRealtimeProtocol.parseDownlinkEvent(text)) {
             is StepFunDownlinkEvent.SessionCreated -> {
+                FileLogger.i(TAG, "StepFun session.created id=${event.sessionId}")
                 updateSnapshot { it.copy(sessionId = event.sessionId.ifBlank { it.sessionId }) }
+                sendSessionUpdateIfNeeded(token)
             }
             is StepFunDownlinkEvent.SessionUpdated -> {
+                FileLogger.i(TAG, "StepFun session.updated id=${event.sessionId}")
                 if (!audioIoStarted) startAudioIfNeeded(token)
                 updateSnapshot {
                     it.copy(
@@ -296,18 +329,22 @@ object StepFunVoiceEngineManager {
                 resetIdleTimer()
             }
             StepFunDownlinkEvent.SpeechStarted -> {
+                FileLogger.i(TAG, "StepFun speech.started")
+                userSpeaking = true
                 audioIo?.clearPlayback()
-                val wasAudioActive = audioActive
-                if (wasAudioActive) {
-                    webSocket?.send(StepFunRealtimeProtocol.buildResponseCancelPayload())
-                }
                 audioActive = false
-                if (wasAudioActive) responseActive = false
+                responseActive = false
+                awaitingPostToolResponse = false
                 updateSnapshot { it.copy(state = VoiceSessionState.LISTENING) }
                 resetIdleTimer()
             }
-            StepFunDownlinkEvent.SpeechStopped -> resetIdleTimer()
+            StepFunDownlinkEvent.SpeechStopped -> {
+                FileLogger.i(TAG, "StepFun speech.stopped")
+                userSpeaking = false
+                resetIdleTimer()
+            }
             is StepFunDownlinkEvent.AsrCompleted -> {
+                FileLogger.i(TAG, "StepFun ASR completed chars=${event.transcript.length}")
                 if (event.transcript.isNotBlank()) {
                     updateSnapshot { it.copy(userText = event.transcript) }
                 }
@@ -333,7 +370,7 @@ object StepFunVoiceEngineManager {
             }
             is StepFunDownlinkEvent.AssistantAudioDone -> {
                 if (audioActive) {
-                    audioIo?.markPlaybackDone { onPlaybackDrained(token) }
+                    audioIo?.markPlaybackDone { workerHandler.post { onPlaybackDrained(token) } }
                 } else {
                     onPlaybackDrained(token)
                 }
@@ -344,12 +381,51 @@ object StepFunVoiceEngineManager {
             }
             is StepFunDownlinkEvent.FunctionCallsRequested -> handleFunctionCalls(token, event.items)
             is StepFunDownlinkEvent.ResponseDone -> {
+                FileLogger.i(TAG, "StepFun response.done status=${event.status} calls=${event.calls.size}")
                 responseActive = false
+                if (event.status == "failed" && event.calls.isEmpty()) {
+                    FileLogger.e(
+                        TAG,
+                        "StepFun response failed code=${event.errorCode} msg=${event.errorMessage}"
+                    )
+                    if (!StepFunRealtimeProtocol.isRecoverableError(event.errorCode, event.errorMessage)) {
+                        handleEngineErrorOnWorker(
+                            token,
+                            VoiceErrorFormatter.format(event.errorCode, event.errorMessage)
+                        )
+                        return
+                    }
+                    audioActive = false
+                    updateSnapshot { it.copy(state = VoiceSessionState.LISTENING, statusDetail = "") }
+                    resetIdleTimer()
+                    return
+                }
                 if (event.calls.isNotEmpty()) handleFunctionCalls(token, event.calls)
                 onResponseFinished(token)
             }
             is StepFunDownlinkEvent.ErrorEvent -> {
-                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(event.code, event.message))
+                if (StepFunRealtimeProtocol.isRecoverableError(event.code, event.message)) {
+                    FileLogger.w(
+                        TAG,
+                        "StepFun recoverable error code=${event.code} msg=${event.message}"
+                    )
+                    val lower = "${event.code} ${event.message}".lowercase()
+                    if (lower.contains("already has an active response")) {
+                        responseActive = true
+                    } else if (lower.contains("cancel_not_active") ||
+                        lower.contains("no active response") ||
+                        lower.contains("cancellation failed")
+                    ) {
+                        responseActive = false
+                    }
+                    if (!audioActive && pendingCalls.isEmpty()) {
+                        updateSnapshot { it.copy(state = VoiceSessionState.LISTENING, statusDetail = "") }
+                    }
+                    resetIdleTimer()
+                } else {
+                    FileLogger.e(TAG, "StepFun fatal error code=${event.code} msg=${event.message}")
+                    handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(event.code, event.message))
+                }
             }
             is StepFunDownlinkEvent.Unknown -> Unit
         }
@@ -359,7 +435,9 @@ object StepFunVoiceEngineManager {
         if (audioIoStarted || token != sessionToken.get()) return
         val io = PcmAudioIo(
             onFrame = { frame ->
+                if (!isTokenActive(token)) return@PcmAudioIo
                 val socket = webSocket ?: return@PcmAudioIo
+                if (socket.queueSize() > MAX_WS_QUEUE_BYTES) return@PcmAudioIo
                 socket.send(StepFunRealtimeProtocol.buildAudioAppendPayload(frame))
             },
             onAmplitude = { dispatchAmplitudeLevel(it) }
@@ -390,6 +468,7 @@ object StepFunVoiceEngineManager {
             call.callId.isNotBlank() && call.callId !in executedCalls && call.callId !in pendingCalls
         }
         if (freshCalls.isEmpty()) return
+        FileLogger.i(TAG, "StepFun function calls=${freshCalls.map { it.name }}")
         freshCalls.forEach { pendingCalls[it.callId] = it }
         updateSnapshot {
             it.copy(state = VoiceSessionState.TOOL_EXECUTING, statusDetail = "正在执行指令…")
@@ -457,6 +536,7 @@ object StepFunVoiceEngineManager {
     private fun onPlaybackDrained(token: Int) {
         if (token != sessionToken.get()) return
         audioActive = false
+        audioIo?.setPlaybackGated(false)
         maybeStartPostToolResponse(token)
         finishResponseIfReady(token)
     }
@@ -468,11 +548,27 @@ object StepFunVoiceEngineManager {
         finishResponseIfReady(token)
     }
 
+    private fun sendSessionUpdateIfNeeded(token: Int) {
+        if (sessionUpdateSent || !isTokenActive(token)) return
+        val config = activeConfig ?: return
+        pendingSessionUpdateRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingSessionUpdateRunnable = null
+        sessionUpdateSent = true
+        val tools = if (config.enableVehicleTools) {
+            VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(config.allowDoorLockTool)
+        } else {
+            null
+        }
+        FileLogger.i(TAG, "StepFun sending session.update tools=${tools?.length() ?: 0}")
+        webSocket?.send(StepFunRealtimeProtocol.buildSessionUpdatePayload(config, tools))
+    }
+
     private fun maybeStartPostToolResponse(token: Int) {
         if (token != sessionToken.get()) return
-        if (!awaitingPostToolResponse || responseActive || audioActive || pendingCalls.isNotEmpty()) return
+        if (!awaitingPostToolResponse || responseActive || audioActive || userSpeaking || pendingCalls.isNotEmpty()) return
         awaitingPostToolResponse = false
         responseActive = true
+        FileLogger.i(TAG, "StepFun sending post-tool response.create")
         webSocket?.send(StepFunRealtimeProtocol.buildResponseCreatePayload())
     }
 
@@ -514,9 +610,13 @@ object StepFunVoiceEngineManager {
         mainHandler.removeCallbacks(idleTimeoutRunnable)
         mainHandler.removeCallbacks(fallbackCloseRunnable)
         workerHandler.removeCallbacks(fallbackPostReplyRunnable)
+        pendingSessionUpdateRunnable?.let { workerHandler.removeCallbacks(it) }
+        pendingSessionUpdateRunnable = null
         pendingPostReplyRunnable?.let { workerHandler.removeCallbacks(it) }
         pendingPostReplyRunnable = null
         postReplyScheduled = false
+        sessionUpdateSent = false
+        userSpeaking = false
         runCatching { webSocket?.close(1000, "client_stop") }
         webSocket = null
         runCatching { audioIo?.stop() }

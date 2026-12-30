@@ -19,7 +19,9 @@ sealed class StepFunDownlinkEvent {
     data class ResponseDone(
         val responseId: String,
         val status: String,
-        val calls: List<VoiceToolCallRequest>
+        val calls: List<VoiceToolCallRequest>,
+        val errorCode: String = "",
+        val errorMessage: String = ""
     ) : StepFunDownlinkEvent()
     data class ErrorEvent(val code: String, val message: String) : StepFunDownlinkEvent()
     data class Unknown(val type: String) : StepFunDownlinkEvent()
@@ -44,9 +46,19 @@ object StepFunRealtimeProtocol {
     const val TYPE_AUDIO_DELTA = "response.audio.delta"
     const val TYPE_AUDIO_DONE = "response.audio.done"
     const val TYPE_RESPONSE_CREATED = "response.created"
+    const val TYPE_OUTPUT_ITEM_DONE = "response.output_item.done"
     const val TYPE_FUNCTION_CALL_DONE = "response.function_call_arguments.done"
     const val TYPE_RESPONSE_DONE = "response.done"
     const val TYPE_ERROR = "error"
+
+    fun normalizeWebSocketUrl(raw: String): String {
+        val value = raw.trim()
+        return when {
+            value.startsWith("wss://", ignoreCase = true) -> "https://${value.substring(6)}"
+            value.startsWith("ws://", ignoreCase = true) -> "http://${value.substring(5)}"
+            else -> value
+        }
+    }
 
     fun buildSessionUpdatePayload(
         config: VoiceAssistantConfig,
@@ -70,8 +82,9 @@ object StepFunRealtimeProtocol {
                 "turn_detection",
                 JSONObject()
                     .put("type", "server_vad")
-                    .put("prefix_padding_ms", 500)
-                    .put("silence_duration_ms", 100)
+                    .put("threshold", 0.6)
+                    .put("prefix_padding_ms", 300)
+                    .put("silence_duration_ms", 500)
             )
         if (tools != null && tools.length() > 0) {
             session.put("tools", tools)
@@ -159,6 +172,19 @@ object StepFunRealtimeProtocol {
                 TYPE_RESPONSE_CREATED -> StepFunDownlinkEvent.ResponseStarted(
                     json.optJSONObject("response")?.optString("id").orEmpty()
                 )
+                TYPE_OUTPUT_ITEM_DONE -> {
+                    val item = json.optJSONObject("item")
+                    val call = if (item?.optString("type") == "function_call") {
+                        parseFunctionCall(item)
+                    } else {
+                        null
+                    }
+                    if (call == null) {
+                        StepFunDownlinkEvent.Unknown(type)
+                    } else {
+                        StepFunDownlinkEvent.FunctionCallsRequested(listOf(call))
+                    }
+                }
                 TYPE_FUNCTION_CALL_DONE -> {
                     val call = parseFunctionCall(json)
                     if (call == null) {
@@ -170,10 +196,15 @@ object StepFunRealtimeProtocol {
                 TYPE_RESPONSE_DONE -> {
                     val response = json.optJSONObject("response")
                     val calls = parseFunctionCalls(response?.optJSONArray("output"))
+                    val statusError = response
+                        ?.optJSONObject("status_details")
+                        ?.optJSONObject("error")
                     StepFunDownlinkEvent.ResponseDone(
                         responseId = response?.optString("id").orEmpty(),
                         status = response?.optString("status").orEmpty(),
-                        calls = calls
+                        calls = calls,
+                        errorCode = statusError?.optString("code").orEmpty(),
+                        errorMessage = statusError?.optString("message").orEmpty()
                     )
                 }
                 TYPE_ERROR -> {
@@ -194,6 +225,17 @@ object StepFunRealtimeProtocol {
         } catch (error: Exception) {
             StepFunDownlinkEvent.ErrorEvent("JSON_PARSE_ERROR", error.message ?: "invalid downlink event")
         }
+    }
+
+    fun isRecoverableError(code: String?, message: String?): Boolean {
+        val normalized = "${code.orEmpty()} ${message.orEmpty()}".lowercase()
+        return normalized.contains("response_cancel_not_active") ||
+            normalized.contains("no active response") ||
+            normalized.contains("conversation_already_has_active_response") ||
+            normalized.contains("already has an active response") ||
+            normalized.contains("input_audio_buffer_commit_empty") ||
+            normalized.contains("buffer too small") ||
+            normalized.contains("cancellation failed")
     }
 
     private fun parseFunctionCall(json: JSONObject): VoiceToolCallRequest? {

@@ -140,12 +140,14 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         btnTest = findViewById(R.id.btn_voice_cfg_test)
     }
 
+    private fun createCockpitSpinnerAdapter(items: List<String>): ArrayAdapter<String> {
+        return ArrayAdapter(this, R.layout.item_cockpit_spinner_selected, items).apply {
+            setDropDownViewResource(R.layout.item_cockpit_spinner_dropdown)
+        }
+    }
+
     private fun setupSpinners() {
-        spProvider.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            VoiceProvider.entries.map { it.label }
-        )
+        spProvider.adapter = createCockpitSpinnerAdapter(VoiceProvider.entries.map { it.label })
         spProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (ignoreProviderCallback) return
@@ -157,11 +159,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
 
-        spStepFunPreset.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            StepFunPreset.entries.map { it.label }
-        )
+        spStepFunPreset.adapter = createCockpitSpinnerAdapter(StepFunPreset.entries.map { it.label })
         spStepFunPreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (ignoreStepFunPresetCallback) return
@@ -183,18 +181,10 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         }
 
         val timeoutLabels = idleTimeoutOptions.map { "${it} 秒" }
-        spIdleTimeout.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            timeoutLabels
-        )
+        spIdleTimeout.adapter = createCockpitSpinnerAdapter(timeoutLabels)
 
         val styleLabels = VoiceWaveStyle.entries.map { it.label }
-        spWaveStyle.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            styleLabels
-        )
+        spWaveStyle.adapter = createCockpitSpinnerAdapter(styleLabels)
         spWaveStyle.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val style = VoiceWaveStyle.entries.getOrElse(position) { VoiceWaveStyle.AURORA_RIBBON }
@@ -332,11 +322,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun setVoicePresetList(voiceId: String, presets: List<VoicePreset>) {
-        spVoicePreset.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            presets.map { it.label } + "自定义音色"
-        )
+        spVoicePreset.adapter = createCockpitSpinnerAdapter(presets.map { it.label } + "自定义音色")
         ignorePresetCallback = true
         val presetIndex = presets.indexOfFirst { it.id == voiceId }
         spVoicePreset.setSelection(if (presetIndex >= 0) presetIndex else presets.size)

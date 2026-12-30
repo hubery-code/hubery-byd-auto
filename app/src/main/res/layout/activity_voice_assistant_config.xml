@@ -232,7 +232,8 @@
                                 android:layout_marginTop="4dp"
                                 android:background="@drawable/bg_cockpit_inset_box"
                                 android:paddingStart="8dp"
-                                android:paddingEnd="8dp" />
+                                android:paddingEnd="8dp"
+                                android:popupBackground="@drawable/bg_cockpit_inset_box" />
 
                             <LinearLayout
                                 android:id="@+id/row_stepfun_preset"
@@ -256,7 +257,8 @@
                                     android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_cockpit_inset_box"
                                     android:paddingStart="8dp"
-                                    android:paddingEnd="8dp" />
+                                    android:paddingEnd="8dp"
+                                    android:popupBackground="@drawable/bg_cockpit_inset_box" />
 
                                 <TextView
                                     android:id="@+id/tv_stepfun_preset_hint"
@@ -329,7 +331,8 @@
                                 android:layout_marginTop="4dp"
                                 android:background="@drawable/bg_cockpit_inset_box"
                                 android:paddingStart="8dp"
-                                android:paddingEnd="8dp" />
+                                android:paddingEnd="8dp"
+                                android:popupBackground="@drawable/bg_cockpit_inset_box" />
 
                             <EditText
                                 android:id="@+id/et_voice_id"
@@ -407,7 +410,8 @@
                                 android:layout_marginTop="4dp"
                                 android:background="@drawable/bg_cockpit_inset_box"
                                 android:paddingStart="8dp"
-                                android:paddingEnd="8dp" />
+                                android:paddingEnd="8dp"
+                                android:popupBackground="@drawable/bg_cockpit_inset_box" />
 
                             <FrameLayout
                                 android:layout_width="match_parent"
@@ -445,7 +449,7 @@
 
                                 <EditText
                                     android:id="@+id/et_voice_model"
-                                    android:layout_width="110dp"
+                                    android:layout_width="180dp"
                                     android:layout_height="38dp"
                                     android:background="@drawable/bg_cockpit_inset_box"
                                     android:hint="1.2.6.1"
@@ -638,7 +642,8 @@
                                 android:layout_marginTop="4dp"
                                 android:background="@drawable/bg_cockpit_inset_box"
                                 android:paddingStart="8dp"
-                                android:paddingEnd="8dp" />
+                                android:paddingEnd="8dp"
+                                android:popupBackground="@drawable/bg_cockpit_inset_box" />
 
                             <TextView
                                 android:layout_width="wrap_content"

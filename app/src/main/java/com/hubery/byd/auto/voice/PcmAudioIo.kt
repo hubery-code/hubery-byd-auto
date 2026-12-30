@@ -10,6 +10,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
+import android.os.SystemClock
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -20,7 +21,7 @@ internal class PcmAudioIo(
     private val onFrame: (ByteArray) -> Unit,
     private val onAmplitude: (Float) -> Unit
 ) {
-    private val playbackQueue = LinkedBlockingQueue<ByteArray>(200)
+    private val playbackQueue = LinkedBlockingQueue<ByteArray>(2000)
     private val playbackLock = Object()
 
     @Volatile
@@ -28,6 +29,12 @@ internal class PcmAudioIo(
 
     @Volatile
     private var muted = false
+
+    @Volatile
+    private var playbackGated = false
+
+    @Volatile
+    private var echoHoldoffUntilElapsedMs = 0L
 
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
@@ -46,8 +53,8 @@ internal class PcmAudioIo(
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val frameSize = sampleRate / 50 * 2
-        val recordBufferSize = maxOf(minRecordBuffer, frameSize * 4)
+        val frameSize = sampleRate / 10 * 2
+        val recordBufferSize = maxOf(minRecordBuffer, frameSize * 2)
         val recorder = createRecorder(recordBufferSize)
         val player = AudioTrack.Builder()
             .setAudioAttributes(
@@ -63,7 +70,7 @@ internal class PcmAudioIo(
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(maxOf(frameSize * 8, AudioTrack.getMinBufferSize(
+            .setBufferSizeInBytes(maxOf(frameSize * 2, AudioTrack.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
@@ -85,8 +92,23 @@ internal class PcmAudioIo(
         muted = value
     }
 
+    fun setPlaybackGated(gated: Boolean) {
+        playbackGated = gated
+        if (gated) {
+            echoHoldoffUntilElapsedMs = maxOf(
+                echoHoldoffUntilElapsedMs,
+                SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
+            )
+        }
+    }
+
     fun appendPlayback(data: ByteArray) {
         if (!running || data.isEmpty()) return
+        playbackGated = true
+        echoHoldoffUntilElapsedMs = maxOf(
+            echoHoldoffUntilElapsedMs,
+            SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
+        )
         playbackQueue.offer(data)
         synchronized(playbackLock) { playbackLock.notifyAll() }
     }
@@ -101,6 +123,8 @@ internal class PcmAudioIo(
 
     fun clearPlayback() {
         playbackQueue.clear()
+        playbackGated = false
+        echoHoldoffUntilElapsedMs = 0L
         synchronized(playbackLock) {
             playbackEndPending = false
             playbackDrainCallback = null
@@ -183,13 +207,38 @@ internal class PcmAudioIo(
     }
 
     private fun recordLoop(frameSize: Int) {
-        val buffer = ByteArray(frameSize)
+        val frameBuffer = ByteArray(frameSize)
+        var filled = 0
         while (running) {
-            val read = audioRecord?.read(buffer, 0, buffer.size) ?: break
+            val remaining = frameSize - filled
+            val read = audioRecord?.read(frameBuffer, filled, remaining) ?: break
             if (read <= 0) continue
-            val frame = buffer.copyOf(read)
-            dispatchAmplitude(frame)
-            if (!muted) onFrame(frame)
+            filled += read
+            if (filled < frameSize) continue
+            val frame = frameBuffer.copyOf(frameSize)
+            filled = 0
+            val gated = isEchoGated(
+                playbackGated = playbackGated,
+                queueEmpty = playbackQueue.isEmpty(),
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                holdoffUntilMs = echoHoldoffUntilElapsedMs
+            )
+            if (!gated) {
+                dispatchAmplitude(frame)
+                if (!muted) onFrame(frame)
+            }
+        }
+        val evenRemainder = filled and 1.inv()
+        val tailGated = isEchoGated(
+            playbackGated = playbackGated,
+            queueEmpty = playbackQueue.isEmpty(),
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            holdoffUntilMs = echoHoldoffUntilElapsedMs
+        )
+        if (evenRemainder > 0 && !muted && !tailGated) {
+            val tail = frameBuffer.copyOf(evenRemainder)
+            dispatchAmplitude(tail)
+            onFrame(tail)
         }
     }
 
@@ -199,38 +248,65 @@ internal class PcmAudioIo(
             if (data != null) {
                 runCatching { audioTrack?.play() }
                 val written = runCatching { audioTrack?.write(data, 0, data.size) }.getOrDefault(-1) ?: -1
+                echoHoldoffUntilElapsedMs = SystemClock.elapsedRealtime() + PLAYBACK_ECHO_HOLDOFF_MS
                 if (written > 0) dispatchAmplitude(data.copyOf(written))
                 continue
             }
+            var callbackToInvoke: (() -> Unit)? = null
+            var waitForHoldoff = false
             synchronized(playbackLock) {
                 if (playbackEndPending && playbackQueue.isEmpty()) {
-                    val callback = playbackDrainCallback
-                    playbackEndPending = false
-                    playbackDrainCallback = null
-                    callback?.invoke()
+                    if (SystemClock.elapsedRealtime() < echoHoldoffUntilElapsedMs) {
+                        waitForHoldoff = true
+                    } else {
+                        playbackGated = false
+                        callbackToInvoke = playbackDrainCallback
+                        playbackEndPending = false
+                        playbackDrainCallback = null
+                    }
                 }
             }
+            if (waitForHoldoff) {
+                runCatching { Thread.sleep(30L) }
+                continue
+            }
+            callbackToInvoke?.invoke()
         }
     }
 
     private fun dispatchAmplitude(data: ByteArray) {
         if (data.size < 2) return
-        var sum = 0.0
-        var count = 0
-        var index = 0
-        while (index + 1 < data.size) {
-            val sample = (data[index].toInt() and 0xff) or ((data[index + 1].toInt() and 0xff) shl 8)
-            sum += sample.toDouble() * sample.toDouble()
-            count++
-            index += 2
-        }
-        if (count == 0) return
-        val rms = sqrt(sum / count)
-        onAmplitude((rms / 32768.0).coerceIn(0.0, 1.0).toFloat().let { abs(it) })
+        onAmplitude(computeRmsAmplitude(data))
     }
 
     companion object {
         const val SAMPLE_RATE = 24000
+        const val PLAYBACK_ECHO_HOLDOFF_MS = 550L
+
+        internal fun isEchoGated(
+            playbackGated: Boolean,
+            queueEmpty: Boolean,
+            nowElapsedMs: Long,
+            holdoffUntilMs: Long
+        ): Boolean {
+            return playbackGated || !queueEmpty || nowElapsedMs < holdoffUntilMs
+        }
+
+        internal fun computeRmsAmplitude(data: ByteArray): Float {
+            if (data.size < 2) return 0f
+            var sum = 0.0
+            var count = 0
+            var index = 0
+            while (index + 1 < data.size) {
+                val sample = (data[index].toInt() and 0xff) or (data[index + 1].toInt() shl 8)
+                sum += sample.toDouble() * sample.toDouble()
+                count++
+                index += 2
+            }
+            if (count == 0) return 0f
+            val rms = sqrt(sum / count)
+            return abs((rms / 32768.0).coerceIn(0.0, 1.0).toFloat())
+        }
 
         fun isAecReady(): Boolean {
             return try {

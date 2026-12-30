@@ -2,7 +2,10 @@ package com.hubery.byd.auto.voice
 
 import android.app.Application
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicLong
 
 object VoiceEngineManager {
     fun interface StateListener {
@@ -15,6 +18,8 @@ object VoiceEngineManager {
 
     private val listeners = CopyOnWriteArraySet<StateListener>()
     private val amplitudeListeners = CopyOnWriteArraySet<AmplitudeListener>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val snapshotGeneration = AtomicLong(0L)
 
     @Volatile
     var currentSnapshot: VoiceUiSnapshot = VoiceUiSnapshot()
@@ -49,7 +54,8 @@ object VoiceEngineManager {
 
     fun addListener(listener: StateListener) {
         listeners.add(listener)
-        listener.onSnapshotChanged(currentSnapshot)
+        val snapshot = currentSnapshot
+        mainHandler.post { listener.onSnapshotChanged(snapshot) }
     }
 
     fun removeListener(listener: StateListener) {
@@ -98,8 +104,7 @@ object VoiceEngineManager {
         DoubaoVoiceEngineManager.stopSession(reason)
         StepFunVoiceEngineManager.stopSession(reason)
         val snapshot = VoiceUiSnapshot(state = VoiceSessionState.IDLE, statusDetail = reason)
-        currentSnapshot = snapshot
-        listeners.forEach { it.onSnapshotChanged(snapshot) }
+        postSnapshot(null, snapshot)
     }
 
     fun toggleMuteRecorder() {
@@ -129,13 +134,37 @@ object VoiceEngineManager {
     private fun publishSnapshot(provider: VoiceProvider, snapshot: VoiceUiSnapshot) {
         val active = activeProvider
         if (active != null && provider != active) return
-        currentSnapshot = snapshot
-        listeners.forEach { it.onSnapshotChanged(snapshot) }
+        postSnapshot(provider, snapshot)
     }
 
     private fun publishAmplitude(provider: VoiceProvider, level: Float) {
         val active = activeProvider
         if (active != null && provider != active) return
-        amplitudeListeners.forEach { it.onAmplitude(level) }
+        val deliver = Runnable {
+            val current = activeProvider
+            if (current != null && provider != current) return@Runnable
+            amplitudeListeners.forEach { it.onAmplitude(level) }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            deliver.run()
+        } else {
+            mainHandler.post(deliver)
+        }
+    }
+
+    private fun postSnapshot(provider: VoiceProvider?, snapshot: VoiceUiSnapshot) {
+        currentSnapshot = snapshot
+        val generation = snapshotGeneration.incrementAndGet()
+        val deliver = Runnable {
+            if (generation != snapshotGeneration.get()) return@Runnable
+            val active = activeProvider
+            if (provider != null && active != null && provider != active) return@Runnable
+            listeners.forEach { it.onSnapshotChanged(snapshot) }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            deliver.run()
+        } else {
+            mainHandler.post(deliver)
+        }
     }
 }
