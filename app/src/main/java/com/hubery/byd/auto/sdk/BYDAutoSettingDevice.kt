@@ -9,14 +9,26 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoSettingDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private var mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean get() = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     @Volatile
     private var massageCapabilitiesLogged = false
 
     init {
         FileLogger.d(TAG, "BYDAutoSettingDevice available=$isAvailable")
+    }
+
+    private fun callPrimary(method: String, vararg args: Int): Int? {
+        val device = mDevice ?: return null
+        return BYDReflectUtil.callIntMethod(device, method, *args).takeIf { it >= 0 }
+    }
+
+    private fun callWithFallback(method: String, vararg args: Int, fallback: () -> Int): Int {
+        callPrimary(method, *args)?.let { return it }
+        return fallback()
     }
 
     /** 重新获取实例（在底层服务断开时调用） */
@@ -76,11 +88,15 @@ class BYDAutoSettingDevice(context: Context) {
     }
 
     fun getSteeringWheelHeatingState(): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getSteeringWheelHeatingState") else -1
+        return callWithFallback("getSteeringWheelHeatingState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_STEERING_WHEEL_HEAT_STATE", 1116733454)
+        }
     }
 
     fun setSteeringWheelHeatingState(v: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setSteeringWheelHeatingState", v) else -1
+        return callWithFallback("setSteeringWheelHeatingState", v) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_STEERING_WHEEL_HEAT_STATE_SET", BYDAutoManagerCompat.SET_STEERING_WHEEL_HEAT_STATE_SET, v)
+        }
     }
 
     fun getPM25Power(): Int {
@@ -116,15 +132,45 @@ class BYDAutoSettingDevice(context: Context) {
     }
 
     fun getEnergyFeedback(): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getEnergyFeedback") else -1
+        return callWithFallback("getEnergyFeedback") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_DR_ENERGY_FB", 873463842)
+        }
     }
 
     fun setEnergyFeedback(v: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setEnergyFeedback", v) else -1
+        return callWithFallback("setEnergyFeedback", v) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_DR_ENERGY_FB_SET", BYDAutoManagerCompat.SET_DR_ENERGY_FB_SET, v)
+        }
     }
 
     fun getSOCTarget(): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getSOCTarget") else -1
+        return callWithFallback("getSOCTarget") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_DR_SOC_TARGET", 873463848)
+        }
+    }
+
+    fun setSOCTarget(value: Int): Int {
+        return callWithFallback("setSOCTarget", value) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_DR_SOC_TARGET_SET", BYDAutoManagerCompat.SET_DR_SOC_TARGET_SET, value)
+        }
+    }
+
+    fun setPadRotation(value: Int): Int {
+        return callWithFallback("setPadRotation", value) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_PAD_ROTATION_SET", BYDAutoManagerCompat.SET_PAD_ROTATION_SET, value)
+        }
+    }
+
+    fun turnOffInsideLight(): Int {
+        return callWithFallback("turnOffInsideLight") {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_INSIDE_LIGHT_STATE_SET", BYDAutoManagerCompat.SET_INSIDE_LIGHT_STATE_SET, 1)
+        }
+    }
+
+    fun voiceCtlBackDoor(value: Int): Int {
+        return callWithFallback("voiceCtlBackDoor", value) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, "SET_VOICE_CTRL_BACK_DOOR_SET", BYDAutoManagerCompat.SET_VOICE_CTRL_BACK_DOOR_SET, value)
+        }
     }
 
     fun getChargingPort(): Int {
@@ -136,19 +182,55 @@ class BYDAutoSettingDevice(context: Context) {
     }
 
     fun getSeatHeatingState(area: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getSeatHeatingState", area) else -1
+        return callWithFallback("getSeatHeatingState", area) {
+            val name = when (area) {
+                SEAT_DRIVER -> "SET_DRIVER_SEAT_HEATING_STATE"
+                SEAT_PASSENGER -> "SET_PASSENGER_SEAT_HEATING_STATE"
+                SEAT_REAR_LEFT -> "SET_REAR_LEFT_SEAT_HEATING_STATE"
+                SEAT_REAR_RIGHT -> "SET_REAR_RIGHT_SEAT_HEATING_STATE"
+                else -> return@callWithFallback -1
+            }
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, name, 0)
+        }
     }
 
     fun setSeatHeatingState(area: Int, state: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setSeatHeatingState", area, state) else -1
+        return callWithFallback("setSeatHeatingState", area, state) {
+            val (name, fallback) = when (area) {
+                SEAT_DRIVER -> "SET_DRIVER_SEAT_HEATING_STATE_SET" to BYDAutoManagerCompat.SET_DRIVER_SEAT_HEATING_STATE_SET
+                SEAT_PASSENGER -> "SET_PASSENGER_SEAT_HEATING_STATE_SET" to BYDAutoManagerCompat.SET_PASSENGER_SEAT_HEATING_STATE_SET
+                SEAT_REAR_LEFT -> "SET_REAR_LEFT_SEAT_HEATING_STATE_SET" to BYDAutoManagerCompat.SET_REAR_LEFT_SEAT_HEATING_STATE_SET
+                SEAT_REAR_RIGHT -> "SET_REAR_RIGHT_SEAT_HEATING_STATE_SET" to BYDAutoManagerCompat.SET_REAR_RIGHT_SEAT_HEATING_STATE_SET
+                else -> return@callWithFallback -1
+            }
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, name, fallback, state)
+        }
     }
 
     fun getSeatVentilatingState(area: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getSeatVentilatingState", area) else -1
+        return callWithFallback("getSeatVentilatingState", area) {
+            val name = when (area) {
+                SEAT_DRIVER -> "SET_DRIVER_SEAT_VENTILATING_STATE"
+                SEAT_PASSENGER -> "SET_PASSENGER_SEAT_VENTILATING_STATE"
+                SEAT_REAR_LEFT -> "SET_REAR_LEFT_SEAT_VENTILATING_STATE"
+                SEAT_REAR_RIGHT -> "SET_REAR_RIGHT_SEAT_VENTILATING_STATE"
+                else -> return@callWithFallback -1
+            }
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, name, 0)
+        }
     }
 
     fun setSeatVentilatingState(area: Int, state: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setSeatVentilatingState", area, state) else -1
+        return callWithFallback("setSeatVentilatingState", area, state) {
+            val (name, fallback) = when (area) {
+                SEAT_DRIVER -> "SET_DRIVER_SEAT_VENTILATING_STATE_SET" to BYDAutoManagerCompat.SET_DRIVER_SEAT_VENTILATING_STATE_SET
+                SEAT_PASSENGER -> "SET_PASSENGER_SEAT_VENTILATING_STATE_SET" to BYDAutoManagerCompat.SET_PASSENGER_SEAT_VENTILATING_STATE_SET
+                SEAT_REAR_LEFT -> "SET_REAR_LEFT_SEAT_VENTILATING_STATE_SET" to BYDAutoManagerCompat.SET_REAR_LEFT_SEAT_VENTILATING_STATE_SET
+                SEAT_REAR_RIGHT -> "SET_REAR_RIGHT_SEAT_VENTILATING_STATE_SET" to BYDAutoManagerCompat.SET_REAR_RIGHT_SEAT_VENTILATING_STATE_SET
+                else -> return@callWithFallback -1
+            }
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_SETTING, name, fallback, state)
+        }
     }
 
     // ==================== 座椅按摩（兼容新旧 DiLink 编码） ====================

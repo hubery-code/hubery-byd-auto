@@ -5,8 +5,10 @@ import com.hubery.byd.auto.util.FileLogger
 
 class BYDAutoTyreDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private val mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoTyreDevice available=$isAvailable")
@@ -17,8 +19,18 @@ class BYDAutoTyreDevice(context: Context) {
      * @param index 轮胎序号
      */
     fun getTyrePressureValue(index: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getTyrePressureValue", index)
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, "getTyrePressureValue", index)
+            if (result >= 0) return result
+        }
+        val (name, fallback) = when (index) {
+            TYRE_LEFT_FRONT -> "TYRE_PRESSURE_VALUE_LEFT_FRONT" to BYDAutoManagerCompat.TYRE_PRESSURE_VALUE_LEFT_FRONT
+            TYRE_RIGHT_FRONT -> "TYRE_PRESSURE_VALUE_RIGHT_FRONT" to BYDAutoManagerCompat.TYRE_PRESSURE_VALUE_RIGHT_FRONT
+            TYRE_LEFT_REAR -> "TYRE_PRESSURE_VALUE_LEFT_REAR" to BYDAutoManagerCompat.TYRE_PRESSURE_VALUE_LEFT_REAR
+            TYRE_RIGHT_REAR -> "TYRE_PRESSURE_VALUE_RIGHT_REAR" to BYDAutoManagerCompat.TYRE_PRESSURE_VALUE_RIGHT_REAR
+            else -> return -1
+        }
+        return BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_TYRE, name, fallback)
     }
 
     companion object {

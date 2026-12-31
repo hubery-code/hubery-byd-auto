@@ -9,11 +9,23 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoBodyworkDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private var mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean get() = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoBodyworkDevice available=$isAvailable")
+    }
+
+    private fun callPrimary(method: String, vararg args: Int): Int? {
+        val device = mDevice ?: return null
+        return BYDReflectUtil.callIntMethod(device, method, *args).takeIf { it >= 0 }
+    }
+
+    private fun callWithFallback(method: String, vararg args: Int, fallback: () -> Int): Int {
+        callPrimary(method, *args)?.let { return it }
+        return fallback()
     }
 
     /** 重新获取实例（在底层服务断开时调用） */
@@ -115,21 +127,37 @@ class BYDAutoBodyworkDevice(context: Context) {
         rearLeftState: Int,
         rearRightState: Int
     ): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(
-            mDevice,
-            "setAllWindowState",
-            driverState,
-            passengerState,
-            rearLeftState,
-            rearRightState
+        callPrimary("setAllWindowState", driverState, passengerState, rearLeftState, rearRightState)?.let { return it }
+        return BYDAutoManagerCompat.setIntArray(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_BODYWORK,
+            listOf(
+                "BODYWORK_LF_WINDOW_CTRL_SET",
+                "BODYWORK_RF_WINDOW_CTRL_SET",
+                "BODYWORK_LR_WINDOW_CTRL_SET",
+                "BODYWORK_RR_WINDOW_CTRL_SET"
+            ),
+            intArrayOf(
+                BYDAutoManagerCompat.BODYWORK_LF_WINDOW_CTRL_SET,
+                BYDAutoManagerCompat.BODYWORK_RF_WINDOW_CTRL_SET,
+                BYDAutoManagerCompat.BODYWORK_LR_WINDOW_CTRL_SET,
+                BYDAutoManagerCompat.BODYWORK_RR_WINDOW_CTRL_SET
+            ),
+            intArrayOf(driverState, passengerState, rearLeftState, rearRightState)
         )
     }
 
     /** 控制单个车窗 */
     fun setWindowState(area: Int, state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setBodyWindowCtrlState", area, state)
+        callPrimary("setBodyWindowCtrlState", area, state)?.let { return it }
+        val (name, fallback) = when (area) {
+            WINDOW_DRIVER -> "BODYWORK_LF_WINDOW_CTRL_SET" to BYDAutoManagerCompat.BODYWORK_LF_WINDOW_CTRL_SET
+            WINDOW_PASSENGER -> "BODYWORK_RF_WINDOW_CTRL_SET" to BYDAutoManagerCompat.BODYWORK_RF_WINDOW_CTRL_SET
+            WINDOW_REAR_LEFT -> "BODYWORK_LR_WINDOW_CTRL_SET" to BYDAutoManagerCompat.BODYWORK_LR_WINDOW_CTRL_SET
+            WINDOW_REAR_RIGHT -> "BODYWORK_RR_WINDOW_CTRL_SET" to BYDAutoManagerCompat.BODYWORK_RR_WINDOW_CTRL_SET
+            else -> return -1
+        }
+        return BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_BODYWORK, name, fallback, state)
     }
 
     /**
@@ -138,14 +166,65 @@ class BYDAutoBodyworkDevice(context: Context) {
      * 使用 SDK 的语音控制命令入口；它直接下发车控指令，不会唤起语音界面。
      */
     fun controlMoonRoof(command: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "voiceCtlMoonRoof", command)
+        callPrimary("voiceCtlMoonRoof", command)?.let { return it }
+        val percent = when (command) {
+            MOON_ROOF_OPEN -> 100
+            MOON_ROOF_OPEN_HALF -> 50
+            MOON_ROOF_VENTILATE -> 253
+            MOON_ROOF_CLOSE -> 0
+            MOON_ROOF_STOP -> 254
+            else -> -1
+        }
+        if (percent >= 0) {
+            callPrimary("setMoonRoofState", percent)?.let { return it }
+        }
+        val voiceResult = BYDAutoManagerCompat.setInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_BODYWORK,
+            "BODYWORK_MOON_ROOF_CTL_SET",
+            BYDAutoManagerCompat.BODYWORK_MOON_ROOF_CTL_SET,
+            command
+        )
+        if (voiceResult >= 0) return voiceResult
+        if (percent >= 0) {
+            return BYDAutoManagerCompat.setInt(
+                appContext,
+                BYDAutoManagerCompat.DEVICE_BODYWORK,
+                "BODYWORK_MOON_ROOF_OPEN_PERCENT_SET",
+                BYDAutoManagerCompat.BODYWORK_MOON_ROOF_OPEN_PERCENT_SET,
+                percent
+            )
+        }
+        return -1
     }
 
     /** 按开合百分比控制天窗遮阳帘，254 表示停止 */
     fun setSunshadeState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setSunshadeState", state)
+        return callWithFallback("setSunshadeState", state) {
+            BYDAutoManagerCompat.setInt(
+                appContext,
+                BYDAutoManagerCompat.DEVICE_BODYWORK,
+                "BODYWORK_SUNSHADE_PANEL_PERCENT_SET",
+                BYDAutoManagerCompat.BODYWORK_SUNSHADE_PANEL_PERCENT_SET,
+                state
+            )
+        }
+    }
+
+    fun getWindowOpenPercent(index: Int): Int {
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, "getWindowOpenPercent", index)
+            if (result >= 0) return result
+        }
+        val name = when (index) {
+            WINDOW_DRIVER -> "BODYWORK_WINDOW_LEFT_FRONT_PERCENT"
+            WINDOW_PASSENGER -> "BODYWORK_WINDOW_RIGHT_FRONT_PERCENT"
+            WINDOW_REAR_LEFT -> "BODYWORK_WINDOW_LEFT_REAR_PERCENT"
+            WINDOW_REAR_RIGHT -> "BODYWORK_WINDOW_RIGHT_REAR_PERCENT"
+            else -> return -1
+        }
+        val fallback = if (index == WINDOW_REAR_LEFT) 947912736 else 0
+        return BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_BODYWORK, name, fallback)
     }
 
     /** 获取车型名称编码 */
@@ -187,16 +266,25 @@ class BYDAutoBodyworkDevice(context: Context) {
      * @param context  Context，用于加载 bydservice.jar 中的类
      */
     fun registerListener(callback: BYDEventListener.OnBYDEventCallback, context: Context): Boolean {
-        if (!isAvailable) return false
-        val listenerClassNames = arrayOf(
-            "bydservice.android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
-            "bydservice.android.hardware.IBYDAutoListener",
-            "android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
-            "android.hardware.IBYDAutoListener"
-        )
+        val device = mDevice ?: return false
+        val listenerClassNames = if (device.javaClass.name.startsWith("android.hardware.")) {
+            arrayOf(
+                "android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
+                "android.hardware.IBYDAutoListener",
+                "bydservice.android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
+                "bydservice.android.hardware.IBYDAutoListener"
+            )
+        } else {
+            arrayOf(
+                "bydservice.android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
+                "bydservice.android.hardware.IBYDAutoListener",
+                "android.hardware.bydauto.bodywork.AbsBYDAutoBodyworkListener",
+                "android.hardware.IBYDAutoListener"
+            )
+        }
         for (lcn in listenerClassNames) {
             val proxy = BYDEventListener.createProxy(context, lcn, callback) ?: continue
-            if (BYDReflectUtil.registerListener(mDevice, proxy, lcn)) {
+            if (BYDReflectUtil.registerListener(device, proxy, lcn)) {
                 FileLogger.i(TAG, "registerListener OK via $lcn")
                 return true
             }

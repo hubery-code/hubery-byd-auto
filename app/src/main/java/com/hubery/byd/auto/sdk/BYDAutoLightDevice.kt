@@ -5,11 +5,21 @@ import com.hubery.byd.auto.util.FileLogger
 
 class BYDAutoLightDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private val mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoLightDevice available=$isAvailable")
+    }
+
+    private fun callWithFallback(method: String, vararg args: Int, fallback: () -> Int): Int {
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, method, *args)
+            if (result >= 0) return result
+        }
+        return fallback()
     }
 
     /**
@@ -17,16 +27,31 @@ class BYDAutoLightDevice(context: Context) {
      * @param state 状态
      */
     fun setDayTimeLightState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setDayTimeLightState", state)
+        return callWithFallback("setDayTimeLightState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_LIGHT, "LIGHT_DAY_RUNNING_LIGHT_AUTO_STATE_SET", BYDAutoManagerCompat.LIGHT_DAY_RUNNING_LIGHT_AUTO_STATE_SET, state)
+        }
     }
 
     /**
      * 获取日间行车灯状态
      */
     fun getDayTimeLightState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getDayTimeLightState")
+        return callWithFallback("getDayTimeLightState") {
+            BYDAutoManagerCompat.getInt(
+                appContext,
+                BYDAutoManagerCompat.DEVICE_LIGHT,
+                "LIGHT_DAY_RUNNING_LIGHT_AUTO_STATE",
+                BYDAutoManagerCompat.LIGHT_DAY_RUNNING_LIGHT_AUTO_STATE
+            )
+        }
+    }
+
+    fun getLightStatus(): Int {
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, "getLightStatus")
+            if (result >= 0) return result
+        }
+        return -1
     }
 
     companion object {

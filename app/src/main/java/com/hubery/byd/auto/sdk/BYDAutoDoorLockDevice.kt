@@ -10,8 +10,10 @@ import java.lang.reflect.Method
  */
 class BYDAutoDoorLockDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private val mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoDoorLockDevice available=$isAvailable")
@@ -33,21 +35,7 @@ class BYDAutoDoorLockDevice(context: Context) {
      * 通过反射调用 postEvent(1, 0, 1, null) 实现
      */
     fun lockDoors() {
-        if (!isAvailable) return
-        try {
-            val method: Method = mDevice!!.javaClass
-                .getMethod(
-                    "postEvent",
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Any::class.java
-                )
-            method.invoke(mDevice, 1, 0, 1, null)
-            FileLogger.d(TAG, "lockDoors: postEvent(1, 0, 1, null) invoked")
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "lockDoors failed: ${e.message}")
-        }
+        setLocked(true)
     }
 
     /**
@@ -55,21 +43,53 @@ class BYDAutoDoorLockDevice(context: Context) {
      * 通过反射调用 postEvent(1, 0, 0, null) 实现
      */
     fun unlockDoors() {
-        if (!isAvailable) return
-        try {
-            val method: Method = mDevice!!.javaClass
-                .getMethod(
+        setLocked(false)
+    }
+
+    fun setLocked(locked: Boolean): Int {
+        val value = if (locked) 1 else 0
+        mDevice?.let { device ->
+            try {
+                val method: Method = device.javaClass.getMethod(
                     "postEvent",
                     Int::class.javaPrimitiveType,
                     Int::class.javaPrimitiveType,
                     Int::class.javaPrimitiveType,
                     Any::class.java
                 )
-            method.invoke(mDevice, 1, 0, 0, null)
-            FileLogger.d(TAG, "unlockDoors: postEvent(1, 0, 0, null) invoked")
-        } catch (e: Exception) {
-            FileLogger.e(TAG, "unlockDoors failed: ${e.message}")
+                val result = method.invoke(device, 1, 0, value, null)
+                if (result == true || result == null) {
+                    FileLogger.d(TAG, "setLocked: postEvent(1, 0, $value, null) invoked")
+                    return 0
+                }
+                FileLogger.w(TAG, "setLocked: postEvent returned false, falling back to BYDAutoManager")
+            } catch (error: Exception) {
+                FileLogger.w(TAG, "setLocked via postEvent failed: ${error.message}")
+            }
         }
+        val settingDoorLockResult = BYDAutoManagerCompat.setInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_SETTING,
+            "SET_DOOR_LOCK",
+            BYDAutoManagerCompat.SET_DOOR_LOCK_SET,
+            value
+        )
+        if (settingDoorLockResult >= 0) return settingDoorLockResult
+
+        for (deviceType in intArrayOf(
+            BYDAutoManagerCompat.DEVICE_DOORLOCK,
+            BYDAutoManagerCompat.DEVICE_SETTING
+        )) {
+            val result = BYDAutoManagerCompat.setInt(
+                appContext,
+                deviceType,
+                "SET_CAR_DOOR_LOCK_SET",
+                BYDAutoManagerCompat.SET_CAR_DOOR_LOCK_SET,
+                value
+            )
+            if (result >= 0) return result
+        }
+        return -1
     }
 
     companion object {

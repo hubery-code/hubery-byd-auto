@@ -12,11 +12,52 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoAcDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private var mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean get() = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoAcDevice available=$isAvailable")
+    }
+
+    private fun callPrimary(method: String, vararg args: Int): Int? {
+        val device = mDevice ?: return null
+        return BYDReflectUtil.callIntMethodOrNull(device, method, *args)?.takeIf { it >= 0 }
+    }
+
+    private fun callPrimaryAllowNegative(method: String, vararg args: Int): Int? {
+        val device = mDevice ?: return null
+        return BYDReflectUtil.callIntMethodOrNull(device, method, *args)
+            ?.takeUnless { BYDAutoManagerCompat.isSdkErrorCode(it) }
+    }
+
+    private fun callWithFallback(method: String, vararg args: Int, fallback: () -> Int): Int {
+        callPrimary(method, *args)?.let { return it }
+        return fallback()
+    }
+
+    private fun setAcWithSourceFallback(
+        featureName: String,
+        fallbackId: Int,
+        value: Int,
+        source: Int = SOURCE_APP
+    ): Int {
+        val arrayResult = BYDAutoManagerCompat.setIntArray(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_AC,
+            listOf(featureName, "AC_CTRL_SOURCE_SET"),
+            intArrayOf(fallbackId, BYDAutoManagerCompat.AC_CTRL_SOURCE_SET),
+            intArrayOf(value, source)
+        )
+        if (arrayResult >= 0) return arrayResult
+        return BYDAutoManagerCompat.setInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_AC,
+            featureName,
+            fallbackId,
+            value
+        )
     }
 
     /** 重新获取实例（在底层服务断开时调用） */
@@ -29,26 +70,30 @@ class BYDAutoAcDevice(context: Context) {
 
     /** 开启空调 */
     fun start(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "start", SOURCE_APP)
+        return callWithFallback("start", SOURCE_APP) {
+            setAcWithSourceFallback("AC_POWER_STATE_SET", BYDAutoManagerCompat.AC_POWER_STATE_SET, 1)
+        }
     }
 
     /** 关闭空调 */
     fun stop(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "stop", SOURCE_APP)
+        return callWithFallback("stop", SOURCE_APP) {
+            setAcWithSourceFallback("AC_POWER_STATE_SET", BYDAutoManagerCompat.AC_POWER_STATE_SET, 0)
+        }
     }
 
     /** 开启后排空调 */
     fun startRearAc(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "startRearAc", SOURCE_APP)
+        return callWithFallback("startRearAc", SOURCE_APP) {
+            setAcWithSourceFallback("AC_REAR_POWER_STATE_SET", BYDAutoManagerCompat.AC_REAR_POWER_STATE_SET, 1)
+        }
     }
 
     /** 关闭后排空调 */
     fun stopRearAc(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "stopRearAc", SOURCE_APP)
+        return callWithFallback("stopRearAc", SOURCE_APP) {
+            setAcWithSourceFallback("AC_REAR_POWER_STATE_SET", BYDAutoManagerCompat.AC_REAR_POWER_STATE_SET, 0)
+        }
     }
 
     /**
@@ -56,8 +101,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param mode AC_CTRLMODE_MANUAL / AC_CTRLMODE_AUTO
      */
     fun setAcControlMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcControlMode", SOURCE_APP, mode)
+        return callWithFallback("setAcControlMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_CTRL_MODE_SET", BYDAutoManagerCompat.AC_CTRL_MODE_SET, mode)
+        }
     }
 
     /**
@@ -65,8 +111,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param mode AC_CYCLEMODE_OUTLOOP / AC_CYCLEMODE_INLOOP
      */
     fun setAcCycleMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcCycleMode", SOURCE_APP, mode)
+        return callWithFallback("setAcCycleMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_CYCLE_MODE_SET", BYDAutoManagerCompat.AC_CYCLE_MODE_SET, mode)
+        }
     }
 
     /**
@@ -74,8 +121,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param mode AC_WINDMODE_* 常量之一
      */
     fun setAcWindMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcWindMode", SOURCE_APP, mode)
+        return callWithFallback("setAcWindMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_WIND_MODE_SET", BYDAutoManagerCompat.AC_WIND_MODE_SET, mode)
+        }
     }
 
     /**
@@ -83,8 +131,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param level 风量级别（1~N）
      */
     fun setAcWindLevel(level: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcWindLevel", SOURCE_APP, level)
+        return callWithFallback("setAcWindLevel", SOURCE_APP, level) {
+            setAcWithSourceFallback("AC_WIND_LEVEL_SET", BYDAutoManagerCompat.AC_WIND_LEVEL_SET, level)
+        }
     }
 
     /**
@@ -95,8 +144,45 @@ class BYDAutoAcDevice(context: Context) {
      * @param unit       单位
      */
     fun setAcTemperature(type: Int, value: Int, tempSource: Int, unit: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcTemperature", type, value, tempSource, unit)
+        callPrimary("setAcTemperature", type, value, tempSource, unit)?.let { return it }
+        val values = when (type) {
+            AREA_MAIN_DEPUTY -> intArrayOf(unit, value, value, 0, tempSource)
+            AREA_DRIVER -> intArrayOf(unit, value, 0, 0, tempSource)
+            AREA_PASSENGER -> intArrayOf(unit, 0, value, 0, tempSource)
+            AREA_REAR -> intArrayOf(unit, 0, 0, value, tempSource)
+            else -> return -1
+        }
+        val arrayResult = BYDAutoManagerCompat.setIntArray(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_AC,
+            listOf(
+                "AC_TEMPERATURE_UNIT_SET",
+                "AC_TEMP_MAIN_SET",
+                "AC_TEMP_DEPUTY_SET",
+                "AC_TEMP_REAR_SET",
+                "AC_CTRL_SOURCE_SET"
+            ),
+            intArrayOf(
+                BYDAutoManagerCompat.AC_TEMPERATURE_UNIT_SET,
+                BYDAutoManagerCompat.AC_TEMP_MAIN_SET,
+                BYDAutoManagerCompat.AC_TEMP_DEPUTY_SET,
+                BYDAutoManagerCompat.AC_TEMP_REAR_SET,
+                BYDAutoManagerCompat.AC_CTRL_SOURCE_SET
+            ),
+            values
+        )
+        if (arrayResult >= 0) return arrayResult
+        return when (type) {
+            AREA_DRIVER -> BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_MAIN_SET", BYDAutoManagerCompat.AC_TEMP_MAIN_SET, value)
+            AREA_PASSENGER -> BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_DEPUTY_SET", BYDAutoManagerCompat.AC_TEMP_DEPUTY_SET, value)
+            AREA_REAR -> BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_REAR_SET", BYDAutoManagerCompat.AC_TEMP_REAR_SET, value)
+            AREA_MAIN_DEPUTY -> {
+                val main = BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_MAIN_SET", BYDAutoManagerCompat.AC_TEMP_MAIN_SET, value)
+                val deputy = BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_DEPUTY_SET", BYDAutoManagerCompat.AC_TEMP_DEPUTY_SET, value)
+                if (main >= 0 && deputy >= 0) main else -1
+            }
+            else -> -1
+        }
     }
 
     /**
@@ -104,8 +190,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param mode 控制模式
      */
     fun setAcTemperatureControlMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcTemperatureControlMode", SOURCE_APP, mode)
+        return callWithFallback("setAcTemperatureControlMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_TEMPCTRL_SEPARATE_STATE_SET", BYDAutoManagerCompat.AC_TEMPCTRL_SEPARATE_STATE_SET, mode)
+        }
     }
 
     /**
@@ -113,8 +200,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param state 0=关闭, 1=开启
      */
     fun setAcVentilationState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcVentilationState", SOURCE_APP, state)
+        return callWithFallback("setAcVentilationState", SOURCE_APP, state) {
+            setAcWithSourceFallback("AC_VENTILATION_STATE_SET", BYDAutoManagerCompat.AC_VENTILATION_STATE_SET, state)
+        }
     }
 
     /**
@@ -123,8 +211,13 @@ class BYDAutoAcDevice(context: Context) {
      * @param state 0=关闭, 1=开启
      */
     fun setAcDefrostState(area: Int, state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcDefrostState", SOURCE_APP, area, state)
+        return callWithFallback("setAcDefrostState", SOURCE_APP, area, state) {
+            when (area) {
+                AC_DEFROST_FRONT -> setAcWithSourceFallback("AC_DEFROST_FRONT_STATE_SET", BYDAutoManagerCompat.AC_DEFROST_FRONT_STATE_SET, state)
+                AC_DEFROST_REAR -> setAcWithSourceFallback("AC_DEFROST_REAR_STATE_SET", BYDAutoManagerCompat.AC_DEFROST_REAR_STATE_SET, state)
+                else -> -1
+            }
+        }
     }
 
     /**
@@ -132,8 +225,9 @@ class BYDAutoAcDevice(context: Context) {
      * @param mode 压缩机模式
      */
     fun setAcCompressorMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcCompressorMode", SOURCE_APP, mode)
+        return callWithFallback("setAcCompressorMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_COMPRESSOR_MODE_SET", BYDAutoManagerCompat.AC_COMPRESSOR_MODE_SET, mode)
+        }
     }
 
     /**
@@ -141,150 +235,203 @@ class BYDAutoAcDevice(context: Context) {
      * @param state 0=关闭, 1=开启
      */
     fun setAcMaxCoolingState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcMaxCoolingState", state)
+        return callWithFallback("setAcMaxCoolingState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_MAX_COOLING_STATE_SET", BYDAutoManagerCompat.AC_MAX_COOLING_STATE_SET, state)
+        }
     }
 
     /** 设置后排空调控制模式 */
     fun setRearAcControlMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setRearAcControlMode", SOURCE_APP, mode)
+        return callWithFallback("setRearAcControlMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_REAR_CTRL_MODE_SET", BYDAutoManagerCompat.AC_REAR_CTRL_MODE_SET, mode)
+        }
     }
 
     /** 设置后排空调风量 */
     fun setRearAcWindLevel(level: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setRearAcWindLevel", SOURCE_APP, level)
+        return callWithFallback("setRearAcWindLevel", SOURCE_APP, level) {
+            setAcWithSourceFallback("AC_REAR_WIND_LEVEL_SET", BYDAutoManagerCompat.AC_REAR_WIND_LEVEL_SET, level)
+        }
     }
 
     /** 设置后排空调出风模式 */
     fun setRearAcWindMode(mode: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setRearAcWindMode", SOURCE_APP, mode)
+        return callWithFallback("setRearAcWindMode", SOURCE_APP, mode) {
+            setAcWithSourceFallback("AC_REAR_WIND_MODE_SET", BYDAutoManagerCompat.AC_REAR_WIND_MODE_SET, mode)
+        }
     }
 
     // ==================== 状态获取 ====================
 
     fun getAcStartState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcStartState")
+        return callWithFallback("getAcStartState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_POWER_STATE", 0)
+        }
     }
 
     fun getAcCompressorMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcCompressorMode")
+        return callWithFallback("getAcCompressorMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_COMPRESSOR_MODE", 0)
+        }
     }
 
     fun getAcCycleMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcCycleMode")
+        return callWithFallback("getAcCycleMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_CYCLE_MODE", 0)
+        }
     }
 
     fun getAcWindMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcWindMode")
+        return callWithFallback("getAcWindMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_WIND_MODE", 0)
+        }
     }
 
     fun getAcWindLevel(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcWindLevel")
+        return callWithFallback("getAcWindLevel") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_WIND_LEVEL", 0)
+        }
     }
 
-    /** @param area AREA_DRIVER / AREA_PASSENGER */
+    /** @param area AREA_DRIVER / AREA_PASSENGER / AREA_REAR / AREA_OUT */
     fun getTemprature(area: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getTemprature", area)
+        val primary = if (area == AREA_OUT) {
+            callPrimaryAllowNegative("getTemprature", area)
+        } else {
+            callPrimary("getTemprature", area)
+        }
+        primary?.let { return it }
+        return when (area) {
+            AREA_DRIVER -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_MAIN", 0)
+            AREA_PASSENGER -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_DEPUTY", 0)
+            AREA_REAR -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_REAR", BYDAutoManagerCompat.AC_TEMP_REAR)
+            AREA_OUT -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_OUT", 0)
+            else -> -1
+        }
+    }
+
+    fun getInsideTemperature(): Int {
+        callPrimaryAllowNegative("getInCarTemperature")?.let { return it }
+        return BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_INSIDE", 0)
+    }
+
+    fun getOutsideTemperature(): Int {
+        callPrimaryAllowNegative("getOutCarTemperature")?.let { return it }
+        callPrimaryAllowNegative("getTemprature", AREA_OUT)?.let { return it }
+        return BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMP_OUT", 0)
     }
 
     /** @param area AC_DEFROST_FRONT / AC_DEFROST_REAR */
     fun getAcDefrostState(area: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcDefrostState", area)
+        return callWithFallback("getAcDefrostState", area) {
+            when (area) {
+                AC_DEFROST_FRONT -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_DEFROST_FRONT_STATE", 0)
+                AC_DEFROST_REAR -> BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_DEFROST_REAR_STATE", 0)
+                else -> -1
+            }
+        }
     }
 
     fun getRearAcStartState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcStartState")
+        return callWithFallback("getRearAcStartState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_POWER_STATE", BYDAutoManagerCompat.AC_REAR_POWER_STATE)
+        }
     }
 
     fun getAcControlMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcControlMode")
+        return callWithFallback("getAcControlMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_CTRL_MODE", 0)
+        }
     }
 
     fun getAcVentilationState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcVentilationState")
+        return callWithFallback("getAcVentilationState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_VENTILATION_STATE", 0)
+        }
     }
 
     fun getAcMaxCoolingState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcMaxCoolingState")
+        return callWithFallback("getAcMaxCoolingState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_MAX_COOLING_STATE", 0)
+        }
     }
 
     fun getAcTemperatureControlMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcTemperatureControlMode")
+        return callWithFallback("getAcTemperatureControlMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_TEMPCTRL_SEPARATE_STATE", 0)
+        }
     }
 
     fun getRearAcControlMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcControlMode")
+        return callWithFallback("getRearAcControlMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_CTRL_MODE", BYDAutoManagerCompat.AC_REAR_CTRL_MODE)
+        }
     }
 
     fun getRearAcWindLevel(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcWindLevel")
+        return callWithFallback("getRearAcWindLevel") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_WIND_LEVEL", BYDAutoManagerCompat.AC_REAR_WIND_LEVEL)
+        }
     }
 
     fun getRearAcWindMode(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcWindMode")
+        return callWithFallback("getRearAcWindMode") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_WIND_MODE", BYDAutoManagerCompat.AC_REAR_WIND_MODE)
+        }
     }
 
     fun getRearAcMaxWindLevel(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcMaxWindLevel")
+        return callWithFallback("getRearAcMaxWindLevel") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_MAX_WIND_LEVEL", BYDAutoManagerCompat.AC_REAR_MAX_WIND_LEVEL)
+        }
     }
 
     fun getRearAcLockState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getRearAcLockState")
+        return callWithFallback("getRearAcLockState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_LOCK_STATE", 0)
+        }
     }
 
     fun setRearAcLockState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setRearAcLockState", state)
+        return callWithFallback("setRearAcLockState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_LOCK_STATE_SET", BYDAutoManagerCompat.AC_REAR_LOCK_STATE_SET, state)
+        }
     }
 
     fun getAcRearPanelLockState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAcRearPanelLockState")
+        return callWithFallback("getAcRearPanelLockState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_PANEL_LOCK", BYDAutoManagerCompat.AC_REAR_PANEL_LOCK)
+        }
     }
 
     fun setAcRearPanelLockState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAcRearPanelLockState", state)
+        return callWithFallback("setAcRearPanelLockState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_REAR_PANEL_LOCK_SET", BYDAutoManagerCompat.AC_REAR_PANEL_LOCK_SET, state)
+        }
     }
 
     fun getQuickCleanAirState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getQuickCleanAirState")
+        return callWithFallback("getQuickCleanAirState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_QUICK_CLEAN_AIR", BYDAutoManagerCompat.AC_QUICK_CLEAN_AIR)
+        }
     }
 
     fun setQuickCleanAirState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setQuickCleanAirState", state)
+        return callWithFallback("setQuickCleanAirState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_QUICK_CLEAN_AIR_SET", BYDAutoManagerCompat.AC_QUICK_CLEAN_AIR_SET, state)
+        }
     }
 
     fun getAutoCleanAirState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getAutoCleanAirState")
+        return callWithFallback("getAutoCleanAirState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_AUTO_CLEAN_AIR", BYDAutoManagerCompat.AC_AUTO_CLEAN_AIR)
+        }
     }
 
     fun setAutoCleanAirState(state: Int): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "setAutoCleanAirState", state)
+        return callWithFallback("setAutoCleanAirState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_AC, "AC_AUTO_CLEAN_AIR_SET", BYDAutoManagerCompat.AC_AUTO_CLEAN_AIR_SET, state)
+        }
     }
 
     fun getHighTempAntivirusState(): Int {
@@ -316,17 +463,25 @@ class BYDAutoAcDevice(context: Context) {
      * @param callback 事件回调
      */
     fun registerListener(context: Context, callback: BYDEventListener.OnBYDEventCallback): Boolean {
-        if (!isAvailable) return false
-        // 优先尝试 bydservice，其次尝试 framework 内置的 android.hardware
-        val listenerClassNames = arrayOf(
-            "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
-            "bydservice.android.hardware.IBYDAutoListener",
-            "android.hardware.bydauto.ac.AbsBYDAutoAcListener",
-            "android.hardware.IBYDAutoListener"
-        )
+        val device = mDevice ?: return false
+        val listenerClassNames = if (device.javaClass.name.startsWith("android.hardware.")) {
+            arrayOf(
+                "android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+                "android.hardware.IBYDAutoListener",
+                "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+                "bydservice.android.hardware.IBYDAutoListener"
+            )
+        } else {
+            arrayOf(
+                "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+                "bydservice.android.hardware.IBYDAutoListener",
+                "android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+                "android.hardware.IBYDAutoListener"
+            )
+        }
         for (lcn in listenerClassNames) {
             val proxy = BYDEventListener.createProxy(context, lcn, callback) ?: continue
-            if (BYDReflectUtil.registerListener(mDevice, proxy, lcn)) {
+            if (BYDReflectUtil.registerListener(device, proxy, lcn)) {
                 FileLogger.i(TAG, "registerListener OK via $lcn")
                 return true
             }
@@ -399,7 +554,7 @@ class BYDAutoAcDevice(context: Context) {
         const val TEMP_UNIT_C = 1
         const val TEMP_UNIT_F = 0
 
-        /** 出风模式（从逆向确认） */
+        /** 出风模式 */
         const val AC_WINDMODE_FACE = 1 // 吹面
         const val AC_WINDMODE_FACEFOOT = 2 // 吹面吹脚
         /** @deprecated Use [AC_WINDMODE_FACEFOOT] */

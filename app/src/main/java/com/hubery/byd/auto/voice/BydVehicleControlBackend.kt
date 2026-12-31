@@ -1070,10 +1070,9 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         if (!door.isAvailable) {
             return VehicleOpResult(false, "当前设备未检测到比亚迪门锁控制接口")
         }
-        if (lock) {
-            door.lockDoors()
-        } else {
-            door.unlockDoors()
+        val result = door.setLocked(lock)
+        if (result < 0) {
+            return VehicleOpResult(false, "门锁指令发送失败")
         }
         FileLogger.i(TAG, "controlDoorLock lock=$lock invoked")
         return VehicleOpResult(true, if (lock) "已发送全车落锁指令" else "已发送全车解锁指令")

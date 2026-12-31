@@ -9,11 +9,21 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoEngineDevice(context: Context) {
 
+    private val appContext = context.applicationContext
     private val mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoEngineDevice available=$isAvailable")
+    }
+
+    private fun callWithFallback(method: String, vararg args: Int, fallback: () -> Int): Int {
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, method, *args)
+            if (result >= 0) return result
+        }
+        return fallback()
     }
 
     // ==================== 引擎模拟音 ====================
@@ -23,7 +33,9 @@ class BYDAutoEngineDevice(context: Context) {
      * @return 0=关, 1=开, -1=不可用
      */
     fun getEngineVoiceSimulatorState(): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getEngineVoiceSimulatorState") else -1
+        return callWithFallback("getEngineVoiceSimulatorState") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_ENGINE, "ENGINE_VOICE_SIMULATOR_STATE", 1223688202)
+        }
     }
 
     /**
@@ -32,14 +44,18 @@ class BYDAutoEngineDevice(context: Context) {
      * @return 执行结果 0 为成功
      */
     fun setEngineVoiceSimulatorState(state: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setEngineVoiceSimulatorState", state) else -1
+        return callWithFallback("setEngineVoiceSimulatorState", state) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_ENGINE, "ENGINE_VOICE_SIMULATOR_STATE_SET", BYDAutoManagerCompat.ENGINE_VOICE_SIMULATOR_STATE_SET, state)
+        }
     }
     
     /**
      * 获取引擎模拟音音源
      */
     fun getEngineSimulatorVoiceSource(): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "getEngineSimulatorVoiceSource") else -1
+        return callWithFallback("getEngineSimulatorVoiceSource") {
+            BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_ENGINE, "ENGINE_SIMULATOR_SOURCE_TYPE", 1223688208)
+        }
     }
 
     /**
@@ -47,7 +63,9 @@ class BYDAutoEngineDevice(context: Context) {
      * @param source 1, 2, 3 等
      */
     fun setEngineSimulatorVoiceSource(source: Int): Int {
-        return if (isAvailable) BYDReflectUtil.callIntMethod(mDevice, "setEngineSimulatorVoiceSource", source) else -1
+        return callWithFallback("setEngineSimulatorVoiceSource", source) {
+            BYDAutoManagerCompat.setInt(appContext, BYDAutoManagerCompat.DEVICE_ENGINE, "ENGINE_SIMULATOR_SOURCE_TYPE_SET", BYDAutoManagerCompat.ENGINE_SIMULATOR_SOURCE_TYPE_SET, source)
+        }
     }
 
     companion object {

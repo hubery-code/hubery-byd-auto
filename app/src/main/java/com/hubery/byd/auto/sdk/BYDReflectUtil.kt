@@ -3,6 +3,7 @@ package com.hubery.byd.auto.sdk
 import android.content.Context
 import com.hubery.byd.auto.FakeContext
 import com.hubery.byd.auto.util.FileLogger
+import com.hubery.byd.auto.util.HiddenApiCompat
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 
@@ -30,6 +31,7 @@ object BYDReflectUtil {
     }
 
     private val methodCaches = ConcurrentHashMap<Class<*>, MethodCache>()
+    private val varargMethodCache = ConcurrentHashMap<MethodKey, Method>()
     private val missingMethods = ConcurrentHashMap.newKeySet<MethodKey>()
     private val listenerClasses = ConcurrentHashMap<String, Class<*>>()
     private val missingListenerClasses = ConcurrentHashMap.newKeySet<String>()
@@ -38,9 +40,11 @@ object BYDReflectUtil {
     private val reportedDeviceFailures = ConcurrentHashMap.newKeySet<String>()
 
     private val listenerClassNames = arrayOf(
+        "android.hardware.bydauto.ac.AbsBYDAutoAcListener",
+        "android.hardware.IBYDAutoListener",
+        "android.hardware.bydauto.AbsBYDAutoListener",
         "bydservice.android.hardware.bydauto.ac.AbsBYDAutoAcListener",
         "bydservice.android.hardware.IBYDAutoListener",
-        "android.hardware.bydauto.AbsBYDAutoListener",
         "bydservice.android.hardware.bydauto.AbsBYDAutoListener"
     )
 
@@ -99,24 +103,69 @@ object BYDReflectUtil {
         }
     }
 
-    /** 获取 BYDAutoDevice 实例，并在新旧包名之间回退。 */
-    @JvmStatic
-    fun getDeviceInstance(context: Context, className: String): Any? {
-        val attemptedPaths = mutableListOf(className)
-        tryGetInstance(context, className)?.let { instance ->
-            FileLogger.i(TAG, "BYD device ready via $className")
-            return instance
-        }
-
-        val altPath = when {
+    internal fun deviceClassCandidates(className: String): List<String> {
+        val alternatePath = when {
             className.startsWith("bydservice.android.hardware.bydauto.") ->
                 className.replace("bydservice.android.hardware.bydauto.", "android.hardware.bydauto.")
             className.startsWith("android.hardware.bydauto.") ->
                 className.replace("android.hardware.bydauto.", "bydservice.android.hardware.bydauto.")
             else -> null
         }
-        altPath?.let { path ->
-            attemptedPaths += path
+
+        // 优先使用系统 android.hardware 路径，旧包名仅作为回退。
+        return if (className.startsWith("bydservice.android.hardware.bydauto.") && alternatePath != null) {
+            listOf(alternatePath, className)
+        } else {
+            listOfNotNull(className, alternatePath)
+        }
+    }
+
+    internal fun findMethod(
+        clazz: Class<*>,
+        methodName: String,
+        args: Array<out Any?>
+    ): Method? {
+        val candidates = clazz.methods.filter { it.name == methodName && it.parameterCount == args.size }
+        candidates.firstOrNull { methodAccepts(it, args, exact = true) }?.let { return it }
+        candidates.firstOrNull { methodAccepts(it, args, exact = false) }?.let { return it }
+        return null
+    }
+
+    private fun methodAccepts(method: Method, args: Array<out Any?>, exact: Boolean): Boolean {
+        val parameterTypes = method.parameterTypes
+        for (index in args.indices) {
+            val argument = args[index]
+            val parameter = parameterTypes[index]
+            if (argument == null) {
+                if (parameter.isPrimitive) return false
+                continue
+            }
+            val boxed = when (parameter) {
+                Integer.TYPE -> Integer::class.java
+                java.lang.Long.TYPE -> java.lang.Long::class.java
+                java.lang.Boolean.TYPE -> java.lang.Boolean::class.java
+                java.lang.Double.TYPE -> java.lang.Double::class.java
+                java.lang.Float.TYPE -> java.lang.Float::class.java
+                java.lang.Short.TYPE -> java.lang.Short::class.java
+                java.lang.Byte.TYPE -> java.lang.Byte::class.java
+                Character.TYPE -> Character::class.java
+                else -> parameter
+            }
+            if (exact) {
+                if (boxed != argument.javaClass && parameter != argument.javaClass) return false
+            } else if (!boxed.isInstance(argument)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** 获取 BYDAutoDevice 实例，优先系统包名并在新旧包名之间回退。 */
+    @JvmStatic
+    fun getDeviceInstance(context: Context, className: String): Any? {
+        HiddenApiCompat.ensureInitialized(context)
+        val attemptedPaths = deviceClassCandidates(className)
+        for (path in attemptedPaths) {
             tryGetInstance(context, path)?.let { instance ->
                 FileLogger.i(TAG, "BYD device ready via $path")
                 return instance
@@ -137,6 +186,12 @@ object BYDReflectUtil {
             method.isAccessible = true
             method.invoke(null, FakeContext(context))
         } catch (_: ClassNotFoundException) {
+            null
+        } catch (error: LinkageError) {
+            val failureKey = "$className:${error.javaClass.simpleName}"
+            if (reportedDeviceFailures.add(failureKey)) {
+                FileLogger.e(TAG, "Failed to link BYD device class $className", error)
+            }
             null
         } catch (error: Exception) {
             val cause = rootCause(error)
@@ -205,6 +260,66 @@ object BYDReflectUtil {
         } catch (error: Exception) {
             reportMethodFailure(method, error)
         }
+    }
+
+    private fun resolveVarargIntMethod(clazz: Class<*>, methodName: String, args: IntArray): Method? {
+        val key = MethodKey(clazz, methodName, args.size)
+        varargMethodCache[key]?.let { return it }
+        if (missingMethods.contains(key)) return null
+
+        synchronized(varargMethodCache) {
+            varargMethodCache[key]?.let { return it }
+            if (missingMethods.contains(key)) return null
+            val intType = Int::class.javaPrimitiveType!!
+            val exact = runCatching {
+                val paramTypes = Array(args.size) { intType }
+                clazz.getMethod(methodName, *paramTypes)
+            }.getOrNull()
+            val resolved = exact ?: findMethod(clazz, methodName, Array<Any?>(args.size) { args[it] })
+            if (resolved != null) {
+                varargMethodCache.putIfAbsent(key, resolved)
+                return resolved
+            }
+            missingMethods.add(key)
+            FileLogger.e(
+                TAG,
+                "Method not found: ${clazz.name}.$methodName(int x ${args.size})"
+            )
+            return null
+        }
+    }
+
+    @JvmStatic
+    fun callIntMethodOrNull(target: Any?, methodName: String, vararg args: Int): Int? {
+        if (target == null) return null
+        val clazz = target.javaClass
+        val method = if (args.size in 0..4) {
+            resolveMethod(clazz, methodName, args.size)
+        } else {
+            resolveVarargIntMethod(clazz, methodName, args)
+        } ?: return null
+        return try {
+            val result = when (args.size) {
+                0 -> method.invoke(target)
+                1 -> method.invoke(target, args[0])
+                2 -> method.invoke(target, args[0], args[1])
+                3 -> method.invoke(target, args[0], args[1], args[2])
+                4 -> method.invoke(target, args[0], args[1], args[2], args[3])
+                else -> {
+                    val boxedArgs = Array<Any?>(args.size) { args[it] }
+                    method.invoke(target, *boxedArgs)
+                }
+            }
+            (result as? Number)?.toInt()
+        } catch (error: Exception) {
+            reportMethodFailure(method, error)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun callIntMethod(target: Any?, methodName: String, vararg args: Int): Int {
+        return callIntMethodOrNull(target, methodName, *args) ?: -1
     }
 
     private fun reportMethodFailure(method: Method, error: Exception): Int {

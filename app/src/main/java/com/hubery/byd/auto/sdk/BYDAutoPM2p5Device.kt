@@ -9,8 +9,10 @@ import com.hubery.byd.auto.util.FileLogger
  */
 class BYDAutoPM2p5Device(context: Context) {
 
+    private val appContext = context.applicationContext
     private var mDevice: Any? = BYDReflectUtil.getDeviceInstance(context, CLASS_NAME)
-    val isAvailable: Boolean get() = mDevice != null
+    val isAvailable: Boolean
+        get() = mDevice != null || BYDAutoManagerCompat.isAvailable(appContext)
 
     init {
         FileLogger.d(TAG, "BYDAutoPM2p5Device available=$isAvailable")
@@ -24,8 +26,22 @@ class BYDAutoPM2p5Device(context: Context) {
 
     /** 读取车内外 PM2.5 数值：[0]=车内, [1]=车外 */
     fun getPM2p5Value(): IntArray? {
-        if (!isAvailable) return null
-        return BYDReflectUtil.callObjectMethod(mDevice, "getPM2p5Value") as? IntArray
+        mDevice?.let {
+            (BYDReflectUtil.callObjectMethod(it, "getPM2p5Value") as? IntArray)?.let { value -> return value }
+        }
+        val values = BYDAutoManagerCompat.getIntArray(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_PM2P5,
+            listOf("PM2P5_VALUE_IN", "PM2P5_VALUE_OUT"),
+            intArrayOf(BYDAutoManagerCompat.PM2P5_VALUE_IN, BYDAutoManagerCompat.PM2P5_VALUE_OUT)
+        ) ?: return null
+        if (values.size < 2 ||
+            BYDAutoManagerCompat.isSdkErrorCode(values[0]) ||
+            BYDAutoManagerCompat.isSdkErrorCode(values[1])
+        ) {
+            return null
+        }
+        return values
     }
 
     /** 读取车内外 PM2.5 等级：[0]=车内, [1]=车外 */
@@ -48,8 +64,11 @@ class BYDAutoPM2p5Device(context: Context) {
 
     /** 读取 PM2.5 在线状态 */
     fun getPM2p5OnlineState(): Int {
-        if (!isAvailable) return -1
-        return BYDReflectUtil.callIntMethod(mDevice, "getPM2p5OnlineState")
+        mDevice?.let {
+            val result = BYDReflectUtil.callIntMethod(it, "getPM2p5OnlineState")
+            if (result >= 0) return result
+        }
+        return BYDAutoManagerCompat.getInt(appContext, BYDAutoManagerCompat.DEVICE_PM2P5, "PM2P5_ONLINE_STATE", BYDAutoManagerCompat.PM2P5_ONLINE_STATE)
     }
 
     /** 主动触发一次 PM2.5 状态同步 */
