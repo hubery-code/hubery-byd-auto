@@ -17,7 +17,13 @@ enum class VoiceProvider(val id: String, val label: String) {
     val isWebSocketRealtime: Boolean
         get() = this == STEPFUN || this == GLM || this == BAIDU
 
+    val isVisibleInUi: Boolean
+        get() = this != BAIDU
+
     companion object {
+        val visibleEntries: List<VoiceProvider>
+            get() = entries.filter { it.isVisibleInUi }
+
         fun fromId(raw: String?): VoiceProvider =
             entries.firstOrNull { it.id == raw?.trim()?.lowercase() } ?: DOUBAO
     }

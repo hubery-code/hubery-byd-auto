@@ -61,6 +61,11 @@ class RealtimeProvidersProtocolTest {
         assertTrue(VoiceProvider.STEPFUN.isWebSocketRealtime)
         assertTrue(VoiceProvider.GLM.isWebSocketRealtime)
         assertTrue(VoiceProvider.BAIDU.isWebSocketRealtime)
+        assertEquals(
+            listOf(VoiceProvider.DOUBAO, VoiceProvider.STEPFUN, VoiceProvider.QWEN, VoiceProvider.GLM),
+            VoiceProvider.visibleEntries
+        )
+        assertFalse(VoiceProvider.BAIDU.isVisibleInUi)
     }
 
     @Test

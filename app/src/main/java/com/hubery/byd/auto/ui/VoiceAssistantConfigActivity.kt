@@ -166,11 +166,11 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun setupSpinners() {
-        spProvider.adapter = createCockpitSpinnerAdapter(VoiceProvider.entries.map { it.label })
+        spProvider.adapter = createCockpitSpinnerAdapter(VoiceProvider.visibleEntries.map { it.label })
         spProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (ignoreProviderCallback) return
-                val provider = VoiceProvider.entries.getOrNull(position) ?: return
+                val provider = VoiceProvider.visibleEntries.getOrNull(position) ?: return
                 loadConfigToUi(VoiceAssistantConfigStore.load(this@VoiceAssistantConfigActivity).copy(provider = provider))
                 refreshStatuses()
             }
@@ -215,9 +215,9 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun loadConfigToUi(config: VoiceAssistantConfig) {
-        val provider = config.provider
+        val provider = if (config.provider.isVisibleInUi) config.provider else VoiceProvider.DOUBAO
         ignoreProviderCallback = true
-        spProvider.setSelection(provider.ordinal)
+        spProvider.setSelection(VoiceProvider.visibleEntries.indexOf(provider).coerceAtLeast(0))
         ignoreProviderCallback = false
 
         val hasPreset = provider != VoiceProvider.DOUBAO
@@ -408,7 +408,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     }
 
     private fun selectedProvider(): VoiceProvider {
-        return VoiceProvider.entries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
+        return VoiceProvider.visibleEntries.getOrNull(spProvider.selectedItemPosition) ?: VoiceProvider.DOUBAO
     }
 
     private fun selectedRealtimePreset(provider: VoiceProvider): PresetDescriptor {
