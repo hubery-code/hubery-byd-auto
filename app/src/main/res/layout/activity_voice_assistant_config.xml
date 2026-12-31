@@ -292,6 +292,7 @@
                                     android:layout_weight="1"
                                     android:background="@drawable/bg_cockpit_inset_box"
                                     android:hint="请输入新版控制台 API Key"
+                                    android:imeOptions="flagNoExtractUi|flagForceAscii"
                                     android:inputType="textPassword"
                                     android:paddingStart="10dp"
                                     android:paddingEnd="10dp"
@@ -317,11 +318,43 @@
                                     android:textStyle="bold" />
                             </LinearLayout>
 
+                            <LinearLayout
+                                android:id="@+id/row_qwen_workspace"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="百炼业务空间 ID（WorkspaceId 或完整域名）"
+                                    android:textColor="@color/cockpit_text_secondary"
+                                    android:textSize="11.5sp" />
+
+                                <EditText
+                                    android:id="@+id/et_qwen_workspace"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="40dp"
+                                    android:layout_marginTop="4dp"
+                                    android:background="@drawable/bg_cockpit_inset_box"
+                                    android:hint="例如 ws-xxxx（Token Plan 填 token-plan）"
+                                    android:imeOptions="flagNoExtractUi|flagForceAscii"
+                                    android:inputType="textVisiblePassword|textNoSuggestions"
+                                    android:paddingStart="10dp"
+                                    android:paddingEnd="10dp"
+                                    android:singleLine="true"
+                                    android:textColor="@color/cockpit_text_primary"
+                                    android:textColorHint="@color/cockpit_text_muted"
+                                    android:textSize="12.5sp" />
+                            </LinearLayout>
+
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
-                                android:text="音色预设（也可直接修改下方音色 ID）"
+                                android:text="音色"
                                 android:textColor="@color/cockpit_text_secondary"
                                 android:textSize="11.5sp" />
 
@@ -342,41 +375,20 @@
                                 android:layout_marginTop="6dp"
                                 android:background="@drawable/bg_cockpit_inset_box"
                                 android:hint="zh_female_vv_jupiter_bigtts"
+                                android:imeOptions="flagNoExtractUi|flagForceAscii"
+                                android:inputType="textVisiblePassword|textNoSuggestions"
                                 android:paddingStart="10dp"
                                 android:paddingEnd="10dp"
                                 android:singleLine="true"
                                 android:textColor="@color/cockpit_text_primary"
                                 android:textColorHint="@color/cockpit_text_muted"
-                                android:textSize="12.5sp" />
+                                android:textSize="12.5sp"
+                                android:visibility="gone" />
 
                             <LinearLayout
-                                android:id="@+id/row_voice_quic"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="使用 QUIC Frontier 通道（可选，默认走稳定 WebSocket）"
-                                    android:textColor="@color/cockpit_text_primary"
-                                    android:textSize="12.5sp" />
-
-                                <com.google.android.material.switchmaterial.SwitchMaterial
-                                    android:id="@+id/switch_voice_quic"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    app:thumbTint="@color/cockpit_switch_thumb"
-                                    app:trackTint="@color/cockpit_switch_track" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
@@ -442,54 +454,130 @@
                                     android:textStyle="bold" />
                             </FrameLayout>
 
+                            <TextView
+                                android:id="@+id/btn_voice_toggle_advanced"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="4dp"
+                                android:text="高级连接设置（模型 / 地址） ▸"
+                                android:textColor="@color/cockpit_blue_text"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
                             <LinearLayout
+                                android:id="@+id/section_voice_advanced"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
-                                android:orientation="horizontal">
+                                android:orientation="vertical"
+                                android:visibility="gone">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="模型 ID"
+                                    android:textColor="@color/cockpit_text_secondary"
+                                    android:textSize="11.5sp" />
 
                                 <EditText
                                     android:id="@+id/et_voice_model"
-                                    android:layout_width="180dp"
+                                    android:layout_width="match_parent"
                                     android:layout_height="38dp"
+                                    android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_cockpit_inset_box"
                                     android:hint="1.2.6.1"
+                                    android:imeOptions="flagNoExtractUi|flagForceAscii"
+                                    android:inputType="textVisiblePassword|textNoSuggestions"
                                     android:paddingStart="10dp"
                                     android:paddingEnd="10dp"
                                     android:singleLine="true"
                                     android:textColor="@color/cockpit_text_primary"
                                     android:textColorHint="@color/cockpit_text_muted"
                                     android:textSize="12sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/row_voice_address"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="服务地址"
+                                        android:textColor="@color/cockpit_text_secondary"
+                                        android:textSize="11.5sp" />
+
+                                    <EditText
+                                        android:id="@+id/et_voice_address"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="38dp"
+                                        android:layout_marginTop="4dp"
+                                        android:background="@drawable/bg_cockpit_inset_box"
+                                        android:hint="wss://openspeech.bytedance.com"
+                                        android:imeOptions="flagNoExtractUi|flagForceAscii"
+                                        android:inputType="textVisiblePassword|textNoSuggestions"
+                                        android:paddingStart="10dp"
+                                        android:paddingEnd="10dp"
+                                        android:singleLine="true"
+                                        android:textColor="@color/cockpit_text_primary"
+                                        android:textColorHint="@color/cockpit_text_muted"
+                                        android:textSize="12sp" />
+                                </LinearLayout>
+
+                                <LinearLayout
+                                    android:id="@+id/row_voice_quic"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="10dp"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:text="使用 QUIC Frontier 通道（可选，默认走稳定 WebSocket）"
+                                        android:textColor="@color/cockpit_text_primary"
+                                        android:textSize="12.5sp" />
+
+                                    <com.google.android.material.switchmaterial.SwitchMaterial
+                                        android:id="@+id/switch_voice_quic"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        app:thumbTint="@color/cockpit_switch_thumb"
+                                        app:trackTint="@color/cockpit_switch_track" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/tv_voice_frontier_label"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:text="Frontier 地址"
+                                    android:textColor="@color/cockpit_text_secondary"
+                                    android:textSize="11.5sp" />
 
                                 <EditText
-                                    android:id="@+id/et_voice_address"
-                                    android:layout_width="0dp"
+                                    android:id="@+id/et_voice_frontier_url"
+                                    android:layout_width="match_parent"
                                     android:layout_height="38dp"
-                                    android:layout_marginStart="6dp"
-                                    android:layout_weight="1"
+                                    android:layout_marginTop="4dp"
                                     android:background="@drawable/bg_cockpit_inset_box"
-                                    android:hint="wss://openspeech.bytedance.com"
+                                    android:hint="wss://frontier.voice.cn-beijing.volces.com/api/v3/duplex/realtime/dialogue"
+                                    android:imeOptions="flagNoExtractUi|flagForceAscii"
+                                    android:inputType="textVisiblePassword|textNoSuggestions"
                                     android:paddingStart="10dp"
                                     android:paddingEnd="10dp"
                                     android:singleLine="true"
                                     android:textColor="@color/cockpit_text_primary"
                                     android:textColorHint="@color/cockpit_text_muted"
-                                    android:textSize="12sp" />
+                                    android:textSize="11.5sp" />
                             </LinearLayout>
-
-                            <EditText
-                                android:id="@+id/et_voice_frontier_url"
-                                android:layout_width="match_parent"
-                                android:layout_height="38dp"
-                                android:layout_marginTop="6dp"
-                                android:background="@drawable/bg_cockpit_inset_box"
-                                android:hint="wss://frontier.voice.cn-beijing.volces.com/api/v3/duplex/realtime/dialogue"
-                                android:paddingStart="10dp"
-                                android:paddingEnd="10dp"
-                                android:singleLine="true"
-                                android:textColor="@color/cockpit_text_primary"
-                                android:textColorHint="@color/cockpit_text_muted"
-                                android:textSize="11.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 

@@ -15,12 +15,13 @@ internal object VoiceErrorFormatter {
     private data class ParsedError(
         val code: String,
         val message: String,
-        val jsonLike: Boolean
+        val jsonLike: Boolean,
+        val rawCode: String = ""
     )
 
     fun format(code: String?, message: String?): String {
         val parsed = parse(code, message)
-        val lower = "${parsed.code}\n${parsed.message}".lowercase()
+        val lower = "${parsed.rawCode}\n${parsed.code}\n${parsed.message}".lowercase()
         return when {
             lower.contains("invalid_speaker") ||
                 lower.contains("invalid speaker") ||
@@ -35,17 +36,16 @@ internal object VoiceErrorFormatter {
             parsed.code == "-525" || lower.contains("-525") ||
                 lower.contains("stream_server_error") || parsed.code == "2009" ->
                 CONNECTION_ERROR
-            isAuthFailure(parsed.code, lower) ->
+            isAuthFailure(parsed.code, lower) || isAuthFailure(parsed.rawCode, lower) ->
                 AUTH_ERROR
             lower.contains("quota") || lower.contains("insufficient_quota") ||
                 lower.contains("credit") || lower.contains("balance") ||
-                lower.contains("rate limit") || parsed.code == "429" ->
+                lower.contains("rate limit") || parsed.code == "429" || parsed.rawCode == "429" ->
                 QUOTA_ERROR
             lower.contains("timeout") || lower.contains("timed out") ->
                 TIMEOUT_ERROR
             isNetworkFailure(lower) ->
                 NETWORK_ERROR
-            parsed.jsonLike -> GENERIC_ERROR
             parsed.code.isNotBlank() && parsed.code != "JSON_PARSE_ERROR" ->
                 "语音服务错误（${parsed.code}），请稍后重试"
             else -> GENERIC_ERROR
@@ -61,18 +61,19 @@ internal object VoiceErrorFormatter {
         }
 
         val jsonStart = parsedMessage.indexOf('{')
-        if (jsonStart < 0) return ParsedError(parsedCode, parsedMessage, jsonLike = false)
+        if (jsonStart < 0) return ParsedError(parsedCode, parsedMessage, jsonLike = false, rawCode = parsedCode)
         val jsonEnd = parsedMessage.lastIndexOf('}')
-        if (jsonEnd < jsonStart) return ParsedError(parsedCode, "", jsonLike = true)
+        if (jsonEnd < jsonStart) return ParsedError(parsedCode, "", jsonLike = true, rawCode = parsedCode)
 
         val jsonText = parsedMessage.substring(jsonStart, jsonEnd + 1)
         val json = runCatching { JSONObject(jsonText) }.getOrNull()
-            ?: return ParsedError(parsedCode, "", jsonLike = true)
+            ?: return ParsedError(parsedCode, "", jsonLike = true, rawCode = parsedCode)
         val extracted = extract(json)
         return ParsedError(
             code = extracted.code.ifBlank { parsedCode },
             message = extracted.message,
-            jsonLike = true
+            jsonLike = true,
+            rawCode = parsedCode
         )
     }
 
@@ -108,7 +109,9 @@ internal object VoiceErrorFormatter {
         return code == "401" || code == "403" ||
             Regex("(?<!\\d)(401|403)(?!\\d)").containsMatchIn(lower) ||
             lower.contains("auth") || lower.contains("api key") ||
-            lower.contains("api_key") || lower.contains("unauthorized")
+            lower.contains("api_key") || lower.contains("api-key") ||
+            lower.contains("apikey") || lower.contains("unauthorized") ||
+            lower.contains("accessdenied") || lower.contains("access_denied")
     }
 
     private fun isNetworkFailure(lower: String): Boolean {

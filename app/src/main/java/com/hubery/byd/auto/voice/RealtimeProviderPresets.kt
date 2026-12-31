@@ -50,7 +50,7 @@ enum class QwenPreset(
         url = "https://token-plan.cn-beijing.maas.aliyuncs.com",
         defaultVoiceId = "longanqian_v3.1",
         voicePresets = QWEN_AUDIO_31_VOICES,
-        hint = "阿里云官方 AOQ SDK（QUIC + Opus + 内置 3A + smart_turn_v2）。地址填百炼业务空间域名（如 https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com，或直接填 WorkspaceId；Token Plan 保持 token-plan 即可）。"
+        hint = "官方 AOQ SDK（QUIC + Opus + 内置 3A + smart_turn_v2），推荐。"
     ),
     AUDIO_31_PLUS(
         id = "qwen_audio_31_plus",
@@ -77,9 +77,7 @@ enum class QwenPreset(
         get() = this == CUSTOM
 
     fun matches(model: String?, url: String?): Boolean {
-        return !isCustom &&
-            this.model == model.orEmpty().trim() &&
-            extractRealtimePresetHost(this.url) == extractRealtimePresetHost(url.orEmpty())
+        return !isCustom && this.model == model.orEmpty().trim()
     }
 
     companion object {

@@ -31,8 +31,12 @@ class QwenAoqProtocolTest {
             QwenPreset.infer("qwen-audio-3.1-realtime-plus", "wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")
         )
         assertEquals(
+            QwenPreset.AUDIO_31_FLASH,
+            QwenPreset.infer("qwen-audio-3.1-realtime-flash", "https://ws-custom123.cn-beijing.maas.aliyuncs.com")
+        )
+        assertEquals(
             QwenPreset.CUSTOM,
-            QwenPreset.infer("qwen-audio-3.1-realtime-flash", "https://llm-custom123.cn-beijing.maas.aliyuncs.com")
+            QwenPreset.infer("qwen-audio-unknown", "https://ws-custom123.cn-beijing.maas.aliyuncs.com")
         )
         assertEquals(QwenPreset.AUDIO_31_PLUS, QwenPreset.fromId("qwen_audio_31_plus"))
     }

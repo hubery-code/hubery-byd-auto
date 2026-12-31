@@ -58,13 +58,19 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private lateinit var etApiKey: EditText
     private lateinit var btnToggleKeyVis: TextView
+    private lateinit var rowQwenWorkspace: View
+    private lateinit var etQwenWorkspace: EditText
     private lateinit var spProvider: Spinner
     private lateinit var tvApiKeyLabel: TextView
     private lateinit var rowStepFunPreset: View
     private lateinit var tvPresetLabel: TextView
     private lateinit var spStepFunPreset: Spinner
     private lateinit var tvStepFunPresetHint: TextView
+    private lateinit var btnToggleAdvanced: TextView
+    private lateinit var sectionAdvanced: View
+    private lateinit var rowVoiceAddress: View
     private lateinit var rowQuic: View
+    private lateinit var tvFrontierLabel: View
     private lateinit var spVoicePreset: Spinner
     private lateinit var etVoiceId: EditText
     private lateinit var switchQuic: SwitchMaterial
@@ -87,6 +93,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     private lateinit var btnTest: MaterialButton
 
     private var keyVisible = false
+    private var advancedExpanded = false
     private var ignorePresetCallback = false
     private var ignoreProviderCallback = false
     private var ignoreRealtimePresetCallback = false
@@ -128,13 +135,19 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
         etApiKey = findViewById(R.id.et_voice_api_key)
         btnToggleKeyVis = findViewById(R.id.btn_voice_toggle_key_vis)
+        rowQwenWorkspace = findViewById(R.id.row_qwen_workspace)
+        etQwenWorkspace = findViewById(R.id.et_qwen_workspace)
         spProvider = findViewById(R.id.sp_voice_provider)
         tvApiKeyLabel = findViewById(R.id.tv_voice_api_key_label)
         rowStepFunPreset = findViewById(R.id.row_stepfun_preset)
         tvPresetLabel = findViewById(R.id.tv_stepfun_preset_label)
         spStepFunPreset = findViewById(R.id.sp_stepfun_preset)
         tvStepFunPresetHint = findViewById(R.id.tv_stepfun_preset_hint)
+        btnToggleAdvanced = findViewById(R.id.btn_voice_toggle_advanced)
+        sectionAdvanced = findViewById(R.id.section_voice_advanced)
+        rowVoiceAddress = findViewById(R.id.row_voice_address)
         rowQuic = findViewById(R.id.row_voice_quic)
+        tvFrontierLabel = findViewById(R.id.tv_voice_frontier_label)
         spVoicePreset = findViewById(R.id.sp_voice_preset)
         etVoiceId = findViewById(R.id.et_voice_id)
         switchQuic = findViewById(R.id.switch_voice_quic)
@@ -192,8 +205,14 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         spVoicePreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (ignorePresetCallback) return
-                val preset = voicePresets().getOrNull(position) ?: return
-                etVoiceId.setText(preset.id)
+                val presets = voicePresets()
+                val preset = presets.getOrNull(position)
+                if (preset != null) {
+                    etVoiceId.setText(preset.id)
+                    etVoiceId.visibility = View.GONE
+                } else {
+                    etVoiceId.visibility = View.VISIBLE
+                }
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -220,10 +239,15 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         spProvider.setSelection(VoiceProvider.visibleEntries.indexOf(provider).coerceAtLeast(0))
         ignoreProviderCallback = false
 
-        val hasPreset = provider != VoiceProvider.DOUBAO
+        val isQwen = provider == VoiceProvider.QWEN
+        val isDoubao = provider == VoiceProvider.DOUBAO
+        val hasPreset = !isDoubao
         rowStepFunPreset.visibility = if (hasPreset) View.VISIBLE else View.GONE
-        rowQuic.visibility = if (hasPreset) View.GONE else View.VISIBLE
-        etFrontierUrl.visibility = if (hasPreset) View.GONE else View.VISIBLE
+        rowQwenWorkspace.visibility = if (isQwen) View.VISIBLE else View.GONE
+        rowVoiceAddress.visibility = if (isQwen) View.GONE else View.VISIBLE
+        rowQuic.visibility = if (isDoubao) View.VISIBLE else View.GONE
+        tvFrontierLabel.visibility = if (isDoubao) View.VISIBLE else View.GONE
+        etFrontierUrl.visibility = if (isDoubao) View.VISIBLE else View.GONE
 
         tvApiKeyLabel.text = apiKeyLabel(provider)
         etApiKey.hint = apiKeyHint(provider)
@@ -247,11 +271,15 @@ class VoiceAssistantConfigActivity : BaseActivity() {
                 VoiceProvider.DOUBAO -> Quad(config.apiKey, config.modelVersion, config.dialogAddress, config.voiceId)
             }
             etApiKey.setText(apiKey)
+            if (isQwen) {
+                etQwenWorkspace.setText(url)
+            }
             etModel.setText(model)
             etModel.hint = defaultModelFor(provider)
             etAddress.setText(url)
             etAddress.hint = defaultUrlFor(provider)
             setVoicePresetList(voiceId, selectedPreset.voicePresets)
+            setAdvancedExpanded(selectedPreset.isCustom)
         } else {
             etApiKey.setText(config.apiKey)
             etModel.setText(config.modelVersion)
@@ -259,6 +287,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             etAddress.setText(config.dialogAddress)
             etAddress.hint = VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
             setVoicePresetList(config.voiceId, VoiceAssistantConfig.VOICE_PRESETS)
+            setAdvancedExpanded(false)
         }
 
         switchQuic.isChecked = config.useQuicTransport
@@ -310,7 +339,11 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
         val apiKey = etApiKey.text.toString().trim()
         val model = etModel.text.toString().trim().ifEmpty { defaultModelFor(provider) }
-        val url = etAddress.text.toString().trim().ifEmpty { defaultUrlFor(provider) }
+        val url = if (provider == VoiceProvider.QWEN) {
+            etQwenWorkspace.text.toString().trim().ifEmpty { defaultUrlFor(provider) }
+        } else {
+            etAddress.text.toString().trim().ifEmpty { defaultUrlFor(provider) }
+        }
         val selectedPreset = selectedRealtimePreset(provider)
         val voiceId = etVoiceId.text.toString().trim().ifEmpty {
             selectedPreset.defaultVoiceId.ifBlank { defaultVoiceIdFor(provider) }
@@ -420,10 +453,28 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         tvStepFunPresetHint.text = preset.hint
         if (!preset.isCustom) {
             etModel.setText(preset.model)
-            etAddress.setText(preset.url)
+            if (selectedProvider() == VoiceProvider.QWEN) {
+                val existing = etQwenWorkspace.text.toString().trim()
+                val targetUrl = existing.ifEmpty { preset.url }
+                etQwenWorkspace.setText(targetUrl)
+                etAddress.setText(targetUrl)
+            } else {
+                etAddress.setText(preset.url)
+            }
             etVoiceId.setText(preset.defaultVoiceId)
         }
         setVoicePresetList(etVoiceId.text.toString().trim(), preset.voicePresets)
+        setAdvancedExpanded(preset.isCustom)
+    }
+
+    private fun setAdvancedExpanded(expanded: Boolean) {
+        advancedExpanded = expanded
+        sectionAdvanced.visibility = if (expanded) View.VISIBLE else View.GONE
+        btnToggleAdvanced.text = if (expanded) {
+            "高级连接设置（模型 / 地址） ▾"
+        } else {
+            "高级连接设置（模型 / 地址） ▸"
+        }
     }
 
     private fun setVoicePresetList(voiceId: String, presets: List<VoicePreset>) {
@@ -431,10 +482,15 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         ignorePresetCallback = true
         val presetIndex = presets.indexOfFirst { it.id == voiceId }
         spVoicePreset.setSelection(if (presetIndex >= 0) presetIndex else presets.size)
+        etVoiceId.visibility = if (presetIndex >= 0) View.GONE else View.VISIBLE
         ignorePresetCallback = false
     }
 
     private fun bindActions() {
+        btnToggleAdvanced.setOnClickListener {
+            setAdvancedExpanded(!advancedExpanded)
+        }
+
         btnToggleKeyVis.setOnClickListener {
             keyVisible = !keyVisible
             etApiKey.inputType = if (keyVisible) {

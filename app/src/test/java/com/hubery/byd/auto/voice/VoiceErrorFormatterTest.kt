@@ -64,4 +64,25 @@ class VoiceErrorFormatterTest {
         assertEquals("语音服务异常，请稍后重试", result)
         assertFalse(result.contains("{"))
     }
+
+    @Test
+    fun `http 401 invalid api key json maps to auth error`() {
+        val result = VoiceErrorFormatter.format(
+            "401",
+            """{"request_id":"r1","code":"InvalidApiKey","message":"Invalid API-key provided."}"""
+        )
+
+        assertEquals("API Key 无效或已过期/额度不足，请检查设置", result)
+    }
+
+    @Test
+    fun `unknown json error code surfaces code without raw json`() {
+        val result = VoiceErrorFormatter.format(
+            "400",
+            """{"code":"ModelNotFound","message":"model not found"}"""
+        )
+
+        assertEquals("语音服务错误（ModelNotFound），请稍后重试", result)
+        assertFalse(result.contains("{"))
+    }
 }
