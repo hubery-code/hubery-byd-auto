@@ -29,14 +29,14 @@ class RealtimeProvidersProtocolTest {
             BaiduPreset.infer("qianfan-realtime-flex-v1", "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime")
         )
         assertEquals(
-            BaiduPreset.PRO_FAR,
-            BaiduPreset.infer("audio-realtime-far", "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime")
+            listOf(BaiduPreset.FLEX_V1, BaiduPreset.CUSTOM),
+            BaiduPreset.entries
         )
         assertEquals(
-            BaiduPreset.LITE_FAR,
-            BaiduPreset.infer("audio-mini-realtime-far", "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime")
+            BaiduPreset.CUSTOM,
+            BaiduPreset.infer("audio-realtime-far", "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime")
         )
-        assertEquals(BaiduPreset.LITE_NEAR, BaiduPreset.fromId("baidu_lite_near"))
+        assertNull(BaiduPreset.fromId("baidu_lite_near"))
     }
 
     @Test
@@ -218,6 +218,17 @@ class RealtimeProvidersProtocolTest {
         assertEquals(12345L, glmResponseCreate.getLong("client_timestamp"))
         assertFalse(glmResponseCreate.has("session"))
         assertEquals("你好", glmResponseCreate.getJSONObject("response").getString("instructions"))
+
+        val baiduResponseCreate = JSONObject(
+            RealtimeWebSocketProtocol.buildResponseCreatePayload(
+                instructions = "你好",
+                provider = VoiceProvider.BAIDU,
+                eventId = "evt-resp-baidu"
+            )
+        )
+        assertFalse(baiduResponseCreate.has("session"))
+        assertFalse(baiduResponseCreate.has("client_timestamp"))
+        assertEquals("你好", baiduResponseCreate.getJSONObject("response").getString("instructions"))
 
         val stepResponseCreate = JSONObject(
             RealtimeWebSocketProtocol.buildResponseCreatePayload(

@@ -185,46 +185,6 @@ enum class BaiduPreset(
         voicePresets = BAIDU_REALTIME_VOICES,
         hint = "百度端到端 Flex 任务版（原生支持 Function Calling），16k 采集 / 16k 播报；支持填千帆 API Key（bce-v3/...）或 access_token（24.xxx）。"
     ),
-    PRO_FAR(
-        id = "baidu_pro_far",
-        label = "百度 Pro 远场版（audio-realtime-far）",
-        shortLabel = "百度 Pro · 远场",
-        model = "audio-realtime-far",
-        url = "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime",
-        defaultVoiceId = "default",
-        voicePresets = BAIDU_REALTIME_VOICES,
-        hint = "Pro 远场版（车载拾音优化），16k 采集 / 16k 播报。"
-    ),
-    PRO_NEAR(
-        id = "baidu_pro_near",
-        label = "百度 Pro 近场版（audio-realtime-near）",
-        shortLabel = "百度 Pro · 近场",
-        model = "audio-realtime-near",
-        url = "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime",
-        defaultVoiceId = "default",
-        voicePresets = BAIDU_REALTIME_VOICES,
-        hint = "Pro 近场版，16k 采集 / 16k 播报。"
-    ),
-    LITE_FAR(
-        id = "baidu_lite_far",
-        label = "百度 Lite 远场版（audio-mini-realtime-far）",
-        shortLabel = "百度 Lite · 远场",
-        model = "audio-mini-realtime-far",
-        url = "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime",
-        defaultVoiceId = "default",
-        voicePresets = BAIDU_REALTIME_VOICES,
-        hint = "Lite 远场高性能版，16k 采集 / 16k 播报。"
-    ),
-    LITE_NEAR(
-        id = "baidu_lite_near",
-        label = "百度 Lite 近场版（audio-mini-realtime-near）",
-        shortLabel = "百度 Lite · 近场",
-        model = "audio-mini-realtime-near",
-        url = "wss://aip.baidubce.com/ws/2.0/speech/v1/realtime",
-        defaultVoiceId = "default",
-        voicePresets = BAIDU_REALTIME_VOICES,
-        hint = "Lite 近场高性能版，16k 采集 / 16k 播报。"
-    ),
     CUSTOM(
         id = "custom",
         label = "自定义百度接入",

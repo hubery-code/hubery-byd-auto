@@ -248,6 +248,15 @@ object RealtimeWebSocketProtocol {
             }
             return root.toString()
         }
+        if (provider == VoiceProvider.BAIDU) {
+            val root = JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_RESPONSE_CREATE)
+            if (!instructions.isNullOrBlank()) {
+                root.put("response", JSONObject().put("instructions", instructions))
+            }
+            return root.toString()
+        }
         return StepFunRealtimeProtocol.buildResponseCreatePayload(instructions, eventId)
     }
 
