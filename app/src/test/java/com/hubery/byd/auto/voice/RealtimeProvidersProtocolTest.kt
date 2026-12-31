@@ -264,6 +264,28 @@ class RealtimeProvidersProtocolTest {
             )
         )
         assertEquals(12345L, glmCancel.getLong("client_timestamp"))
+
+        val glmCommit = JSONObject(
+            RealtimeWebSocketProtocol.buildAudioCommitPayload(
+                provider = VoiceProvider.GLM,
+                eventId = "evt-commit-glm",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals("input_audio_buffer.commit", glmCommit.getString("type"))
+        assertEquals("evt-commit-glm", glmCommit.getString("event_id"))
+        assertEquals(12345L, glmCommit.getLong("client_timestamp"))
+
+        val stepCommit = JSONObject(
+            RealtimeWebSocketProtocol.buildAudioCommitPayload(
+                provider = VoiceProvider.STEPFUN,
+                eventId = "evt-commit-step",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals("input_audio_buffer.commit", stepCommit.getString("type"))
+        assertEquals("evt-commit-step", stepCommit.getString("event_id"))
+        assertFalse(stepCommit.has("client_timestamp"))
     }
 
     @Test
@@ -280,5 +302,49 @@ class RealtimeProvidersProtocolTest {
         assertEquals("qwen-k", cfg.effectiveApiKeyForProvider(VoiceProvider.QWEN))
         assertEquals("glm-k", cfg.effectiveApiKeyForProvider(VoiceProvider.GLM))
         assertEquals("baidu-k", cfg.effectiveApiKeyForProvider(VoiceProvider.BAIDU))
+    }
+
+    @Test
+    fun `shouldRequestPostToolResponse skips redundant stepfun reply after spoken action`() {
+        assertFalse(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.STEPFUN,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.STEPFUN,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_QUERY_STATUS)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.STEPFUN,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = false,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.STEPFUN,
+                initialResponseProducedAudio = false,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.GLM,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
     }
 }

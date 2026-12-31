@@ -35,6 +35,12 @@ object RealtimeWebSocketEngineManager {
     private const val SESSION_UPDATE_FALLBACK_MS = 1_500L
     private const val MAX_WS_QUEUE_BYTES = 1_048_576L
     private const val AMPLITUDE_DISPATCH_INTERVAL_MS = 33L
+    private const val SPEECH_WATCHDOG_CHECK_INTERVAL_MS = 500L
+    private const val SPEECH_WATCHDOG_MIN_DURATION_MS = 2_500L
+    private const val SPEECH_WATCHDOG_SILENCE_MS = 1_800L
+    private const val SPEECH_WATCHDOG_MAX_DURATION_MS = 15_000L
+    private const val MIN_SPEECH_RMS_FLOOR = 0.025f
+    private const val SPEECH_ABOVE_NOISE_FACTOR = 2.2f
 
     fun interface StateListener {
         fun onSnapshotChanged(snapshot: VoiceUiSnapshot)
@@ -77,7 +83,10 @@ object RealtimeWebSocketEngineManager {
     private var userSpeaking = false
     private var responseActive = false
     private var audioActive = false
+    private var responseProducedAudio = false
     private var awaitingPostToolResponse = false
+    private var postToolAllOk = true
+    private val postToolExecutedNames = mutableListOf<String>()
     private val pendingCalls = linkedMapOf<String, VoiceToolCallRequest>()
     private val executedCalls = mutableSetOf<String>()
     private var pendingCloseAfterReply = false
@@ -89,6 +98,42 @@ object RealtimeWebSocketEngineManager {
     private var assistantDraftBuffer = StringBuilder()
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+
+    @Volatile
+    private var speechStartedAtMs = 0L
+
+    @Volatile
+    private var lastUplinkSpeechAtMs = 0L
+
+    @Volatile
+    private var uplinkNoiseFloorRms = 0.01f
+
+    private val speechWatchdogRunnable = object : Runnable {
+        override fun run() {
+            val token = sessionToken.get()
+            if (!isTokenActive(token) || !userSpeaking) return
+            val started = speechStartedAtMs
+            if (started <= 0L) return
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - started
+            val silentMs = now - lastUplinkSpeechAtMs
+            if ((elapsed >= SPEECH_WATCHDOG_MIN_DURATION_MS && silentMs >= SPEECH_WATCHDOG_SILENCE_MS) ||
+                elapsed >= SPEECH_WATCHDOG_MAX_DURATION_MS
+            ) {
+                FileLogger.w(
+                    TAG,
+                    "$activeLabel speech.stopped watchdog fired elapsed=${elapsed}ms silent=${silentMs}ms, sending input_audio_buffer.commit"
+                )
+                userSpeaking = false
+                speechStartedAtMs = 0L
+                val provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                webSocket?.send(RealtimeWebSocketProtocol.buildAudioCommitPayload(provider))
+                resetIdleTimer()
+            } else {
+                workerHandler.postDelayed(this, SPEECH_WATCHDOG_CHECK_INTERVAL_MS)
+            }
+        }
+    }
 
     private val idleTimeoutRunnable = Runnable {
         val token = sessionToken.get()
@@ -211,7 +256,10 @@ object RealtimeWebSocketEngineManager {
         userSpeaking = false
         responseActive = false
         audioActive = false
+        responseProducedAudio = false
         awaitingPostToolResponse = false
+        postToolAllOk = true
+        postToolExecutedNames.clear()
         pendingCalls.clear()
         executedCalls.clear()
         pendingCloseAfterReply = false
@@ -310,6 +358,7 @@ object RealtimeWebSocketEngineManager {
         if (RealtimeWebSocketProtocol.isAudioDeltaEvent(json)) {
             val audio = RealtimeWebSocketProtocol.extractAudioDeltaBytes(json)
             if (audio != null && audio.isNotEmpty()) {
+                responseProducedAudio = true
                 if (!audioActive) {
                     audioActive = true
                     updateSnapshot { it.copy(state = VoiceSessionState.SPEAKING) }
@@ -327,7 +376,10 @@ object RealtimeWebSocketEngineManager {
                 sendSessionUpdateIfNeeded(token)
             }
             is StepFunDownlinkEvent.SessionUpdated -> {
-                FileLogger.i(TAG, "$label session.updated id=${event.sessionId}")
+                val updatedSession = json.optJSONObject("session")
+                val toolsCount = updatedSession?.optJSONArray("tools")?.length() ?: -1
+                val vadType = updatedSession?.optJSONObject("turn_detection")?.optString("type").orEmpty()
+                FileLogger.i(TAG, "$label session.updated id=${event.sessionId} tools=$toolsCount vad=$vadType")
                 if (!audioIoStarted) startAudioIfNeeded(token)
                 updateSnapshot {
                     it.copy(
@@ -342,21 +394,45 @@ object RealtimeWebSocketEngineManager {
             StepFunDownlinkEvent.SpeechStarted -> {
                 logAecMetricsIfAvailable("barge_in")
                 FileLogger.i(TAG, "$label speech.started")
+                if (responseActive) {
+                    FileLogger.i(TAG, "$label sending response.cancel on barge-in")
+                    webSocket?.send(
+                        RealtimeWebSocketProtocol.buildResponseCancelPayload(
+                            provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                        )
+                    )
+                }
                 userSpeaking = true
+                val nowMs = SystemClock.elapsedRealtime()
+                speechStartedAtMs = nowMs
+                lastUplinkSpeechAtMs = nowMs
+                workerHandler.removeCallbacks(speechWatchdogRunnable)
+                workerHandler.postDelayed(speechWatchdogRunnable, SPEECH_WATCHDOG_CHECK_INTERVAL_MS)
                 audioIo?.clearPlayback()
                 audioActive = false
+                responseProducedAudio = false
                 responseActive = false
                 awaitingPostToolResponse = false
+                postToolAllOk = true
+                postToolExecutedNames.clear()
                 updateSnapshot { it.copy(state = VoiceSessionState.LISTENING) }
                 resetIdleTimer()
             }
             StepFunDownlinkEvent.SpeechStopped -> {
                 FileLogger.i(TAG, "$label speech.stopped")
                 userSpeaking = false
+                cancelSpeechWatchdog()
+                resetIdleTimer()
+            }
+            StepFunDownlinkEvent.SpeechCleared -> {
+                FileLogger.i(TAG, "$label speech.cleared")
+                userSpeaking = false
+                cancelSpeechWatchdog()
                 resetIdleTimer()
             }
             is StepFunDownlinkEvent.AsrCompleted -> {
                 FileLogger.i(TAG, "$label ASR completed chars=${event.transcript.length}")
+                cancelSpeechWatchdog()
                 if (event.transcript.isNotBlank()) {
                     updateSnapshot { it.copy(userText = event.transcript) }
                 }
@@ -388,12 +464,15 @@ object RealtimeWebSocketEngineManager {
                 }
             }
             is StepFunDownlinkEvent.ResponseStarted -> {
+                cancelSpeechWatchdog()
+                responseProducedAudio = false
                 responseActive = true
                 resetIdleTimer()
             }
             is StepFunDownlinkEvent.FunctionCallsRequested -> handleFunctionCalls(token, event.items)
             is StepFunDownlinkEvent.ResponseDone -> {
                 FileLogger.i(TAG, "$label response.done status=${event.status} calls=${event.calls.size}")
+                cancelSpeechWatchdog()
                 responseActive = false
                 if (event.status == "failed" && event.calls.isEmpty()) {
                     FileLogger.e(
@@ -442,7 +521,11 @@ object RealtimeWebSocketEngineManager {
                     )
                 }
             }
-            is StepFunDownlinkEvent.Unknown -> Unit
+            is StepFunDownlinkEvent.Unknown -> {
+                if (event.type.isNotBlank() && !event.type.endsWith(".delta")) {
+                    FileLogger.i(TAG, "$label downlink event type=${event.type}")
+                }
+            }
         }
     }
 
@@ -454,11 +537,28 @@ object RealtimeWebSocketEngineManager {
             config = audioConfig,
             onFrame = { frame ->
                 if (!isTokenActive(token)) return@PcmAudioIo
+                val rms = PcmAudioIo.computeRmsAmplitude(frame)
+                if (userSpeaking) {
+                    val speechThreshold = maxOf(MIN_SPEECH_RMS_FLOOR, uplinkNoiseFloorRms * SPEECH_ABOVE_NOISE_FACTOR)
+                    if (rms >= speechThreshold) {
+                        lastUplinkSpeechAtMs = SystemClock.elapsedRealtime()
+                    }
+                } else if (!audioActive) {
+                    uplinkNoiseFloorRms = (uplinkNoiseFloorRms * 0.95f + rms * 0.05f).coerceIn(0.002f, 0.15f)
+                }
                 val socket = webSocket ?: return@PcmAudioIo
                 if (socket.queueSize() > MAX_WS_QUEUE_BYTES) return@PcmAudioIo
                 socket.send(RealtimeWebSocketProtocol.buildAudioAppendPayload(frame, provider = provider))
             },
-            onAmplitude = { dispatchAmplitudeLevel(it) }
+            onAmplitude = { dispatchAmplitudeLevel(it) },
+            onAecMetrics = { metrics, converged ->
+                FileLogger.i(
+                    TAG,
+                    "$activeLabel AEC3 metrics reason=playback erl=${"%.1f".format(metrics.echoReturnLossDb)}dB " +
+                        "erle=${"%.1f".format(metrics.echoReturnLossEnhancementDb)}dB " +
+                        "delayMs=${metrics.delayMs} converged=$converged"
+                )
+            }
         )
         runCatching { io.start() }.onSuccess {
             audioIo = io
@@ -466,7 +566,7 @@ object RealtimeWebSocketEngineManager {
             FileLogger.i(
                 TAG,
                 "$activeLabel PCM audio IO started rate=${audioConfig.captureSampleRate}/${audioConfig.playbackSampleRate} " +
-                    "softwareAec=${io.isUsingSoftwareAec} mode=${PcmAudioIo.aecModeLabel()}"
+                    "source=${io.audioSourceLabel} softwareAec=${io.isUsingSoftwareAec} mode=${PcmAudioIo.aecModeLabel()}"
             )
         }.onFailure { error ->
             handleEngineErrorOnWorker(token, "麦克风启动失败：${error.message}")
@@ -474,12 +574,19 @@ object RealtimeWebSocketEngineManager {
     }
 
     private fun logAecMetricsIfAvailable(reason: String) {
-        val metrics = audioIo?.getAecMetrics() ?: return
+        val io = audioIo ?: return
+        val metrics = io.getAecMetrics() ?: return
         FileLogger.i(
             TAG,
             "$activeLabel AEC3 metrics reason=$reason erl=${"%.1f".format(metrics.echoReturnLossDb)}dB " +
-                "erle=${"%.1f".format(metrics.echoReturnLossEnhancementDb)}dB delayMs=${metrics.delayMs}"
+                "erle=${"%.1f".format(metrics.echoReturnLossEnhancementDb)}dB " +
+                "delayMs=${metrics.delayMs} converged=${io.isSoftwareAecConverged}"
         )
+    }
+
+    private fun cancelSpeechWatchdog() {
+        workerHandler.removeCallbacks(speechWatchdogRunnable)
+        speechStartedAtMs = 0L
     }
 
     private fun maybeSendGreeting() {
@@ -565,7 +672,10 @@ object RealtimeWebSocketEngineManager {
                     workerHandler.postDelayed(fallbackPostReplyRunnable, END_SESSION_FALLBACK_MS)
                 }
                 awaitingPostToolResponse = true
+                postToolAllOk = postToolAllOk && allOk
+                postToolExecutedNames.addAll(freshCalls.map { it.name })
                 maybeStartPostToolResponse(token)
+                finishResponseIfReady(token)
             }
         }
     }
@@ -603,12 +713,28 @@ object RealtimeWebSocketEngineManager {
     private fun maybeStartPostToolResponse(token: Int) {
         if (token != sessionToken.get()) return
         if (!awaitingPostToolResponse || responseActive || audioActive || userSpeaking || pendingCalls.isNotEmpty()) return
+        val provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+        val needFollowup = RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+            provider = provider,
+            initialResponseProducedAudio = responseProducedAudio,
+            allCallsSucceeded = postToolAllOk,
+            executedToolNames = postToolExecutedNames
+        )
         awaitingPostToolResponse = false
+        postToolAllOk = true
+        postToolExecutedNames.clear()
+        if (!needFollowup) {
+            FileLogger.i(
+                TAG,
+                "$activeLabel skipping redundant post-tool response.create (initial response already spoke)"
+            )
+            return
+        }
         responseActive = true
         FileLogger.i(TAG, "$activeLabel sending post-tool response.create")
         webSocket?.send(
             RealtimeWebSocketProtocol.buildResponseCreatePayload(
-                provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                provider = provider
             )
         )
     }
@@ -658,6 +784,8 @@ object RealtimeWebSocketEngineManager {
         postReplyScheduled = false
         sessionUpdateSent = false
         userSpeaking = false
+        cancelSpeechWatchdog()
+        uplinkNoiseFloorRms = 0.01f
         runCatching { webSocket?.close(1000, "client_stop") }
         webSocket = null
         logAecMetricsIfAvailable("session_end")
@@ -667,7 +795,10 @@ object RealtimeWebSocketEngineManager {
         abandonAudioFocus()
         responseActive = false
         audioActive = false
+        responseProducedAudio = false
         awaitingPostToolResponse = false
+        postToolAllOk = true
+        postToolExecutedNames.clear()
         pendingCalls.clear()
         pendingCloseAfterReply = false
         pendingPostCloseActions.clear()

@@ -250,6 +250,90 @@ class RealtimeAudioProcessorTest {
     }
 
     @Test
+    fun `isSoftwareAecConverged requires valid ERL and minimum ERLE`() {
+        assertFalse(PcmAudioIo.isSoftwareAecConverged(null))
+        assertFalse(PcmAudioIo.isSoftwareAecConverged(Aec3Metrics(-30.0, 0.2, 0)))
+        assertFalse(PcmAudioIo.isSoftwareAecConverged(Aec3Metrics(-30.0, 8.0, 120)))
+        assertFalse(PcmAudioIo.isSoftwareAecConverged(Aec3Metrics(-12.0, 2.9, 120)))
+        assertTrue(PcmAudioIo.isSoftwareAecConverged(Aec3Metrics(-12.0, 3.0, 120)))
+        assertTrue(PcmAudioIo.isSoftwareAecConverged(Aec3Metrics(6.5, 14.2, 120)))
+    }
+
+    @Test
+    fun `shouldGateCaptureWithConvergence protects against unconverged echo while allowing barge in`() {
+        // Idle playback -> never gated when software AEC active.
+        assertFalse(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = true,
+                softwareAecConverged = false,
+                playbackActive = false,
+                playbackGated = false,
+                queueEmpty = true,
+                nowElapsedMs = 2000L,
+                holdoffUntilMs = 1000L,
+                captureRms = 0.01f,
+                renderRms = 0f
+            )
+        )
+        // Converged AEC3 during playback -> full duplex open.
+        assertFalse(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = true,
+                softwareAecConverged = true,
+                playbackActive = true,
+                playbackGated = true,
+                queueEmpty = false,
+                nowElapsedMs = 100L,
+                holdoffUntilMs = 5000L,
+                captureRms = 0.01f,
+                renderRms = 0.2f
+            )
+        )
+        // Unconverged AEC3 during playback with echo-level capture -> suppressed.
+        assertTrue(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = true,
+                softwareAecConverged = false,
+                playbackActive = true,
+                playbackGated = true,
+                queueEmpty = false,
+                nowElapsedMs = 100L,
+                holdoffUntilMs = 5000L,
+                captureRms = 0.05f,
+                renderRms = 0.2f
+            )
+        )
+        // Unconverged AEC3 during playback with strong near-end barge-in -> allowed.
+        assertFalse(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = true,
+                softwareAecConverged = false,
+                playbackActive = true,
+                playbackGated = true,
+                queueEmpty = false,
+                nowElapsedMs = 100L,
+                holdoffUntilMs = 5000L,
+                captureRms = 0.22f,
+                renderRms = 0.2f
+            )
+        )
+        // Fallback non-software AEC obeys standard half-duplex gate.
+        assertTrue(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = false,
+                softwareAecConverged = true,
+                playbackActive = false,
+                playbackGated = true,
+                queueEmpty = true,
+                nowElapsedMs = 2000L,
+                holdoffUntilMs = 1000L,
+                captureRms = 0.5f,
+                renderRms = 0.1f
+            )
+        )
+    }
+
+    @Test
     fun `WebRtcAec3Native isAvailable fails safely on JVM`() {
         assertFalse(WebRtcAec3Native.isAvailable())
         assertNotNull(WebRtcAec3Native.loadError())

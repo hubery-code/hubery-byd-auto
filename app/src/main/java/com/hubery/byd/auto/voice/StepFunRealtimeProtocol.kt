@@ -10,6 +10,7 @@ sealed class StepFunDownlinkEvent {
     data class SessionUpdated(val sessionId: String) : StepFunDownlinkEvent()
     data object SpeechStarted : StepFunDownlinkEvent()
     data object SpeechStopped : StepFunDownlinkEvent()
+    data object SpeechCleared : StepFunDownlinkEvent()
     data class AsrCompleted(val transcript: String, val itemId: String) : StepFunDownlinkEvent()
     data class AssistantTextDelta(val delta: String, val responseId: String) : StepFunDownlinkEvent()
     data class AssistantTextDone(val text: String, val responseId: String) : StepFunDownlinkEvent()
@@ -30,6 +31,7 @@ sealed class StepFunDownlinkEvent {
 object StepFunRealtimeProtocol {
     const val TYPE_SESSION_UPDATE = "session.update"
     const val TYPE_AUDIO_APPEND = "input_audio_buffer.append"
+    const val TYPE_AUDIO_COMMIT = "input_audio_buffer.commit"
     const val TYPE_CONVERSATION_ITEM_CREATE = "conversation.item.create"
     const val TYPE_RESPONSE_CREATE = "response.create"
     const val TYPE_RESPONSE_CANCEL = "response.cancel"
@@ -38,6 +40,8 @@ object StepFunRealtimeProtocol {
     const val TYPE_SESSION_UPDATED = "session.updated"
     const val TYPE_SPEECH_STARTED = "input_audio_buffer.speech_started"
     const val TYPE_SPEECH_STOPPED = "input_audio_buffer.speech_stopped"
+    const val TYPE_INPUT_AUDIO_CLEARED = "input_audio_buffer.cleared"
+    const val TYPE_SPEECH_BACKCHANNEL = "input_audio_buffer.speech_backchannel"
     const val TYPE_ASR_COMPLETED = "conversation.item.input_audio_transcription.completed"
     const val TYPE_AUDIO_TRANSCRIPT_DELTA = "response.audio_transcript.delta"
     const val TYPE_AUDIO_TRANSCRIPT_DONE = "response.audio_transcript.done"
@@ -88,6 +92,7 @@ object StepFunRealtimeProtocol {
             )
         if (tools != null && tools.length() > 0) {
             session.put("tools", tools)
+            session.put("tool_choice", "auto")
         }
         return JSONObject()
             .put("event_id", eventId)
@@ -104,6 +109,15 @@ object StepFunRealtimeProtocol {
             .put("event_id", eventId)
             .put("type", TYPE_AUDIO_APPEND)
             .put("audio", Base64.getEncoder().encodeToString(audio))
+            .toString()
+    }
+
+    fun buildAudioCommitPayload(
+        eventId: String = "event_commit_${UUID.randomUUID()}"
+    ): String {
+        return JSONObject()
+            .put("event_id", eventId)
+            .put("type", TYPE_AUDIO_COMMIT)
             .toString()
     }
 
@@ -156,6 +170,8 @@ object StepFunRealtimeProtocol {
                 }
                 TYPE_SPEECH_STARTED -> StepFunDownlinkEvent.SpeechStarted
                 TYPE_SPEECH_STOPPED -> StepFunDownlinkEvent.SpeechStopped
+                TYPE_INPUT_AUDIO_CLEARED,
+                TYPE_SPEECH_BACKCHANNEL -> StepFunDownlinkEvent.SpeechCleared
                 TYPE_ASR_COMPLETED -> StepFunDownlinkEvent.AsrCompleted(
                     transcript = json.optString("transcript"),
                     itemId = json.optString("item_id")

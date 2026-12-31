@@ -12,7 +12,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.SystemClock
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
@@ -24,12 +24,16 @@ internal class PcmAudioIo(
     private val onAmplitude: (Float) -> Unit,
     private val processorFactory: (RealtimeAudioConfig) -> RealtimeAudioProcessor? = {
         RealtimeAudioProcessor.createWebRtcOrNull(it)
-    }
+    },
+    private val onAecMetrics: ((Aec3Metrics, Boolean) -> Unit)? = null
 ) {
-    private val playbackQueue = LinkedBlockingQueue<ByteArray>(2000)
+    private class QueuedAudio(val generation: Int, val bytes: ByteArray)
+
+    private val playbackQueue = LinkedBlockingQueue<QueuedAudio>(2000)
     private val playbackLock = Object()
     private val playbackGeneration = AtomicInteger(0)
     private val playbackFramesWritten = AtomicLong(0L)
+    private val flushRequested = AtomicBoolean(false)
 
     @Volatile
     private var running = false
@@ -46,8 +50,26 @@ internal class PcmAudioIo(
     @Volatile
     private var usingSoftwareAec = false
 
+    @Volatile
+    private var softwareAecConverged = false
+
+    @Volatile
+    private var lastRenderRms = 0f
+
+    @Volatile
+    private var lastSpeechRenderElapsedMs = 0L
+
+    @Volatile
+    private var activeAudioSourceLabel = "unknown"
+
     val isUsingSoftwareAec: Boolean
         get() = usingSoftwareAec
+
+    val isSoftwareAecConverged: Boolean
+        get() = softwareAecConverged
+
+    val audioSourceLabel: String
+        get() = activeAudioSourceLabel
 
     private var processor: RealtimeAudioProcessor? = null
     private var audioRecord: AudioRecord? = null
@@ -68,7 +90,7 @@ internal class PcmAudioIo(
 
         val captureSliceSize = config.capture10msFrameBytes
         val uplinkFrameSize = config.uplinkFrameBytes
-        val playbackChunkSize = config.playbackChunkBytes
+        val playbackFrameSize = config.playback10msFrameBytes
 
         var recorder: AudioRecord? = null
         var player: AudioTrack? = null
@@ -79,7 +101,7 @@ internal class PcmAudioIo(
                 AudioFormat.ENCODING_PCM_16BIT
             )
             val recordBufferSize = maxOf(minRecordBuffer, captureSliceSize * 4)
-            recorder = createRecorder(config.captureSampleRate, recordBufferSize)
+            recorder = createRecorder(config.captureSampleRate, recordBufferSize, softwareAecActive)
 
             val minTrackBuffer = AudioTrack.getMinBufferSize(
                 config.playbackSampleRate,
@@ -100,12 +122,16 @@ internal class PcmAudioIo(
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(maxOf(playbackChunkSize * 4, minTrackBuffer))
+                .setBufferSizeInBytes(maxOf(playbackFrameSize * 4, minTrackBuffer))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
             processor = activeProcessor
             usingSoftwareAec = softwareAecActive
+            softwareAecConverged = false
+            lastRenderRms = 0f
+            lastSpeechRenderElapsedMs = 0L
+            flushRequested.set(false)
             audioRecord = recorder
             audioTrack = player
             playbackFramesWritten.set(0L)
@@ -124,7 +150,7 @@ internal class PcmAudioIo(
                 "RealtimePcmRecorder"
             ).apply { start() }
             playbackThread = Thread(
-                { playbackLoop(playbackChunkSize) },
+                { playbackLoop(playbackFrameSize) },
                 "RealtimePcmPlayer"
             ).apply { start() }
         } catch (error: Throwable) {
@@ -137,6 +163,8 @@ internal class PcmAudioIo(
             audioTrack = null
             processor = null
             usingSoftwareAec = false
+            softwareAecConverged = false
+            activeAudioSourceLabel = "unknown"
             throw error
         }
     }
@@ -164,7 +192,7 @@ internal class PcmAudioIo(
             echoHoldoffUntilElapsedMs,
             SystemClock.elapsedRealtime() + tailMs
         )
-        playbackQueue.offer(data)
+        playbackQueue.offer(QueuedAudio(playbackGeneration.get(), data))
         synchronized(playbackLock) { playbackLock.notifyAll() }
     }
 
@@ -181,16 +209,14 @@ internal class PcmAudioIo(
         playbackQueue.clear()
         playbackGated = false
         echoHoldoffUntilElapsedMs = 0L
-        playbackFramesWritten.set(0L)
-        processor?.clearRenderBuffer()
+        lastSpeechRenderElapsedMs = 0L
+        lastRenderRms = 0f
         synchronized(playbackLock) {
             playbackEndPending = false
             playbackDrainCallback = null
             playbackLock.notifyAll()
         }
-        runCatching { audioTrack?.stop() }
-        runCatching { audioTrack?.flush() }
-        if (running) runCatching { audioTrack?.play() }
+        flushRequested.set(true)
     }
 
     fun getAecMetrics(): Aec3Metrics? = processor?.snapshotMetrics()
@@ -206,6 +232,8 @@ internal class PcmAudioIo(
         runCatching { processor?.close() }
         processor = null
         usingSoftwareAec = false
+        softwareAecConverged = false
+        activeAudioSourceLabel = "unknown"
         runCatching { audioRecord?.release() }
         runCatching { audioTrack?.release() }
         audioRecord = null
@@ -215,13 +243,25 @@ internal class PcmAudioIo(
     }
 
     @SuppressLint("MissingPermission")
-    private fun createRecorder(sampleRate: Int, bufferSize: Int): AudioRecord {
-        val sources = listOf(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            MediaRecorder.AudioSource.MIC
-        )
+    private fun createRecorder(
+        sampleRate: Int,
+        bufferSize: Int,
+        softwareAecActive: Boolean
+    ): AudioRecord {
+        val sources = if (softwareAecActive) {
+            listOf(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+                MediaRecorder.AudioSource.MIC to "MIC",
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION to "VOICE_COMMUNICATION"
+            )
+        } else {
+            listOf(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION to "VOICE_COMMUNICATION",
+                MediaRecorder.AudioSource.MIC to "MIC"
+            )
+        }
         var lastError: Throwable? = null
-        for (source in sources) {
+        for ((source, label) in sources) {
             try {
                 val recorder = AudioRecord(
                     source,
@@ -230,7 +270,10 @@ internal class PcmAudioIo(
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufferSize
                 )
-                if (recorder.state == AudioRecord.STATE_INITIALIZED) return recorder
+                if (recorder.state == AudioRecord.STATE_INITIALIZED) {
+                    activeAudioSourceLabel = label
+                    return recorder
+                }
                 recorder.release()
             } catch (error: Throwable) {
                 lastError = error
@@ -274,6 +317,8 @@ internal class PcmAudioIo(
         var sliceFilled = 0
         val uplinkBuffer = ByteArray(uplinkFrameSize)
         var uplinkFilled = 0
+        var slicesSinceMetricsPoll = 0
+        var lastMetricsLogElapsedMs = 0L
 
         while (running) {
             val remaining = sliceSize - sliceFilled
@@ -286,6 +331,21 @@ internal class PcmAudioIo(
             val activeProcessor = processor
             val softwareAec = usingSoftwareAec && activeProcessor != null
             val processedSlice = if (softwareAec && activeProcessor != null) {
+                if (++slicesSinceMetricsPoll >= METRICS_POLL_INTERVAL_SLICES) {
+                    slicesSinceMetricsPoll = 0
+                    val metrics = activeProcessor.snapshotMetrics()
+                    val converged = isSoftwareAecConverged(metrics)
+                    softwareAecConverged = converged
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (metrics != null &&
+                        onAecMetrics != null &&
+                        nowMs - lastSpeechRenderElapsedMs < 500L &&
+                        nowMs - lastMetricsLogElapsedMs >= METRICS_LOG_INTERVAL_MS
+                    ) {
+                        lastMetricsLogElapsedMs = nowMs
+                        onAecMetrics.invoke(metrics, converged)
+                    }
+                }
                 activeProcessor.processCapturePcm16(
                     pcm16Le = sliceBuffer,
                     offset = 0,
@@ -308,89 +368,149 @@ internal class PcmAudioIo(
 
                 val frame = uplinkBuffer.copyOf(uplinkFrameSize)
                 uplinkFilled = 0
-                val gated = shouldGateCapture(
+                val nowMs = SystemClock.elapsedRealtime()
+                val frameRms = computeRmsAmplitude(frame)
+                val queueEmpty = playbackQueue.isEmpty()
+                val playbackActive = playbackGated ||
+                    !queueEmpty ||
+                    (nowMs - lastSpeechRenderElapsedMs) < SOFTWARE_AEC_DRAIN_TAIL_MS
+                val gated = shouldGateCaptureWithConvergence(
                     softwareAecActive = softwareAec,
+                    softwareAecConverged = softwareAecConverged,
+                    playbackActive = playbackActive,
                     playbackGated = playbackGated,
-                    queueEmpty = playbackQueue.isEmpty(),
-                    nowElapsedMs = SystemClock.elapsedRealtime(),
-                    holdoffUntilMs = echoHoldoffUntilElapsedMs
+                    queueEmpty = queueEmpty,
+                    nowElapsedMs = nowMs,
+                    holdoffUntilMs = echoHoldoffUntilElapsedMs,
+                    captureRms = frameRms,
+                    renderRms = lastRenderRms
                 )
                 if (!gated) {
-                    dispatchAmplitude(frame)
+                    onAmplitude(frameRms)
                     if (!muted) onFrame(frame)
                 }
             }
         }
 
         val evenRemainder = uplinkFilled and 1.inv()
-        val tailGated = shouldGateCapture(
+        val nowMs = SystemClock.elapsedRealtime()
+        val tailRms = if (evenRemainder >= 2) computeRmsAmplitude(uplinkBuffer.copyOf(evenRemainder)) else 0f
+        val queueEmpty = playbackQueue.isEmpty()
+        val playbackActive = playbackGated ||
+            !queueEmpty ||
+            (nowMs - lastSpeechRenderElapsedMs) < SOFTWARE_AEC_DRAIN_TAIL_MS
+        val tailGated = shouldGateCaptureWithConvergence(
             softwareAecActive = usingSoftwareAec,
+            softwareAecConverged = softwareAecConverged,
+            playbackActive = playbackActive,
             playbackGated = playbackGated,
-            queueEmpty = playbackQueue.isEmpty(),
-            nowElapsedMs = SystemClock.elapsedRealtime(),
-            holdoffUntilMs = echoHoldoffUntilElapsedMs
+            queueEmpty = queueEmpty,
+            nowElapsedMs = nowMs,
+            holdoffUntilMs = echoHoldoffUntilElapsedMs,
+            captureRms = tailRms,
+            renderRms = lastRenderRms
         )
         if (evenRemainder > 0 && !muted && !tailGated) {
             val tail = uplinkBuffer.copyOf(evenRemainder)
-            dispatchAmplitude(tail)
+            onAmplitude(tailRms)
             onFrame(tail)
         }
     }
 
-    private fun playbackLoop(chunkSize: Int) {
+    private fun playbackLoop(frameBytes: Int) {
+        val renderFrame = ByteArray(frameBytes)
+        var currentChunk: QueuedAudio? = null
+        var currentOffset = 0
+
         while (running) {
-            val data = playbackQueue.poll(100, TimeUnit.MILLISECONDS)
-            if (data != null) {
-                val gen = playbackGeneration.get()
-                var offset = 0
-                while (running && offset < data.size && gen == playbackGeneration.get()) {
-                    val remaining = data.size - offset
-                    val chunkLen = minOf(chunkSize, remaining) and 1.inv()
-                    if (chunkLen <= 0) break
-
-                    processor?.feedRenderPcm16(data, offset, chunkLen)
-
-                    runCatching { audioTrack?.play() }
-                    val written = runCatching {
-                        audioTrack?.write(data, offset, chunkLen)
-                    }.getOrDefault(-1) ?: -1
-
-                    if (written > 0) {
-                        playbackFramesWritten.addAndGet(written / 2L)
-                        val tailMs = if (usingSoftwareAec) {
-                            SOFTWARE_AEC_DRAIN_TAIL_MS
-                        } else {
-                            PLAYBACK_ECHO_HOLDOFF_MS
-                        }
-                        echoHoldoffUntilElapsedMs = SystemClock.elapsedRealtime() + tailMs
-                        dispatchAmplitude(data.copyOfRange(offset, offset + written))
-                    } else if (written < 0) {
+            if (flushRequested.compareAndSet(true, false)) {
+                currentChunk = null
+                currentOffset = 0
+                val currentGen = playbackGeneration.get()
+                while (true) {
+                    val peeked = playbackQueue.peek() ?: break
+                    if (peeked.generation != currentGen) {
+                        playbackQueue.poll()
+                    } else {
                         break
                     }
-                    offset += chunkLen
                 }
+                runCatching { audioTrack?.pause() }
+                runCatching { audioTrack?.flush() }
+                if (running) runCatching { audioTrack?.play() }
+                playbackFramesWritten.set(0L)
+                processor?.clearRenderBuffer()
                 continue
             }
 
-            var callbackToInvoke: (() -> Unit)? = null
-            var waitForHoldoff = false
-            synchronized(playbackLock) {
-                if (playbackEndPending && playbackQueue.isEmpty()) {
-                    if (SystemClock.elapsedRealtime() < echoHoldoffUntilElapsedMs) {
-                        waitForHoldoff = true
-                    } else {
-                        playbackGated = false
-                        callbackToInvoke = playbackDrainCallback
-                        playbackEndPending = false
-                        playbackDrainCallback = null
+            renderFrame.fill(0)
+            var filled = 0
+            val activeGen = playbackGeneration.get()
+
+            while (filled < frameBytes) {
+                var chunk = currentChunk
+                if (chunk == null || chunk.generation != activeGen || currentOffset >= chunk.bytes.size) {
+                    chunk = playbackQueue.poll()
+                    currentOffset = 0
+                    while (chunk != null && chunk.generation != activeGen) {
+                        chunk = playbackQueue.poll()
                     }
+                    currentChunk = chunk
+                    if (chunk == null) break
+                }
+                val available = chunk.bytes.size - currentOffset
+                val toCopy = minOf(frameBytes - filled, available)
+                System.arraycopy(chunk.bytes, currentOffset, renderFrame, filled, toCopy)
+                currentOffset += toCopy
+                filled += toCopy
+                if (currentOffset >= chunk.bytes.size) {
+                    currentChunk = null
+                    currentOffset = 0
                 }
             }
-            if (waitForHoldoff) {
-                runCatching { Thread.sleep(20L) }
-                continue
+
+            val hasSpeech = filled > 0
+            // Feed AEC3 reference every 10ms (both speech and silence) in lockstep with hardware playback clock.
+            processor?.feedRenderPcm16(renderFrame, 0, frameBytes)
+
+            val written = runCatching {
+                audioTrack?.write(renderFrame, 0, frameBytes, AudioTrack.WRITE_BLOCKING)
+            }.getOrDefault(-1) ?: -1
+
+            if (written > 0) {
+                playbackFramesWritten.addAndGet(written / 2L)
+                if (hasSpeech) {
+                    val now = SystemClock.elapsedRealtime()
+                    lastSpeechRenderElapsedMs = now
+                    val tailMs = if (usingSoftwareAec) {
+                        SOFTWARE_AEC_DRAIN_TAIL_MS
+                    } else {
+                        PLAYBACK_ECHO_HOLDOFF_MS
+                    }
+                    echoHoldoffUntilElapsedMs = now + tailMs
+                    val rms = computeRmsAmplitude(renderFrame)
+                    lastRenderRms = rms
+                    onAmplitude(rms)
+                } else {
+                    lastRenderRms = 0f
+                    var callbackToInvoke: (() -> Unit)? = null
+                    synchronized(playbackLock) {
+                        if (playbackEndPending &&
+                            currentChunk == null &&
+                            playbackQueue.isEmpty() &&
+                            SystemClock.elapsedRealtime() >= echoHoldoffUntilElapsedMs
+                        ) {
+                            playbackGated = false
+                            callbackToInvoke = playbackDrainCallback
+                            playbackEndPending = false
+                            playbackDrainCallback = null
+                        }
+                    }
+                    callbackToInvoke?.invoke()
+                }
+            } else if (written < 0) {
+                runCatching { Thread.sleep(10L) }
             }
-            callbackToInvoke?.invoke()
         }
     }
 
@@ -402,7 +522,8 @@ internal class PcmAudioIo(
         if (head > written) return config.initialAecDelayMs
         val bufferedFrames = written - head
         val playbackQueueMs = ((bufferedFrames * 1000L) / config.playbackSampleRate).toInt()
-        return (playbackQueueMs + RECORD_BUFFER_ESTIMATE_MS).coerceIn(MIN_AEC_DELAY_MS, MAX_AEC_DELAY_MS)
+        val raw = (playbackQueueMs + CAR_HAL_DELAY_ESTIMATE_MS).coerceIn(MIN_AEC_DELAY_MS, MAX_AEC_DELAY_MS)
+        return (raw / 10) * 10
     }
 
     private fun dispatchAmplitude(data: ByteArray) {
@@ -413,10 +534,16 @@ internal class PcmAudioIo(
     companion object {
         const val SAMPLE_RATE = RealtimeAudioConfig.DEFAULT_SAMPLE_RATE
         const val PLAYBACK_ECHO_HOLDOFF_MS = 550L
-        const val SOFTWARE_AEC_DRAIN_TAIL_MS = 80L
-        private const val RECORD_BUFFER_ESTIMATE_MS = 40
-        private const val MIN_AEC_DELAY_MS = 20
-        private const val MAX_AEC_DELAY_MS = 250
+        const val SOFTWARE_AEC_DRAIN_TAIL_MS = 160L
+        const val MIN_CONVERGED_ERLE_DB = 3.0
+        const val MIN_VALID_ERL_DB = -25.0
+        const val UNCONVERGED_BARGE_IN_MIN_RMS = 0.08f
+        const val UNCONVERGED_BARGE_IN_RATIO = 0.85f
+        private const val CAR_HAL_DELAY_ESTIMATE_MS = 80
+        private const val MIN_AEC_DELAY_MS = 40
+        private const val MAX_AEC_DELAY_MS = 400
+        private const val METRICS_POLL_INTERVAL_SLICES = 20
+        private const val METRICS_LOG_INTERVAL_MS = 3_000L
 
         internal fun isEchoGated(
             playbackGated: Boolean,
@@ -436,6 +563,37 @@ internal class PcmAudioIo(
         ): Boolean {
             if (softwareAecActive) return false
             return isEchoGated(playbackGated, queueEmpty, nowElapsedMs, holdoffUntilMs)
+        }
+
+        internal fun isSoftwareAecConverged(metrics: Aec3Metrics?): Boolean {
+            if (metrics == null) return false
+            return metrics.echoReturnLossEnhancementDb >= MIN_CONVERGED_ERLE_DB &&
+                metrics.echoReturnLossDb > MIN_VALID_ERL_DB
+        }
+
+        internal fun shouldGateCaptureWithConvergence(
+            softwareAecActive: Boolean,
+            softwareAecConverged: Boolean,
+            playbackActive: Boolean,
+            playbackGated: Boolean,
+            queueEmpty: Boolean,
+            nowElapsedMs: Long,
+            holdoffUntilMs: Long,
+            captureRms: Float,
+            renderRms: Float
+        ): Boolean {
+            if (!softwareAecActive) {
+                return isEchoGated(playbackGated, queueEmpty, nowElapsedMs, holdoffUntilMs)
+            }
+            if (!playbackActive && nowElapsedMs >= holdoffUntilMs) {
+                return false
+            }
+            if (softwareAecConverged) {
+                return false
+            }
+            val strongNearEndBargeIn = captureRms >= UNCONVERGED_BARGE_IN_MIN_RMS &&
+                captureRms >= renderRms * UNCONVERGED_BARGE_IN_RATIO
+            return !strongNearEndBargeIn
         }
 
         internal fun computeRmsAmplitude(data: ByteArray): Float {

@@ -48,7 +48,7 @@ data class RealtimeAudioConfig(
         const val MAX_SAMPLE_RATE = 48000
         const val DEFAULT_UPLINK_FRAME_MS = 40
         const val DEFAULT_PLAYBACK_CHUNK_MS = 20
-        const val DEFAULT_AEC_DELAY_MS = 100
+        const val DEFAULT_AEC_DELAY_MS = 120
 
         val STEPFUN_24K = RealtimeAudioConfig(
             captureSampleRate = 24000,

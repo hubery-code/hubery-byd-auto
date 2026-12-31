@@ -60,9 +60,25 @@ class StepFunRealtimeProtocolTest {
 
         val firstTool = session.getJSONArray("tools").getJSONObject(0)
         assertEquals("function", firstTool.getString("type"))
+        assertEquals("auto", session.getString("tool_choice"))
         assertFalse(firstTool.has("name"))
         assertEquals("control_window", firstTool.getJSONObject("function").getString("name"))
         assertEquals("object", firstTool.getJSONObject("function").getJSONObject("parameters").getString("type"))
+    }
+
+    @Test
+    fun `audio commit payload uses expected event type`() {
+        val root = JSONObject(StepFunRealtimeProtocol.buildAudioCommitPayload("evt-commit"))
+        assertEquals("input_audio_buffer.commit", root.getString("type"))
+        assertEquals("evt-commit", root.getString("event_id"))
+    }
+
+    @Test
+    fun `parser maps cleared and speech backchannel to SpeechCleared`() {
+        val cleared = StepFunRealtimeProtocol.parseDownlinkEvent("""{"type":"input_audio_buffer.cleared"}""")
+        val backchannel = StepFunRealtimeProtocol.parseDownlinkEvent("""{"type":"input_audio_buffer.speech_backchannel"}""")
+        assertTrue(cleared is StepFunDownlinkEvent.SpeechCleared)
+        assertTrue(backchannel is StepFunDownlinkEvent.SpeechCleared)
     }
 
     @Test

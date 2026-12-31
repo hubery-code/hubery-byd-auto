@@ -70,14 +70,17 @@ class Aec3Session {
     webrtc::EchoCanceller3Config config;
     // At internal band rate (80 samples / 4ms block), 4ms per delay unit.
     config.delay.default_delay = static_cast<size_t>(clamped_delay_ms / 4);
-    config.filter.initial_state_seconds = 0.5f;
+    config.delay.num_filters = 6;
+    config.filter.initial_state_seconds = 1.0f;
     config.filter.conservative_initial_phase = false;
+    config.filter.high_pass_filter_echo_reference = true;
 
     webrtc::EchoCanceller3Factory factory(config);
     echo_control_ = factory.Create(env_, internal_rate_, 1, 1);
     high_pass_filter_ = std::make_unique<webrtc::HighPassFilter>(internal_rate_, 1);
     if (echo_control_) {
       echo_control_->SetAudioBufferDelay(clamped_delay_ms);
+      last_delay_ms_ = clamped_delay_ms;
     }
     __android_log_print(
         ANDROID_LOG_INFO,
@@ -137,7 +140,11 @@ class Aec3Session {
       return false;
     }
     if (delay_ms >= 0) {
-      echo_control_->SetAudioBufferDelay(std::clamp(delay_ms, 0, 500));
+      const int clamped = std::clamp(delay_ms, 0, 500);
+      if (clamped != last_delay_ms_) {
+        echo_control_->SetAudioBufferDelay(clamped);
+        last_delay_ms_ = clamped;
+      }
     }
     for (size_t i = 0; i < capture_frame_samples_; ++i) {
       const int16_t sample = ReadLe16(&capture_bytes_[i * 2]);
@@ -197,6 +204,7 @@ class Aec3Session {
   std::vector<float> render_float_;
   std::vector<jbyte> capture_bytes_;
   std::vector<float> capture_float_;
+  int last_delay_ms_ = -1;
 };
 
 Aec3Session* FromHandle(jlong handle) {

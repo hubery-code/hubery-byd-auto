@@ -17,6 +17,7 @@ object RealtimeWebSocketProtocol {
     const val SYNTHETIC_CALL_ID_PREFIX = "synthetic_call_"
     const val TYPE_SESSION_UPDATE = StepFunRealtimeProtocol.TYPE_SESSION_UPDATE
     const val TYPE_AUDIO_APPEND = StepFunRealtimeProtocol.TYPE_AUDIO_APPEND
+    const val TYPE_AUDIO_COMMIT = StepFunRealtimeProtocol.TYPE_AUDIO_COMMIT
     const val TYPE_CONVERSATION_ITEM_CREATE = StepFunRealtimeProtocol.TYPE_CONVERSATION_ITEM_CREATE
     const val TYPE_RESPONSE_CREATE = StepFunRealtimeProtocol.TYPE_RESPONSE_CREATE
     const val TYPE_RESPONSE_CANCEL = StepFunRealtimeProtocol.TYPE_RESPONSE_CANCEL
@@ -25,6 +26,8 @@ object RealtimeWebSocketProtocol {
     const val TYPE_SESSION_UPDATED = StepFunRealtimeProtocol.TYPE_SESSION_UPDATED
     const val TYPE_SPEECH_STARTED = StepFunRealtimeProtocol.TYPE_SPEECH_STARTED
     const val TYPE_SPEECH_STOPPED = StepFunRealtimeProtocol.TYPE_SPEECH_STOPPED
+    const val TYPE_INPUT_AUDIO_CLEARED = StepFunRealtimeProtocol.TYPE_INPUT_AUDIO_CLEARED
+    const val TYPE_SPEECH_BACKCHANNEL = StepFunRealtimeProtocol.TYPE_SPEECH_BACKCHANNEL
     const val TYPE_ASR_COMPLETED = StepFunRealtimeProtocol.TYPE_ASR_COMPLETED
     const val TYPE_AUDIO_TRANSCRIPT_DELTA = StepFunRealtimeProtocol.TYPE_AUDIO_TRANSCRIPT_DELTA
     const val TYPE_OUTPUT_AUDIO_TRANSCRIPT_DELTA = "response.output_audio_transcript.delta"
@@ -180,6 +183,9 @@ object RealtimeWebSocketProtocol {
 
         if (tools != null && tools.length() > 0) {
             session.put("tools", tools)
+            if (config.provider == VoiceProvider.STEPFUN) {
+                session.put("tool_choice", "auto")
+            }
         }
 
         val root = JSONObject()
@@ -207,6 +213,21 @@ object RealtimeWebSocketProtocol {
                 .toString()
         }
         return StepFunRealtimeProtocol.buildAudioAppendPayload(audio, eventId)
+    }
+
+    fun buildAudioCommitPayload(
+        provider: VoiceProvider = VoiceProvider.STEPFUN,
+        eventId: String = "event_commit_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
+    ): String {
+        if (provider == VoiceProvider.GLM) {
+            return JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_AUDIO_COMMIT)
+                .put("client_timestamp", clientTimestampMs)
+                .toString()
+        }
+        return StepFunRealtimeProtocol.buildAudioCommitPayload(eventId)
     }
 
     fun buildToolOutputPayload(
@@ -302,6 +323,8 @@ object RealtimeWebSocketProtocol {
                 }
                 TYPE_SPEECH_STARTED -> StepFunDownlinkEvent.SpeechStarted
                 TYPE_SPEECH_STOPPED -> StepFunDownlinkEvent.SpeechStopped
+                TYPE_INPUT_AUDIO_CLEARED,
+                TYPE_SPEECH_BACKCHANNEL -> StepFunDownlinkEvent.SpeechCleared
                 TYPE_ASR_COMPLETED -> StepFunDownlinkEvent.AsrCompleted(
                     transcript = json.optString("transcript"),
                     itemId = json.optString("item_id")
@@ -382,6 +405,18 @@ object RealtimeWebSocketProtocol {
 
     fun isRecoverableError(code: String?, message: String?): Boolean {
         return StepFunRealtimeProtocol.isRecoverableError(code, message)
+    }
+
+    fun shouldRequestPostToolResponse(
+        provider: VoiceProvider,
+        initialResponseProducedAudio: Boolean,
+        allCallsSucceeded: Boolean,
+        executedToolNames: Collection<String>
+    ): Boolean {
+        if (!allCallsSucceeded) return true
+        if (executedToolNames.any { it == VoiceVehicleToolRegistry.TOOL_QUERY_STATUS }) return true
+        if (provider == VoiceProvider.STEPFUN && initialResponseProducedAudio) return false
+        return true
     }
 
     private fun parseFunctionCall(json: JSONObject): VoiceToolCallRequest? {
