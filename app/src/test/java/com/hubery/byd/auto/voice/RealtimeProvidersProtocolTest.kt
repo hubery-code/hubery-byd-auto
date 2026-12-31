@@ -80,7 +80,7 @@ class RealtimeProvidersProtocolTest {
             "glm-id.secret"
         )
         assertEquals(
-            "https://open.bigmodel.cn/api/paas/v4/realtime?model=glm-realtime-flash",
+            "https://open.bigmodel.cn/api/paas/v4/realtime",
             glmSpec.url
         )
         assertEquals("Bearer glm-id.secret", glmSpec.authHeader)
@@ -110,15 +110,18 @@ class RealtimeProvidersProtocolTest {
     fun `buildSessionUpdatePayload matches glm and baidu formats`() {
         val glmCfg = VoiceAssistantConfig(provider = VoiceProvider.GLM, glmVoiceId = "xiaochen")
         val glmTools = RealtimeWebSocketProtocol.buildToolsJsonArray(VoiceProvider.GLM, allowDoorLock = false)
-        val glmSession = JSONObject(
+        val glmRoot = JSONObject(
             RealtimeWebSocketProtocol.buildSessionUpdatePayload(glmCfg, glmTools, "evt-g")
-        ).getJSONObject("session")
+        )
+        assertTrue(glmRoot.getLong("client_timestamp") > 0L)
+        val glmSession = glmRoot.getJSONObject("session")
         assertEquals("glm-realtime-flash", glmSession.getString("model"))
         assertEquals("pcm16", glmSession.getString("input_audio_format"))
         assertEquals("pcm", glmSession.getString("output_audio_format"))
         assertEquals("xiaochen", glmSession.getString("voice"))
         assertEquals("audio", glmSession.getJSONObject("beta_fields").getString("chat_mode"))
         assertEquals("e2e", glmSession.getJSONObject("beta_fields").getString("tts_source"))
+        assertFalse(glmSession.getJSONObject("beta_fields").getBoolean("auto_search"))
         assertFalse(glmSession.getJSONArray("tools").getJSONObject(0).has("function"))
         assertEquals("control_window", glmSession.getJSONArray("tools").getJSONObject(0).getString("name"))
 
@@ -170,6 +173,81 @@ class RealtimeProvidersProtocolTest {
         assertNotNull(call)
         assertEquals("fallback-call", call.callId)
         assertEquals("control_ac", call.name)
+    }
+
+    @Test
+    fun `glm function call without call_id and client event payloads match official sdk`() {
+        val officialCall = RealtimeWebSocketProtocol.parseDownlinkEvent(
+            """{"event_id":"evt-1","type":"response.function_call_arguments.done","response_id":"resp-9","output_index":0,"name":"control_ac","arguments":"{\"power\":true}"}"""
+        )
+        assertTrue(officialCall is StepFunDownlinkEvent.FunctionCallsRequested)
+        val parsed = (officialCall as StepFunDownlinkEvent.FunctionCallsRequested).items.single()
+        assertEquals("control_ac", parsed.name)
+        assertTrue(parsed.callId.startsWith(RealtimeWebSocketProtocol.SYNTHETIC_CALL_ID_PREFIX))
+
+        val glmToolOutSynthetic = JSONObject(
+            RealtimeWebSocketProtocol.buildToolOutputPayload(
+                output = VoiceToolCallOutput(callId = parsed.callId, resultText = """{"ok":true}"""),
+                provider = VoiceProvider.GLM,
+                eventId = "evt-tool-1",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals(12345L, glmToolOutSynthetic.getLong("client_timestamp"))
+        assertFalse(glmToolOutSynthetic.getJSONObject("item").has("call_id"))
+        assertEquals("""{"ok":true}""", glmToolOutSynthetic.getJSONObject("item").getString("output"))
+
+        val glmToolOutRealId = JSONObject(
+            RealtimeWebSocketProtocol.buildToolOutputPayload(
+                output = VoiceToolCallOutput(callId = "call-real-1", resultText = """{"ok":true}"""),
+                provider = VoiceProvider.GLM,
+                eventId = "evt-tool-2",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals("call-real-1", glmToolOutRealId.getJSONObject("item").getString("call_id"))
+
+        val glmResponseCreate = JSONObject(
+            RealtimeWebSocketProtocol.buildResponseCreatePayload(
+                instructions = "你好",
+                provider = VoiceProvider.GLM,
+                eventId = "evt-resp-1",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals(12345L, glmResponseCreate.getLong("client_timestamp"))
+        assertFalse(glmResponseCreate.has("session"))
+        assertEquals("你好", glmResponseCreate.getJSONObject("response").getString("instructions"))
+
+        val stepResponseCreate = JSONObject(
+            RealtimeWebSocketProtocol.buildResponseCreatePayload(
+                instructions = "你好",
+                provider = VoiceProvider.STEPFUN,
+                eventId = "evt-resp-2",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertFalse(stepResponseCreate.has("response"))
+        assertEquals("你好", stepResponseCreate.getJSONObject("session").getString("instructions"))
+
+        val glmAudioAppend = JSONObject(
+            RealtimeWebSocketProtocol.buildAudioAppendPayload(
+                audio = byteArrayOf(1, 2, 3),
+                provider = VoiceProvider.GLM,
+                eventId = "evt-audio-1",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals(12345L, glmAudioAppend.getLong("client_timestamp"))
+
+        val glmCancel = JSONObject(
+            RealtimeWebSocketProtocol.buildResponseCancelPayload(
+                provider = VoiceProvider.GLM,
+                eventId = "evt-cancel-1",
+                clientTimestampMs = 12345L
+            )
+        )
+        assertEquals(12345L, glmCancel.getLong("client_timestamp"))
     }
 
     @Test

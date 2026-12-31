@@ -14,6 +14,7 @@ data class RealtimeConnectionSpec(
 )
 
 object RealtimeWebSocketProtocol {
+    const val SYNTHETIC_CALL_ID_PREFIX = "synthetic_call_"
     const val TYPE_SESSION_UPDATE = StepFunRealtimeProtocol.TYPE_SESSION_UPDATE
     const val TYPE_AUDIO_APPEND = StepFunRealtimeProtocol.TYPE_AUDIO_APPEND
     const val TYPE_CONVERSATION_ITEM_CREATE = StepFunRealtimeProtocol.TYPE_CONVERSATION_ITEM_CREATE
@@ -87,7 +88,10 @@ object RealtimeWebSocketProtocol {
 
         val httpUrl = normalizeWebSocketUrl(rawUrl).toHttpUrl()
         val urlBuilder = httpUrl.newBuilder()
-        if (httpUrl.queryParameter("model").isNullOrBlank() && model.isNotBlank()) {
+        if (provider != VoiceProvider.GLM &&
+            httpUrl.queryParameter("model").isNullOrBlank() &&
+            model.isNotBlank()
+        ) {
             urlBuilder.setQueryParameter("model", model.trim())
         }
 
@@ -120,7 +124,8 @@ object RealtimeWebSocketProtocol {
     fun buildSessionUpdatePayload(
         config: VoiceAssistantConfig,
         tools: JSONArray? = null,
-        eventId: String = "event_${UUID.randomUUID()}"
+        eventId: String = "event_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
     ): String {
         val instructions = SeeduplexProtocol.buildSystemInstructions(
             enableVehicleTools = config.enableVehicleTools,
@@ -158,6 +163,7 @@ object RealtimeWebSocketProtocol {
                         JSONObject()
                             .put("chat_mode", "audio")
                             .put("tts_source", "e2e")
+                            .put("auto_search", false)
                     )
             }
             VoiceProvider.BAIDU -> {
@@ -176,35 +182,87 @@ object RealtimeWebSocketProtocol {
             session.put("tools", tools)
         }
 
-        return JSONObject()
+        val root = JSONObject()
             .put("event_id", eventId)
             .put("type", TYPE_SESSION_UPDATE)
             .put("session", session)
-            .toString()
+        if (config.provider == VoiceProvider.GLM) {
+            root.put("client_timestamp", clientTimestampMs)
+        }
+        return root.toString()
     }
 
     fun buildAudioAppendPayload(
         audio: ByteArray,
-        eventId: String = "event_${UUID.randomUUID()}"
+        provider: VoiceProvider = VoiceProvider.STEPFUN,
+        eventId: String = "event_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
     ): String {
+        if (provider == VoiceProvider.GLM) {
+            return JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_AUDIO_APPEND)
+                .put("audio", Base64.getEncoder().encodeToString(audio))
+                .put("client_timestamp", clientTimestampMs)
+                .toString()
+        }
         return StepFunRealtimeProtocol.buildAudioAppendPayload(audio, eventId)
     }
 
     fun buildToolOutputPayload(
         output: VoiceToolCallOutput,
-        eventId: String = "event_tool_${UUID.randomUUID()}"
+        provider: VoiceProvider = VoiceProvider.STEPFUN,
+        eventId: String = "event_tool_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
     ): String {
+        if (provider == VoiceProvider.GLM) {
+            val item = JSONObject()
+                .put("type", "function_call_output")
+                .put("output", output.resultText)
+            if (output.callId.isNotBlank() && !output.callId.startsWith(SYNTHETIC_CALL_ID_PREFIX)) {
+                item.put("call_id", output.callId)
+            }
+            return JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_CONVERSATION_ITEM_CREATE)
+                .put("client_timestamp", clientTimestampMs)
+                .put("item", item)
+                .toString()
+        }
         return StepFunRealtimeProtocol.buildToolOutputPayload(output, eventId)
     }
 
     fun buildResponseCreatePayload(
         instructions: String? = null,
-        eventId: String = "event_response_${UUID.randomUUID()}"
+        provider: VoiceProvider = VoiceProvider.STEPFUN,
+        eventId: String = "event_response_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
     ): String {
+        if (provider == VoiceProvider.GLM) {
+            val root = JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_RESPONSE_CREATE)
+                .put("client_timestamp", clientTimestampMs)
+            if (!instructions.isNullOrBlank()) {
+                root.put("response", JSONObject().put("instructions", instructions))
+            }
+            return root.toString()
+        }
         return StepFunRealtimeProtocol.buildResponseCreatePayload(instructions, eventId)
     }
 
-    fun buildResponseCancelPayload(eventId: String = "event_cancel_${UUID.randomUUID()}"): String {
+    fun buildResponseCancelPayload(
+        provider: VoiceProvider = VoiceProvider.STEPFUN,
+        eventId: String = "event_cancel_${UUID.randomUUID()}",
+        clientTimestampMs: Long = System.currentTimeMillis()
+    ): String {
+        if (provider == VoiceProvider.GLM) {
+            return JSONObject()
+                .put("event_id", eventId)
+                .put("type", TYPE_RESPONSE_CANCEL)
+                .put("client_timestamp", clientTimestampMs)
+                .toString()
+        }
         return StepFunRealtimeProtocol.buildResponseCancelPayload(eventId)
     }
 
@@ -318,9 +376,21 @@ object RealtimeWebSocketProtocol {
     }
 
     private fun parseFunctionCall(json: JSONObject): VoiceToolCallRequest? {
-        val callId = json.optString("call_id").trim().ifBlank { json.optString("id").trim() }
         val name = json.optString("name").trim()
-        if (callId.isEmpty() || name.isEmpty()) return null
+        if (name.isEmpty()) return null
+        val explicitCallId = json.optString("call_id").trim().ifBlank { json.optString("id").trim() }
+        val callId = explicitCallId.ifBlank {
+            val responseId = json.optString("response_id").trim()
+            val eventId = json.optString("event_id").trim()
+            when {
+                responseId.isNotEmpty() ->
+                    "$SYNTHETIC_CALL_ID_PREFIX${responseId}_${json.optInt("output_index", 0)}_$name"
+                eventId.isNotEmpty() ->
+                    "$SYNTHETIC_CALL_ID_PREFIX$eventId"
+                else ->
+                    "$SYNTHETIC_CALL_ID_PREFIX${UUID.randomUUID()}"
+            }
+        }
         val arguments = when (val raw = json.opt("arguments")) {
             is String -> raw
             is JSONObject -> raw.toString()

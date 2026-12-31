@@ -182,7 +182,11 @@ object RealtimeWebSocketEngineManager {
         workerHandler.post {
             audioIo?.clearPlayback()
             if (responseActive) {
-                webSocket?.send(RealtimeWebSocketProtocol.buildResponseCancelPayload())
+                webSocket?.send(
+                    RealtimeWebSocketProtocol.buildResponseCancelPayload(
+                        provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                    )
+                )
             }
             audioActive = false
             responseActive = false
@@ -452,7 +456,7 @@ object RealtimeWebSocketEngineManager {
                 if (!isTokenActive(token)) return@PcmAudioIo
                 val socket = webSocket ?: return@PcmAudioIo
                 if (socket.queueSize() > MAX_WS_QUEUE_BYTES) return@PcmAudioIo
-                socket.send(RealtimeWebSocketProtocol.buildAudioAppendPayload(frame))
+                socket.send(RealtimeWebSocketProtocol.buildAudioAppendPayload(frame, provider = provider))
             },
             onAmplitude = { dispatchAmplitudeLevel(it) }
         )
@@ -484,7 +488,8 @@ object RealtimeWebSocketEngineManager {
         responseActive = true
         webSocket?.send(
             RealtimeWebSocketProtocol.buildResponseCreatePayload(
-                instructions = "请你原样无修改地输出下面的话：${config.greetingText}"
+                instructions = "请你原样无修改地输出下面的话：${config.greetingText}",
+                provider = config.provider
             )
         )
         updateSnapshot { it.copy(assistantText = config.greetingText) }
@@ -526,7 +531,12 @@ object RealtimeWebSocketEngineManager {
                 outcomes.forEach { outcome ->
                     executedCalls.add(outcome.output.callId)
                     pendingCalls.remove(outcome.output.callId)
-                    webSocket?.send(RealtimeWebSocketProtocol.buildToolOutputPayload(outcome.output))
+                    webSocket?.send(
+                        RealtimeWebSocketProtocol.buildToolOutputPayload(
+                            outcome.output,
+                            provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                        )
+                    )
                 }
                 val allOk = outcomes.all { it.ok }
                 val badgeText = outcomes.joinToString(" · ") { it.badgeText }
@@ -596,7 +606,11 @@ object RealtimeWebSocketEngineManager {
         awaitingPostToolResponse = false
         responseActive = true
         FileLogger.i(TAG, "$activeLabel sending post-tool response.create")
-        webSocket?.send(RealtimeWebSocketProtocol.buildResponseCreatePayload())
+        webSocket?.send(
+            RealtimeWebSocketProtocol.buildResponseCreatePayload(
+                provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+            )
+        )
     }
 
     private fun finishResponseIfReady(token: Int) {

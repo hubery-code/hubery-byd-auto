@@ -94,11 +94,11 @@ enum class QwenPreset(
 private val GLM_REALTIME_VOICES = listOf(
     VoicePreset("tongtong", "彤彤（默认女声）"),
     VoicePreset("xiaochen", "小晨（通用男声）"),
-    VoicePreset("chuichui", "锤锤"),
-    VoicePreset("jam", "Jam"),
-    VoicePreset("kazi", "Kazi"),
-    VoicePreset("douji", "豆姬"),
-    VoicePreset("luodo", "罗多")
+    VoicePreset("female-tianmei", "甜美女性"),
+    VoicePreset("female-shaonv", "少女"),
+    VoicePreset("male-qn-daxuesheng", "青年大学生"),
+    VoicePreset("male-qn-jingying", "精英青年"),
+    VoicePreset("lovely_girl", "萌萌女童")
 )
 
 enum class GlmPreset(
