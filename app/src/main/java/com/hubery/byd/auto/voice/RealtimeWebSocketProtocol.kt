@@ -52,10 +52,9 @@ object RealtimeWebSocketProtocol {
     fun audioConfigFor(provider: VoiceProvider): RealtimeAudioConfig {
         return when (provider) {
             VoiceProvider.STEPFUN -> RealtimeAudioConfig.STEPFUN_24K
-            VoiceProvider.QWEN -> RealtimeAudioConfig.QWEN_OMNI_16K_24K
             VoiceProvider.GLM -> RealtimeAudioConfig.GLM_REALTIME_16K_24K
             VoiceProvider.BAIDU -> RealtimeAudioConfig.BAIDU_16K
-            VoiceProvider.DOUBAO -> RealtimeAudioConfig.STEPFUN_24K
+            VoiceProvider.DOUBAO, VoiceProvider.QWEN -> RealtimeAudioConfig.STEPFUN_24K
         }
     }
 
@@ -63,7 +62,7 @@ object RealtimeWebSocketProtocol {
         return when (provider) {
             VoiceProvider.DOUBAO -> "豆包"
             VoiceProvider.STEPFUN -> "StepFun"
-            VoiceProvider.QWEN -> "阿里云 Qwen-Omni"
+            VoiceProvider.QWEN -> "阿里云 Qwen 3.1"
             VoiceProvider.GLM -> "智谱 GLM-Realtime"
             VoiceProvider.BAIDU -> "百度 Flex"
         }
@@ -75,13 +74,15 @@ object RealtimeWebSocketProtocol {
 
     fun buildConnectionSpec(config: VoiceAssistantConfig, apiKey: String): RealtimeConnectionSpec {
         val provider = config.provider
+        require(provider.isWebSocketRealtime) {
+            "Provider ${provider.id} does not use RealtimeWebSocketProtocol"
+        }
         val trimmedKey = apiKey.trim()
         val (rawUrl, model) = when (provider) {
             VoiceProvider.STEPFUN -> config.stepFunUrl to config.stepFunModel
-            VoiceProvider.QWEN -> config.qwenUrl to config.qwenModel
             VoiceProvider.GLM -> config.glmUrl to config.glmModel
             VoiceProvider.BAIDU -> config.baiduUrl to config.baiduModel
-            VoiceProvider.DOUBAO -> config.stepFunUrl to config.stepFunModel
+            VoiceProvider.DOUBAO, VoiceProvider.QWEN -> error("unreachable")
         }
 
         val httpUrl = normalizeWebSocketUrl(rawUrl).toHttpUrl()
@@ -109,9 +110,9 @@ object RealtimeWebSocketProtocol {
 
     fun buildToolsJsonArray(provider: VoiceProvider, allowDoorLock: Boolean): JSONArray {
         return when (provider) {
-            VoiceProvider.STEPFUN, VoiceProvider.QWEN ->
+            VoiceProvider.STEPFUN ->
                 VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(allowDoorLock)
-            VoiceProvider.GLM, VoiceProvider.BAIDU, VoiceProvider.DOUBAO ->
+            VoiceProvider.GLM, VoiceProvider.BAIDU, VoiceProvider.DOUBAO, VoiceProvider.QWEN ->
                 VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock)
         }
     }
@@ -131,7 +132,7 @@ object RealtimeWebSocketProtocol {
             .put("instructions", instructions)
 
         when (config.provider) {
-            VoiceProvider.STEPFUN, VoiceProvider.DOUBAO -> {
+            VoiceProvider.STEPFUN, VoiceProvider.DOUBAO, VoiceProvider.QWEN -> {
                 session
                     .put("voice", config.stepFunVoiceId.ifBlank { VoiceAssistantConfig.DEFAULT_STEPFUN_VOICE_ID })
                     .put("input_audio_format", "pcm16")
@@ -141,20 +142,6 @@ object RealtimeWebSocketProtocol {
                         JSONObject()
                             .put("type", "server_vad")
                             .put("threshold", 0.6)
-                            .put("prefix_padding_ms", 300)
-                            .put("silence_duration_ms", 500)
-                    )
-            }
-            VoiceProvider.QWEN -> {
-                session
-                    .put("voice", config.qwenVoiceId.ifBlank { VoiceAssistantConfig.DEFAULT_QWEN_VOICE_ID })
-                    .put("input_audio_format", "pcm")
-                    .put("output_audio_format", "pcm")
-                    .put(
-                        "turn_detection",
-                        JSONObject()
-                            .put("type", "server_vad")
-                            .put("threshold", 0.5)
                             .put("prefix_padding_ms", 300)
                             .put("silence_duration_ms", 500)
                     )

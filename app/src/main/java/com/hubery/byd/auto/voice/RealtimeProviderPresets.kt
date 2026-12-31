@@ -16,12 +16,20 @@ private fun normalizeRealtimePresetUrl(raw: String): String {
     return raw.trim().removeSuffix("/").substringBefore("?")
 }
 
-private val QWEN_OMNI_VOICES = listOf(
-    VoicePreset("Cherry", "Cherry（芊悦·甜美女声）"),
-    VoicePreset("Serena", "Serena（苏瑶·温柔女声）"),
-    VoicePreset("Ethan", "Ethan（晨煦·沉稳男声）"),
-    VoicePreset("Chelsie", "Chelsie（千雪·活力女声）"),
-    VoicePreset("Tina", "Tina（默认女声）")
+private fun extractRealtimePresetHost(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val withoutScheme = trimmed.substringAfter("://", trimmed)
+    val hostPort = withoutScheme.substringBefore("/").substringBefore("?").substringBefore("#")
+    return hostPort.substringBefore(":").trim().lowercase()
+}
+
+private val QWEN_AUDIO_31_VOICES = listOf(
+    VoicePreset("longanqian_v3.1", "龙安千 3.1（官方默认女声）"),
+    VoicePreset("longanlingxin_v3.1", "龙安灵心 3.1"),
+    VoicePreset("longanlingxi_v3.1", "龙安灵犀 3.1"),
+    VoicePreset("longanxiaoxin_v3.1", "龙安小新 3.1"),
+    VoicePreset("longanlufeng_v3.1", "龙安陆风 3.1")
 )
 
 enum class QwenPreset(
@@ -34,45 +42,35 @@ enum class QwenPreset(
     override val voicePresets: List<VoicePreset>,
     override val hint: String
 ) : RealtimePresetOption {
-    OMNI_38_FLASH(
-        id = "qwen38_omni_flash",
-        label = "Qwen3.8 Omni Flash Realtime",
-        shortLabel = "Qwen3.8 Omni Flash",
-        model = "qwen3.8-omni-flash-realtime",
-        url = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
-        defaultVoiceId = "Cherry",
-        voicePresets = QWEN_OMNI_VOICES,
-        hint = "按 Token 计费，16k 采集 / 24k 播报。若账号使用工作空间专属域名，请改填 wss://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime。"
+    AUDIO_31_FLASH(
+        id = "qwen_audio_31_flash",
+        label = "Qwen-Audio 3.1 Flash（AOQ SDK · 推荐）",
+        shortLabel = "Qwen 3.1 Flash · AOQ",
+        model = "qwen-audio-3.1-realtime-flash",
+        url = "https://token-plan.cn-beijing.maas.aliyuncs.com",
+        defaultVoiceId = "longanqian_v3.1",
+        voicePresets = QWEN_AUDIO_31_VOICES,
+        hint = "阿里云官方 AOQ SDK（QUIC + Opus + 内置 3A + smart_turn_v2）。地址填百炼业务空间域名（如 https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com，或直接填 WorkspaceId；Token Plan 保持 token-plan 即可）。"
     ),
-    OMNI_3_FLASH(
-        id = "qwen3_omni_flash",
-        label = "Qwen3 Omni Flash Realtime",
-        shortLabel = "Qwen3 Omni Flash",
-        model = "qwen3-omni-flash-realtime",
-        url = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
-        defaultVoiceId = "Cherry",
-        voicePresets = QWEN_OMNI_VOICES,
-        hint = "按 Token 计费，16k 采集 / 24k 播报，使用阿里云百炼 API Key。"
-    ),
-    OMNI_TURBO(
-        id = "qwen_omni_turbo",
-        label = "Qwen Omni Turbo Realtime",
-        shortLabel = "Qwen Omni Turbo",
-        model = "qwen-omni-turbo-realtime",
-        url = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
-        defaultVoiceId = "Cherry",
-        voicePresets = QWEN_OMNI_VOICES,
-        hint = "兼容旧版百炼账号，16k 采集 / 24k 播报。"
+    AUDIO_31_PLUS(
+        id = "qwen_audio_31_plus",
+        label = "Qwen-Audio 3.1 Plus（AOQ SDK）",
+        shortLabel = "Qwen 3.1 Plus · AOQ",
+        model = "qwen-audio-3.1-realtime-plus",
+        url = "https://token-plan.cn-beijing.maas.aliyuncs.com",
+        defaultVoiceId = "longanqian_v3.1",
+        voicePresets = QWEN_AUDIO_31_VOICES,
+        hint = "3.1 Plus 高阶版，走官方 AOQ SDK（QUIC + Opus + smart_turn_v2）。"
     ),
     CUSTOM(
         id = "custom",
-        label = "自定义阿里云百炼接入",
+        label = "自定义阿里云 AOQ 接入",
         shortLabel = "Qwen · 自定义",
         model = "",
         url = "",
         defaultVoiceId = "",
-        voicePresets = QWEN_OMNI_VOICES,
-        hint = "手动填写模型、WebSocket 地址和音色 ID。"
+        voicePresets = QWEN_AUDIO_31_VOICES,
+        hint = "手动填写模型、业务空间域名（或仅填 WorkspaceId）和音色 ID。"
     );
 
     override val isCustom: Boolean
@@ -81,7 +79,7 @@ enum class QwenPreset(
     fun matches(model: String?, url: String?): Boolean {
         return !isCustom &&
             this.model == model.orEmpty().trim() &&
-            normalizeRealtimePresetUrl(this.url) == normalizeRealtimePresetUrl(url.orEmpty())
+            extractRealtimePresetHost(this.url) == extractRealtimePresetHost(url.orEmpty())
     }
 
     companion object {

@@ -220,15 +220,15 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         spProvider.setSelection(provider.ordinal)
         ignoreProviderCallback = false
 
-        val isWs = provider.isWebSocketRealtime
-        rowStepFunPreset.visibility = if (isWs) View.VISIBLE else View.GONE
-        rowQuic.visibility = if (isWs) View.GONE else View.VISIBLE
-        etFrontierUrl.visibility = if (isWs) View.GONE else View.VISIBLE
+        val hasPreset = provider != VoiceProvider.DOUBAO
+        rowStepFunPreset.visibility = if (hasPreset) View.VISIBLE else View.GONE
+        rowQuic.visibility = if (hasPreset) View.GONE else View.VISIBLE
+        etFrontierUrl.visibility = if (hasPreset) View.GONE else View.VISIBLE
 
         tvApiKeyLabel.text = apiKeyLabel(provider)
         etApiKey.hint = apiKeyHint(provider)
 
-        if (isWs) {
+        if (hasPreset) {
             val descriptors = presetDescriptorsFor(provider)
             val selectedIndex = presetIndexFor(config)
             val selectedPreset = descriptors[selectedIndex]
@@ -297,7 +297,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             idleTimeoutSeconds = timeout,
             customInstructions = etInstructions.text.toString().trim()
         )
-        if (!provider.isWebSocketRealtime) {
+        if (provider == VoiceProvider.DOUBAO) {
             return common.copy(
                 apiKey = etApiKey.text.toString().trim(),
                 dialogAddress = etAddress.text.toString().trim().ifEmpty { VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS },
@@ -336,7 +336,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
             }
             VoiceProvider.QWEN -> {
                 val chosen = QwenPreset.entries.getOrNull(spStepFunPreset.selectedItemPosition)
-                    ?: QwenPreset.OMNI_38_FLASH
+                    ?: QwenPreset.AUDIO_31_FLASH
                 val effective = when {
                     chosen == QwenPreset.CUSTOM -> QwenPreset.CUSTOM
                     chosen.matches(model, url) -> chosen
@@ -400,7 +400,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private fun voicePresets(): List<VoicePreset> {
         val provider = selectedProvider()
-        return if (provider.isWebSocketRealtime) {
+        return if (provider != VoiceProvider.DOUBAO) {
             selectedRealtimePreset(provider).voicePresets
         } else {
             VoiceAssistantConfig.VOICE_PRESETS
@@ -485,7 +485,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private fun refreshStatuses() {
         val provider = selectedProvider()
-        if (provider.isWebSocketRealtime) {
+        if (provider != VoiceProvider.DOUBAO) {
             tvEnvStatus.text = "● ${selectedRealtimePreset(provider).shortLabel}"
             applyBadgeStyle(tvEnvStatus, true)
         } else {
@@ -507,12 +507,11 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         btnRequestMic.visibility = if (micOk) View.GONE else View.VISIBLE
 
         val aecOk = VoiceEngineManager.isAecModelReady(this, provider)
-        tvAecStatus.text = if (provider.isWebSocketRealtime) {
-            "● ${PcmAudioIo.aecModeLabel()}"
-        } else if (aecOk) {
-            "● AEC 模型已就绪"
-        } else {
-            "● AEC 模型缺失"
+        tvAecStatus.text = when (provider) {
+            VoiceProvider.QWEN -> if (aecOk) "● AOQ SDK 内置 3A/AEC" else "● AOQ SDK 未就绪"
+            VoiceProvider.DOUBAO -> if (aecOk) "● AEC 模型已就绪" else "● AEC 模型缺失"
+            VoiceProvider.STEPFUN, VoiceProvider.GLM, VoiceProvider.BAIDU ->
+                "● ${PcmAudioIo.aecModeLabel()}"
         }
         applyBadgeStyle(tvAecStatus, aecOk)
 
@@ -580,7 +579,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
     private fun presetSectionLabel(provider: VoiceProvider): String {
         return when (provider) {
             VoiceProvider.STEPFUN -> "StepFun 接入预设"
-            VoiceProvider.QWEN -> "阿里云百炼接入预设"
+            VoiceProvider.QWEN -> "阿里云 Qwen-Audio 3.1 接入预设（AOQ SDK）"
             VoiceProvider.GLM -> "智谱接入预设"
             VoiceProvider.BAIDU -> "百度接入预设"
             VoiceProvider.DOUBAO -> ""

@@ -15,20 +15,6 @@ class RealtimeProvidersProtocolTest {
     @Test
     fun `presets infer and match defaults accurately`() {
         assertEquals(
-            QwenPreset.OMNI_38_FLASH,
-            QwenPreset.infer("qwen3.8-omni-flash-realtime", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime")
-        )
-        assertEquals(
-            QwenPreset.OMNI_3_FLASH,
-            QwenPreset.infer("qwen3-omni-flash-realtime", "wss://dashscope.aliyuncs.com/api-ws/v1/realtime/")
-        )
-        assertEquals(
-            QwenPreset.CUSTOM,
-            QwenPreset.infer("qwen3.8-omni-flash-realtime", "wss://ws-123.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime")
-        )
-        assertEquals(QwenPreset.OMNI_TURBO, QwenPreset.fromId("qwen_omni_turbo"))
-
-        assertEquals(
             GlmPreset.REALTIME_FLASH,
             GlmPreset.infer("glm-realtime-flash", "wss://open.bigmodel.cn/api/paas/v4/realtime")
         )
@@ -54,14 +40,10 @@ class RealtimeProvidersProtocolTest {
     }
 
     @Test
-    fun `audioConfigFor returns expected sample rates per provider`() {
+    fun `audioConfigFor returns expected sample rates per ws provider`() {
         val stepFun = RealtimeWebSocketProtocol.audioConfigFor(VoiceProvider.STEPFUN)
         assertEquals(24000, stepFun.captureSampleRate)
         assertEquals(24000, stepFun.playbackSampleRate)
-
-        val qwen = RealtimeWebSocketProtocol.audioConfigFor(VoiceProvider.QWEN)
-        assertEquals(16000, qwen.captureSampleRate)
-        assertEquals(24000, qwen.playbackSampleRate)
 
         val glm = RealtimeWebSocketProtocol.audioConfigFor(VoiceProvider.GLM)
         assertEquals(16000, glm.captureSampleRate)
@@ -73,30 +55,25 @@ class RealtimeProvidersProtocolTest {
     }
 
     @Test
-    fun `buildConnectionSpec handles bearer headers model deduplication and baidu access token`() {
-        val qwenSpec = RealtimeWebSocketProtocol.buildConnectionSpec(
-            VoiceAssistantConfig(provider = VoiceProvider.QWEN),
-            "sk-qwen-test"
-        )
-        assertEquals(
-            "https://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime",
-            qwenSpec.url
-        )
-        assertEquals("Bearer sk-qwen-test", qwenSpec.authHeader)
+    fun `provider transport flags separate sdk and websocket providers`() {
+        assertFalse(VoiceProvider.DOUBAO.isWebSocketRealtime)
+        assertFalse(VoiceProvider.QWEN.isWebSocketRealtime)
+        assertTrue(VoiceProvider.STEPFUN.isWebSocketRealtime)
+        assertTrue(VoiceProvider.GLM.isWebSocketRealtime)
+        assertTrue(VoiceProvider.BAIDU.isWebSocketRealtime)
+    }
 
-        val qwenCustomWithModel = RealtimeWebSocketProtocol.buildConnectionSpec(
-            VoiceAssistantConfig(
-                provider = VoiceProvider.QWEN,
-                qwenUrl = "wss://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=custom-qwen",
-                qwenModel = "ignored-model"
-            ),
-            "sk-qwen-ws"
+    @Test
+    fun `buildConnectionSpec handles bearer headers model deduplication and baidu access token`() {
+        val stepFunSpec = RealtimeWebSocketProtocol.buildConnectionSpec(
+            VoiceAssistantConfig(provider = VoiceProvider.STEPFUN),
+            "sk-step-test"
         )
         assertEquals(
-            "https://ws-abc.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=custom-qwen",
-            qwenCustomWithModel.url
+            "https://api.stepfun.com/v1/realtime?model=stepaudio-3-realtime",
+            stepFunSpec.url
         )
-        assertEquals("Bearer sk-qwen-ws", qwenCustomWithModel.authHeader)
+        assertEquals("Bearer sk-step-test", stepFunSpec.authHeader)
 
         val glmSpec = RealtimeWebSocketProtocol.buildConnectionSpec(
             VoiceAssistantConfig(provider = VoiceProvider.GLM),
@@ -130,17 +107,7 @@ class RealtimeProvidersProtocolTest {
     }
 
     @Test
-    fun `buildSessionUpdatePayload matches qwen glm and baidu formats`() {
-        val qwenCfg = VoiceAssistantConfig(provider = VoiceProvider.QWEN, qwenVoiceId = "Serena")
-        val qwenTools = RealtimeWebSocketProtocol.buildToolsJsonArray(VoiceProvider.QWEN, allowDoorLock = false)
-        val qwenSession = JSONObject(
-            RealtimeWebSocketProtocol.buildSessionUpdatePayload(qwenCfg, qwenTools, "evt-q")
-        ).getJSONObject("session")
-        assertEquals("pcm", qwenSession.getString("input_audio_format"))
-        assertEquals("pcm", qwenSession.getString("output_audio_format"))
-        assertEquals("Serena", qwenSession.getString("voice"))
-        assertTrue(qwenSession.getJSONArray("tools").getJSONObject(0).has("function"))
-
+    fun `buildSessionUpdatePayload matches glm and baidu formats`() {
         val glmCfg = VoiceAssistantConfig(provider = VoiceProvider.GLM, glmVoiceId = "xiaochen")
         val glmTools = RealtimeWebSocketProtocol.buildToolsJsonArray(VoiceProvider.GLM, allowDoorLock = false)
         val glmSession = JSONObject(

@@ -167,6 +167,8 @@ dependencies {
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3"
     implementation 'com.bytedance.speechengine:speechengine_tob:0.0.15.2.1'
+    implementation 'com.alibaba.aoq:aoq-client-sdk:1.4.2'
+    implementation 'com.alibaba.aoq:aoq-plugin-opus:1.4.2'
     implementation 'com.squareup.okhttp3:okhttp:4.9.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20231013'

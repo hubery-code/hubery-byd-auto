@@ -10,12 +10,12 @@ data class VoicePreset(
 enum class VoiceProvider(val id: String, val label: String) {
     DOUBAO("doubao", "豆包实时语音"),
     STEPFUN("stepfun", "StepFun 实时语音"),
-    QWEN("qwen", "阿里云 Qwen-Omni 实时语音"),
+    QWEN("qwen", "阿里云 Qwen-Audio 3.1（AOQ SDK）"),
     GLM("glm", "智谱 GLM-Realtime"),
     BAIDU("baidu", "百度端到端 Flex 实时语音");
 
     val isWebSocketRealtime: Boolean
-        get() = this != DOUBAO
+        get() = this == STEPFUN || this == GLM || this == BAIDU
 
     companion object {
         fun fromId(raw: String?): VoiceProvider =
@@ -43,7 +43,7 @@ data class VoiceAssistantConfig(
     val stepFunModel: String = DEFAULT_STEPFUN_MODEL,
     val stepFunVoiceId: String = DEFAULT_STEPFUN_VOICE_ID,
     val qwenApiKey: String = "",
-    val qwenPreset: QwenPreset = QwenPreset.OMNI_38_FLASH,
+    val qwenPreset: QwenPreset = QwenPreset.AUDIO_31_FLASH,
     val qwenUrl: String = DEFAULT_QWEN_URL,
     val qwenModel: String = DEFAULT_QWEN_MODEL,
     val qwenVoiceId: String = DEFAULT_QWEN_VOICE_ID,
@@ -124,9 +124,9 @@ data class VoiceAssistantConfig(
         const val DEFAULT_STEPFUN_URL = "wss://api.stepfun.com/v1/realtime"
         const val DEFAULT_STEPFUN_MODEL = "stepaudio-3-realtime"
         const val DEFAULT_STEPFUN_VOICE_ID = "qingchunshaonv"
-        const val DEFAULT_QWEN_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/realtime"
-        const val DEFAULT_QWEN_MODEL = "qwen3.8-omni-flash-realtime"
-        const val DEFAULT_QWEN_VOICE_ID = "Cherry"
+        const val DEFAULT_QWEN_URL = "https://token-plan.cn-beijing.maas.aliyuncs.com"
+        const val DEFAULT_QWEN_MODEL = "qwen-audio-3.1-realtime-flash"
+        const val DEFAULT_QWEN_VOICE_ID = "longanqian_v3.1"
         const val DEFAULT_GLM_URL = "wss://open.bigmodel.cn/api/paas/v4/realtime"
         const val DEFAULT_GLM_MODEL = "glm-realtime-flash"
         const val DEFAULT_GLM_VOICE_ID = "tongtong"

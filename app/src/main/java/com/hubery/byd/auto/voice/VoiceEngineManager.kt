@@ -31,12 +31,18 @@ object VoiceEngineManager {
     private val doubaoStateListener = DoubaoVoiceEngineManager.StateListener {
         publishSnapshot(VoiceProvider.DOUBAO, it)
     }
+    private val qwenAoqStateListener = QwenAoqVoiceEngineManager.StateListener {
+        publishSnapshot(VoiceProvider.QWEN, it)
+    }
     private val realtimeWsStateListener = RealtimeWebSocketEngineManager.StateListener {
         val target = activeProvider?.takeIf { p -> p.isWebSocketRealtime } ?: VoiceProvider.STEPFUN
         publishSnapshot(target, it)
     }
     private val doubaoAmplitudeListener = DoubaoVoiceEngineManager.AmplitudeListener {
         publishAmplitude(VoiceProvider.DOUBAO, it)
+    }
+    private val qwenAoqAmplitudeListener = QwenAoqVoiceEngineManager.AmplitudeListener {
+        publishAmplitude(VoiceProvider.QWEN, it)
     }
     private val realtimeWsAmplitudeListener = RealtimeWebSocketEngineManager.AmplitudeListener {
         val target = activeProvider?.takeIf { p -> p.isWebSocketRealtime } ?: VoiceProvider.STEPFUN
@@ -45,8 +51,10 @@ object VoiceEngineManager {
 
     init {
         DoubaoVoiceEngineManager.addListener(doubaoStateListener)
+        QwenAoqVoiceEngineManager.addListener(qwenAoqStateListener)
         RealtimeWebSocketEngineManager.addListener(realtimeWsStateListener)
         DoubaoVoiceEngineManager.addAmplitudeListener(doubaoAmplitudeListener)
+        QwenAoqVoiceEngineManager.addAmplitudeListener(qwenAoqAmplitudeListener)
         RealtimeWebSocketEngineManager.addAmplitudeListener(realtimeWsAmplitudeListener)
     }
 
@@ -73,17 +81,20 @@ object VoiceEngineManager {
     }
 
     fun isSessionActive(): Boolean {
-        return DoubaoVoiceEngineManager.isSessionActive() || RealtimeWebSocketEngineManager.isSessionActive()
+        return DoubaoVoiceEngineManager.isSessionActive() ||
+            QwenAoqVoiceEngineManager.isSessionActive() ||
+            RealtimeWebSocketEngineManager.isSessionActive()
     }
 
     fun isAecModelReady(
         context: Context,
         provider: VoiceProvider = VoiceAssistantConfigStore.load(context).provider
     ): Boolean {
-        return if (provider.isWebSocketRealtime) {
-            RealtimeWebSocketEngineManager.isAecReady()
-        } else {
-            DoubaoVoiceEngineManager.isAecModelReady(context)
+        return when (provider) {
+            VoiceProvider.DOUBAO -> DoubaoVoiceEngineManager.isAecModelReady(context)
+            VoiceProvider.QWEN -> QwenAoqVoiceEngineManager.isSdkReady()
+            VoiceProvider.STEPFUN, VoiceProvider.GLM, VoiceProvider.BAIDU ->
+                RealtimeWebSocketEngineManager.isAecReady()
         }
     }
 
@@ -91,18 +102,29 @@ object VoiceEngineManager {
         appContext = context.applicationContext
         val config = VoiceAssistantConfigStore.load(context)
         activeProvider = config.provider
-        if (config.provider == VoiceProvider.DOUBAO) {
-            RealtimeWebSocketEngineManager.stopSession("")
-            DoubaoVoiceEngineManager.startSession(context)
-        } else {
-            DoubaoVoiceEngineManager.stopSession("")
-            RealtimeWebSocketEngineManager.startSession(context)
+        when (config.provider) {
+            VoiceProvider.DOUBAO -> {
+                QwenAoqVoiceEngineManager.stopSession("")
+                RealtimeWebSocketEngineManager.stopSession("")
+                DoubaoVoiceEngineManager.startSession(context)
+            }
+            VoiceProvider.QWEN -> {
+                DoubaoVoiceEngineManager.stopSession("")
+                RealtimeWebSocketEngineManager.stopSession("")
+                QwenAoqVoiceEngineManager.startSession(context)
+            }
+            VoiceProvider.STEPFUN, VoiceProvider.GLM, VoiceProvider.BAIDU -> {
+                DoubaoVoiceEngineManager.stopSession("")
+                QwenAoqVoiceEngineManager.stopSession("")
+                RealtimeWebSocketEngineManager.startSession(context)
+            }
         }
     }
 
     fun stopSession(reason: String = "") {
         activeProvider = null
         DoubaoVoiceEngineManager.stopSession(reason)
+        QwenAoqVoiceEngineManager.stopSession(reason)
         RealtimeWebSocketEngineManager.stopSession(reason)
         val snapshot = VoiceUiSnapshot(state = VoiceSessionState.IDLE, statusDetail = reason)
         postSnapshot(null, snapshot)
@@ -111,20 +133,22 @@ object VoiceEngineManager {
     fun toggleMuteRecorder() {
         val context = appContext ?: return
         val provider = activeProvider ?: VoiceAssistantConfigStore.load(context).provider
-        if (provider == VoiceProvider.DOUBAO) {
-            DoubaoVoiceEngineManager.toggleMuteRecorder()
-        } else {
-            RealtimeWebSocketEngineManager.toggleMuteRecorder()
+        when (provider) {
+            VoiceProvider.DOUBAO -> DoubaoVoiceEngineManager.toggleMuteRecorder()
+            VoiceProvider.QWEN -> QwenAoqVoiceEngineManager.toggleMuteRecorder()
+            VoiceProvider.STEPFUN, VoiceProvider.GLM, VoiceProvider.BAIDU ->
+                RealtimeWebSocketEngineManager.toggleMuteRecorder()
         }
     }
 
     fun interruptResponse() {
         val context = appContext ?: return
         val provider = activeProvider ?: VoiceAssistantConfigStore.load(context).provider
-        if (provider == VoiceProvider.DOUBAO) {
-            DoubaoVoiceEngineManager.interruptResponse()
-        } else {
-            RealtimeWebSocketEngineManager.interruptResponse()
+        when (provider) {
+            VoiceProvider.DOUBAO -> DoubaoVoiceEngineManager.interruptResponse()
+            VoiceProvider.QWEN -> QwenAoqVoiceEngineManager.interruptResponse()
+            VoiceProvider.STEPFUN, VoiceProvider.GLM, VoiceProvider.BAIDU ->
+                RealtimeWebSocketEngineManager.interruptResponse()
         }
     }
 

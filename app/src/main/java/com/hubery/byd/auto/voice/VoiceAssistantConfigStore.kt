@@ -7,7 +7,7 @@ object VoiceAssistantConfigStore {
     private const val TAG = "VoiceConfigStore"
     private const val PREFS_NAME = "voice_assistant_prefs"
     private const val KEY_SCHEMA_VERSION = "config_schema_version"
-    private const val CURRENT_SCHEMA_VERSION = 6
+    private const val CURRENT_SCHEMA_VERSION = 7
 
     private const val KEY_API_KEY = "api_key"
     private const val KEY_PROVIDER = "provider"
@@ -93,15 +93,44 @@ object VoiceAssistantConfigStore {
             }
         }
 
-        val qwenModel = prefs.getString(KEY_QWEN_MODEL, defaults.qwenModel)
+        val rawQwenModel = prefs.getString(KEY_QWEN_MODEL, defaults.qwenModel)
             ?.trim()?.ifEmpty { defaults.qwenModel } ?: defaults.qwenModel
-        val qwenUrl = prefs.getString(KEY_QWEN_URL, defaults.qwenUrl)
+        val rawQwenUrl = prefs.getString(KEY_QWEN_URL, defaults.qwenUrl)
             ?.trim()?.ifEmpty { defaults.qwenUrl } ?: defaults.qwenUrl
-        val storedQwenPreset = QwenPreset.fromId(prefs.getString(KEY_QWEN_PRESET, null))
-        val qwenPreset = when {
-            storedQwenPreset == QwenPreset.CUSTOM -> QwenPreset.CUSTOM
-            storedQwenPreset != null && storedQwenPreset.matches(qwenModel, qwenUrl) -> storedQwenPreset
-            else -> QwenPreset.infer(qwenModel, qwenUrl)
+        val rawQwenVoiceId = prefs.getString(KEY_QWEN_VOICE_ID, defaults.qwenVoiceId)
+            ?.trim()?.ifEmpty { defaults.qwenVoiceId } ?: defaults.qwenVoiceId
+        val rawQwenPresetId = prefs.getString(KEY_QWEN_PRESET, null)
+        val migratedLegacyQwenOmni =
+            rawQwenModel.contains("omni", ignoreCase = true) ||
+                rawQwenUrl.contains("dashscope.aliyuncs.com", ignoreCase = true) ||
+                rawQwenUrl.contains("dashscope-intl.aliyuncs.com", ignoreCase = true) ||
+                rawQwenPresetId.equals("qwen38_omni_flash", ignoreCase = true) ||
+                rawQwenPresetId.equals("qwen3_omni_flash", ignoreCase = true) ||
+                rawQwenPresetId.equals("qwen_omni_turbo", ignoreCase = true)
+        val legacyOmniVoices = setOf("cherry", "serena", "ethan", "chelsie", "tina")
+        val qwenPreset: QwenPreset
+        val qwenModel: String
+        val qwenUrl: String
+        val qwenVoiceId: String
+        if (migratedLegacyQwenOmni) {
+            qwenPreset = QwenPreset.AUDIO_31_FLASH
+            qwenModel = qwenPreset.model
+            qwenUrl = qwenPreset.url
+            qwenVoiceId = if (rawQwenVoiceId.lowercase() in legacyOmniVoices) {
+                qwenPreset.defaultVoiceId
+            } else {
+                rawQwenVoiceId
+            }
+        } else {
+            val storedQwenPreset = QwenPreset.fromId(rawQwenPresetId)
+            qwenModel = rawQwenModel
+            qwenUrl = rawQwenUrl
+            qwenVoiceId = rawQwenVoiceId
+            qwenPreset = when {
+                storedQwenPreset == QwenPreset.CUSTOM -> QwenPreset.CUSTOM
+                storedQwenPreset != null && storedQwenPreset.matches(qwenModel, qwenUrl) -> storedQwenPreset
+                else -> QwenPreset.infer(qwenModel, qwenUrl)
+            }
         }
 
         val glmModel = prefs.getString(KEY_GLM_MODEL, defaults.glmModel)
@@ -139,8 +168,7 @@ object VoiceAssistantConfigStore {
             qwenPreset = qwenPreset,
             qwenUrl = qwenUrl,
             qwenModel = qwenModel,
-            qwenVoiceId = prefs.getString(KEY_QWEN_VOICE_ID, defaults.qwenVoiceId)
-                ?.trim()?.ifEmpty { defaults.qwenVoiceId } ?: defaults.qwenVoiceId,
+            qwenVoiceId = qwenVoiceId,
             glmApiKey = prefs.getString(KEY_GLM_API_KEY, "") ?: "",
             glmPreset = glmPreset,
             glmUrl = glmUrl,
@@ -179,18 +207,24 @@ object VoiceAssistantConfigStore {
             customInstructions = prefs.getString(KEY_CUSTOM_INSTRUCTIONS, "") ?: ""
         )
 
-        if (storedVersion < CURRENT_SCHEMA_VERSION || migratedLegacy25) {
+        if (storedVersion < CURRENT_SCHEMA_VERSION || migratedLegacy25 || migratedLegacyQwenOmni) {
             prefs.edit()
                 .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
                 .putBoolean(KEY_USE_QUIC, effectiveQuic)
                 .putString(KEY_STEPFUN_PRESET, stepFunPreset.id)
                 .putString(KEY_STEPFUN_MODEL, stepFunModel)
                 .putString(KEY_STEPFUN_URL, stepFunUrl)
+                .putString(KEY_QWEN_PRESET, qwenPreset.id)
+                .putString(KEY_QWEN_MODEL, qwenModel)
+                .putString(KEY_QWEN_URL, qwenUrl)
+                .putString(KEY_QWEN_VOICE_ID, qwenVoiceId)
                 .apply()
             FileLogger.i(
                 TAG,
                 "Migrated voice config schema $storedVersion -> $CURRENT_SCHEMA_VERSION " +
-                    "(useQuic=$effectiveQuic, migratedLegacy25=$migratedLegacy25, stepFunPreset=${stepFunPreset.id})"
+                    "(useQuic=$effectiveQuic, migratedLegacy25=$migratedLegacy25, " +
+                    "migratedLegacyQwenOmni=$migratedLegacyQwenOmni, " +
+                    "stepFunPreset=${stepFunPreset.id}, qwenPreset=${qwenPreset.id})"
             )
         }
         return config

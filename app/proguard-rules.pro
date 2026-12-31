@@ -1,3 +1,5 @@
 -keep class com.bytedance.speech.speechengine.SpeechEngineImpl { *; }
 -keep class com.bytedance.speech.speechengine.** { *; }
 -keep class com.hubery.byd.auto.voice.WebRtcAec3Native { *; }
+-keep class com.alibaba.aoq.clientsdk.** { *; }
+-dontwarn com.alibaba.aoq.clientsdk.**
