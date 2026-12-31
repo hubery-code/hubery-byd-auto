@@ -298,7 +298,8 @@ object DoubaoVoiceEngineManager {
         ctx: Context,
         config: VoiceAssistantConfig,
         apiKey: String,
-        token: Int
+        token: Int,
+        statusDetail: String = "正在建立全双工语音连接…"
     ) {
         if (token != sessionToken.get()) return
         destroyEngineInternal()
@@ -330,7 +331,7 @@ object DoubaoVoiceEngineManager {
         publishSnapshot(
             VoiceUiSnapshot(
                 state = VoiceSessionState.CONNECTING,
-                statusDetail = "正在建立全双工语音连接…",
+                statusDetail = statusDetail,
                 sessionId = sessionId
             )
         )
@@ -456,6 +457,32 @@ object DoubaoVoiceEngineManager {
                 " key=${VoiceAssistantConfigStore.maskedApiKey(apiKey)}" +
                 " tools=${config.enableVehicleTools}"
         )
+    }
+
+    private fun handleVoiceServiceErrorOnWorker(token: Int, code: String?, message: String?) {
+        if (token != sessionToken.get()) return
+        val config = activeConfig
+        val ctx = appContext
+        if (config != null && ctx != null && config.useQuicTransport &&
+            VoiceErrorFormatter.isTransportFailure(code, message)
+        ) {
+            val fallbackToken = token + 1
+            if (!sessionToken.compareAndSet(token, fallbackToken)) return
+            val fallbackConfig = config.copy(
+                useQuicTransport = false,
+                dialogAddress = VoiceAssistantConfig.DEFAULT_DIALOG_ADDRESS
+            )
+            FileLogger.w(TAG, "QUIC failed, falling back to WebSocket code=${code.orEmpty()}")
+            startSessionOnWorker(
+                ctx = ctx,
+                config = fallbackConfig,
+                apiKey = config.effectiveApiKey(),
+                token = fallbackToken,
+                statusDetail = "QUIC 通道连接失败，已切换 WebSocket，正在重连…"
+            )
+            return
+        }
+        handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(code, message))
     }
 
     private fun stopSessionOnWorker(reason: String, closingToken: Int) {
@@ -592,7 +619,7 @@ object DoubaoVoiceEngineManager {
             }
             SpeechEngineDefines.MESSAGE_TYPE_ENGINE_ERROR -> {
                 FileLogger.e(TAG, "Callback ENGINE_ERROR payload=${payload.take(500)}")
-                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format("", payload))
+                handleVoiceServiceErrorOnWorker(token, "", payload)
             }
             SpeechEngineDefines.MESSAGE_TYPE_DIALOG_DOWNLINK_EVENT -> {
                 handleDownlinkEventOnWorker(token, payload)
@@ -722,7 +749,7 @@ object DoubaoVoiceEngineManager {
             }
             is SeeduplexDownlinkEvent.ErrorEvent -> {
                 FileLogger.e(TAG, "Downlink error code=${event.code} msg=${event.message}")
-                handleEngineErrorOnWorker(token, VoiceErrorFormatter.format(event.code, event.message))
+                handleVoiceServiceErrorOnWorker(token, event.code, event.message)
             }
             is SeeduplexDownlinkEvent.SessionUpdated,
             is SeeduplexDownlinkEvent.ResponseDone,

@@ -305,6 +305,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
         }
         spIdleTimeout.setSelection(timeoutIndex)
         etInstructions.setText(config.customInstructions)
+        updateDoubaoKeyWarning(config)
     }
 
     private fun readConfigFromUi(): VoiceAssistantConfig {
@@ -518,6 +519,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
         btnSave.setOnClickListener {
             val cfg = readConfigFromUi()
+            updateDoubaoKeyWarning(cfg)
             VoiceAssistantConfigStore.save(this, cfg)
             FloatVoiceBallManager.setEnabled(this, cfg.showFloatingBall)
             FloatVoiceAssistantManager.applyWaveStyle(cfg.waveStyle)
@@ -527,6 +529,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
         btnTest.setOnClickListener {
             val cfg = readConfigFromUi()
+            updateDoubaoKeyWarning(cfg)
             VoiceAssistantConfigStore.save(this, cfg)
             FloatVoiceBallManager.setEnabled(this, cfg.showFloatingBall)
             FloatVoiceAssistantManager.applyWaveStyle(cfg.waveStyle)
@@ -644,7 +647,7 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private fun apiKeyLabel(provider: VoiceProvider): String {
         return when (provider) {
-            VoiceProvider.DOUBAO -> "火山引擎 API Key（留空则使用构建时 local.properties）"
+            VoiceProvider.DOUBAO -> "豆包语音引擎 API Key（通常为 UUID，留空则使用构建时 local.properties）"
             VoiceProvider.STEPFUN -> "StepFun API Key（留空则使用构建时 local.properties）"
             VoiceProvider.QWEN -> "阿里云百炼 API Key（留空则使用构建时 local.properties）"
             VoiceProvider.GLM -> "智谱 BigModel API Key（留空则使用构建时 local.properties）"
@@ -654,11 +657,21 @@ class VoiceAssistantConfigActivity : BaseActivity() {
 
     private fun apiKeyHint(provider: VoiceProvider): String {
         return when (provider) {
-            VoiceProvider.DOUBAO -> "请输入新版控制台 API Key"
+            VoiceProvider.DOUBAO -> "请输入语音引擎 API Key（UUID 格式），不是火山方舟 ark- Key"
             VoiceProvider.STEPFUN -> "请输入 StepFun API Key"
             VoiceProvider.QWEN -> "请输入 sk- 开头的百炼 API Key"
             VoiceProvider.GLM -> "请输入智谱 API Key（id.secret）"
             VoiceProvider.BAIDU -> "请输入千帆 bce-v3/... 或 24.xxx access_token"
+        }
+    }
+
+    private fun updateDoubaoKeyWarning(config: VoiceAssistantConfig) {
+        val isArkKey = config.provider == VoiceProvider.DOUBAO &&
+            config.effectiveApiKey().startsWith("ark-", ignoreCase = true)
+        etApiKey.error = if (isArkKey) {
+            "豆包语音需要语音引擎 API Key（通常为 UUID），不是火山方舟 ark- Key"
+        } else {
+            null
         }
     }
 

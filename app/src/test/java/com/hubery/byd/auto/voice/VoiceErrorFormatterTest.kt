@@ -2,9 +2,20 @@ package com.hubery.byd.auto.voice
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceErrorFormatterTest {
+    private val realMinus525Payload = """
+        {
+          "err_code": -525,
+          "err_msg": {
+            "error_code": -521,
+            "extra_info": "{\"bis\":{\"connection_mode\":4,\"extra\":\"\",\"flags\":128,\"ping\":0,\"rebuild\":false,\"stream_id\":3,\"timeout\":30000,\"transport_type\":0},\"stream_server_error\":2009}"
+          }
+        }
+    """.trimIndent()
+
     @Test
     fun `raw engine json with 403 maps to api key error`() {
         val result = VoiceErrorFormatter.format(
@@ -34,6 +45,37 @@ class VoiceErrorFormatterTest {
     }
 
     @Test
+    fun `transport timeout 400010 maps to timeout error`() {
+        val result = VoiceErrorFormatter.format(
+            "",
+            """{"err_code":400010,"err_msg":"Transport connection timed out."}"""
+        )
+
+        assertEquals("语音服务连接超时，请检查网络后重试", result)
+        assertFalse(result.contains("{"))
+    }
+
+    @Test
+    fun `real nested minus 525 payload with timeout metadata maps to connection error`() {
+        val result = VoiceErrorFormatter.format("", realMinus525Payload)
+
+        assertEquals("语音服务鉴权或连接失败，请检查 API Key 和网络", result)
+        assertFalse(result.contains("{"))
+    }
+
+    @Test
+    fun `downlink minus 525 object preserves connection classification`() {
+        val event = SeeduplexProtocol.parseDownlinkEvent(
+            """{"type":"error","err_code":-525,"err_msg":{"error_code":-521,"extra_info":"{\"bis\":{\"timeout\":30000},\"stream_server_error\":2009}"}}"""
+        ) as SeeduplexDownlinkEvent.ErrorEvent
+
+        assertEquals(
+            "语音服务鉴权或连接失败，请检查 API Key 和网络",
+            VoiceErrorFormatter.format(event.code, event.message)
+        )
+    }
+
+    @Test
     fun `connection and network failures map to network error`() {
         assertEquals(
             "网络或连接失败，请检查网络后重试",
@@ -41,7 +83,46 @@ class VoiceErrorFormatterTest {
         )
         assertEquals(
             "网络或连接失败，请检查网络后重试",
-            VoiceErrorFormatter.format("", "Network is unreachable")
+            VoiceErrorFormatter.format("", "net::ERR_NAME_NOT_RESOLVED")
+        )
+        assertEquals(
+            "网络或连接失败，请检查网络后重试",
+            VoiceErrorFormatter.format("", "net::ERR_CONNECTION_REFUSED")
+        )
+    }
+
+    @Test
+    fun `http authentication failure maps to auth error`() {
+        assertEquals(
+            "API Key 无效或已过期/额度不足，请检查设置",
+            VoiceErrorFormatter.format("", "HTTP Authentication failed; no valid credentials available")
+        )
+    }
+
+    @Test
+    fun `transport failure detection excludes auth and nested stream errors`() {
+        assertTrue(
+            VoiceErrorFormatter.isTransportFailure(
+                "",
+                """{"err_code":400010,"err_msg":"Transport connection timed out."}"""
+            )
+        )
+        assertTrue(VoiceErrorFormatter.isTransportFailure("", "net::ERR_NAME_NOT_RESOLVED"))
+        assertTrue(VoiceErrorFormatter.isTransportFailure("", "Start connection failed"))
+        assertTrue(VoiceErrorFormatter.isTransportFailure("", "net::ERR_CONNECTION_REFUSED"))
+        assertFalse(VoiceErrorFormatter.isTransportFailure("", realMinus525Payload))
+        assertFalse(VoiceErrorFormatter.isTransportFailure("403", "Forbidden"))
+        assertFalse(
+            VoiceErrorFormatter.isTransportFailure(
+                "",
+                "HTTP Authentication failed; no valid credentials available"
+            )
+        )
+        assertFalse(
+            VoiceErrorFormatter.isTransportFailure(
+                "403",
+                "Start connection failed: HTTP Authentication failed"
+            )
         )
     }
 

@@ -274,7 +274,7 @@
                                 android:id="@+id/tv_voice_api_key_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="火山引擎 API Key（留空则使用构建时 local.properties）"
+                                android:text="豆包语音引擎 API Key（通常为 UUID，留空则使用构建时 local.properties）"
                                 android:textColor="@color/cockpit_text_secondary"
                                 android:textSize="11.5sp" />
 
@@ -291,7 +291,7 @@
                                     android:layout_height="40dp"
                                     android:layout_weight="1"
                                     android:background="@drawable/bg_cockpit_inset_box"
-                                    android:hint="请输入新版控制台 API Key"
+                                    android:hint="请输入语音引擎 API Key（UUID 格式），不是火山方舟 ark- Key"
                                     android:imeOptions="flagNoExtractUi|flagForceAscii"
                                     android:inputType="textPassword"
                                     android:paddingStart="10dp"

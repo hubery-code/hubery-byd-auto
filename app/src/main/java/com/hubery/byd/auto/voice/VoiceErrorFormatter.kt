@@ -42,6 +42,8 @@ internal object VoiceErrorFormatter {
                 lower.contains("credit") || lower.contains("balance") ||
                 lower.contains("rate limit") || parsed.code == "429" || parsed.rawCode == "429" ->
                 QUOTA_ERROR
+            parsed.code == "400010" || parsed.rawCode == "400010" ->
+                TIMEOUT_ERROR
             lower.contains("timeout") || lower.contains("timed out") ->
                 TIMEOUT_ERROR
             isNetworkFailure(lower) ->
@@ -50,6 +52,21 @@ internal object VoiceErrorFormatter {
                 "语音服务错误（${parsed.code}），请稍后重试"
             else -> GENERIC_ERROR
         }
+    }
+
+    fun isTransportFailure(code: String?, message: String?): Boolean {
+        val parsed = parse(code, message)
+        val lower = "${parsed.rawCode}\n${parsed.code}\n${parsed.message}".lowercase()
+        val formatted = format(code, message)
+        if (formatted != TIMEOUT_ERROR && formatted != NETWORK_ERROR) return false
+        return parsed.code == "400010" || parsed.rawCode == "400010" ||
+            lower.contains("transport connection timed out") ||
+            lower.contains("err_name_not_resolved") || lower.contains("name not resolved") ||
+            lower.contains("start connection failed") ||
+            lower.contains("err_connection_refused") || lower.contains("connection refused") ||
+            lower.contains("err_connection_reset") || lower.contains("connection reset") ||
+            lower.contains("err_network_changed") || lower.contains("network changed") ||
+            lower.contains("network is unreachable")
     }
 
     private fun parse(code: String?, message: String?): ParsedError {
@@ -117,8 +134,14 @@ internal object VoiceErrorFormatter {
     private fun isNetworkFailure(lower: String): Boolean {
         return lower.contains("start connection failed") ||
             lower.contains("connection failed") ||
+            lower.contains("connection refused") ||
+            lower.contains("connection reset") ||
             lower.contains("failed to connect") ||
             lower.contains("connect failed") ||
+            lower.contains("err_name_not_resolved") || lower.contains("name not resolved") ||
+            lower.contains("err_connection_refused") || lower.contains("err_connection_reset") ||
+            lower.contains("err_network_changed") || lower.contains("network changed") ||
+            lower.contains("dns") ||
             lower.contains("network") || lower.contains("websocket") ||
             lower.contains("web socket") || lower.contains("handshake") ||
             lower.contains("unreachable") || lower.contains("socket") ||
