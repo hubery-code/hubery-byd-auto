@@ -205,6 +205,8 @@ class StepFunRealtimeProtocolTest {
             )
         )
         assertTrue(StepFunRealtimeProtocol.isRecoverableError("", "No active response found"))
+        assertTrue(StepFunRealtimeProtocol.isRecoverableError("", "no ongoing response to cancel"))
+        assertTrue(StepFunRealtimeProtocol.isRecoverableError("response_not_active", ""))
         assertFalse(StepFunRealtimeProtocol.isRecoverableError("401", "invalid_api_key"))
         assertFalse(StepFunRealtimeProtocol.isRecoverableError("insufficient_quota", "quota exceeded"))
     }

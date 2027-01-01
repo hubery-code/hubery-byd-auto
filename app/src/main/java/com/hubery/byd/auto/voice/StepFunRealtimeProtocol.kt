@@ -247,6 +247,8 @@ object StepFunRealtimeProtocol {
         val normalized = "${code.orEmpty()} ${message.orEmpty()}".lowercase()
         return normalized.contains("response_cancel_not_active") ||
             normalized.contains("no active response") ||
+            normalized.contains("no ongoing response") ||
+            normalized.contains("response_not_active") ||
             normalized.contains("conversation_already_has_active_response") ||
             normalized.contains("already has an active response") ||
             normalized.contains("input_audio_buffer_commit_empty") ||

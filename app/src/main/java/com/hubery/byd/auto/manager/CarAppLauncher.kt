@@ -210,6 +210,43 @@ object CarAppLauncher {
             return AppLaunchResult(false, null, "请告诉我需要打开的应用名称")
         }
 
+        val installedApps = collectLaunchableApps(context, query)
+        val matched = resolveApp(query, installedApps)
+        if (matched == null) {
+            val suggestions = suggestSimilarApps(query, installedApps, limit = 3)
+            val msg = if (suggestions.isNotEmpty()) {
+                "车机上未找到「$query」应用，相近应用有：${suggestions.joinToString("、") { it.label }}"
+            } else {
+                "车机上未找到「$query」应用"
+            }
+            FileLogger.w(TAG, "launchAppByName not found query=$query suggestions=${suggestions.map { it.label }}")
+            return AppLaunchResult(false, null, msg)
+        }
+
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(matched.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            ?: return AppLaunchResult(false, matched, "应用「${matched.label}」暂时无法启动")
+
+        return try {
+            context.startActivity(launchIntent)
+            FileLogger.i(TAG, "launchAppByName query=$query matched=${matched.label}(${matched.packageName})")
+            AppLaunchResult(true, matched, "已打开${matched.label}")
+        } catch (error: Exception) {
+            FileLogger.e(TAG, "launchAppByName failed pkg=${matched.packageName}", error)
+            AppLaunchResult(false, matched, "打开「${matched.label}」失败：${error.message ?: "未知错误"}")
+        }
+    }
+
+    /**
+     * 只做匹配、不启动，供端侧兜底判断“这句话是不是在说一个已安装应用”。
+     */
+    fun resolveLaunchableApp(context: Context, rawQuery: String): InstalledApp? {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return null
+        return resolveApp(query, collectLaunchableApps(context, query))
+    }
+
+    private fun collectLaunchableApps(context: Context, query: String): List<InstalledApp> {
         val pm = context.packageManager
         val launchableMap = linkedMapOf<String, InstalledApp>()
 
@@ -246,30 +283,6 @@ object CarAppLauncher {
             }
         }
 
-        val installedApps = launchableMap.values.toList()
-        val matched = resolveApp(query, installedApps)
-        if (matched == null) {
-            val suggestions = suggestSimilarApps(query, installedApps, limit = 3)
-            val msg = if (suggestions.isNotEmpty()) {
-                "车机上未找到「$query」应用，相近应用有：${suggestions.joinToString("、") { it.label }}"
-            } else {
-                "车机上未找到「$query」应用"
-            }
-            FileLogger.w(TAG, "launchAppByName not found query=$query suggestions=${suggestions.map { it.label }}")
-            return AppLaunchResult(false, null, msg)
-        }
-
-        val launchIntent = pm.getLaunchIntentForPackage(matched.packageName)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            ?: return AppLaunchResult(false, matched, "应用「${matched.label}」暂时无法启动")
-
-        return try {
-            context.startActivity(launchIntent)
-            FileLogger.i(TAG, "launchAppByName query=$query matched=${matched.label}(${matched.packageName})")
-            AppLaunchResult(true, matched, "已打开${matched.label}")
-        } catch (error: Exception) {
-            FileLogger.e(TAG, "launchAppByName failed pkg=${matched.packageName}", error)
-            AppLaunchResult(false, matched, "打开「${matched.label}」失败：${error.message ?: "未知错误"}")
-        }
+        return launchableMap.values.toList()
     }
 }

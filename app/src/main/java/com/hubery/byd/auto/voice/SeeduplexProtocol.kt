@@ -78,7 +78,7 @@ object SeeduplexProtocol {
             sb.appendLine("4. 车辆扩展功能（引擎模拟音/模拟声浪开关与音源、方向盘加热、日间行车灯、能量回馈模式）必须调用 control_vehicle_feature，严禁用 open_app 去找“模拟音”或“模拟声”。")
             sb.appendLine("5. 查询车辆状态（综合、空调、车门后备箱引擎盖、电量、胎压、PM2.5与负离子、模拟音/方向盘加热等扩展功能）调用 query_vehicle_status。")
             sb.appendLine("6. 回家/去公司导航调用 navigate_preset；搜索目的地、搜索附近地点（如充电站/加油站/停车场）或退出导航调用 navigate_to。不要把“重新规划路线”等操作指令当作地点名。")
-            sb.appendLine("7. 打开任意车机应用（如汽水音乐、高德地图、微信、B站、酷我音乐、设置等）调用 open_app。")
+            sb.appendLine("7. 用户要求打开车机应用（如“打开高德地图”“打开汽水音乐”“打开微信”“打开B站”“打开设置”）时，必须立即调用 open_app 并传入应用名，绝不能只口头答应而不调用工具；用户说“你没打开/打不开”时再次调用 open_app 重试。语音识别可能把应用名识别成同音字（如把“高德地图”识别成“搞得地图”），请按最可能的车机应用名（高德地图）调用 open_app。")
             sb.appendLine("8. 播放指定歌曲/歌手/风格，或播放每日推荐/我喜欢的/最近播放/指定歌单，调用 play_music。当用户说“打开汽水音乐，播放xxx的歌”时直接调用 play_music 即可（会自动拉起汽水音乐），禁止重复调用 open_app。点歌后会释放音频焦点以便播放音乐并保持语音助手在线，严禁主动调用 end_voice_session 结束对话，回复请保持一句极简确认（例如“好的，为你播放周杰伦的歌”）。")
             sb.appendLine("9. 媒体播放、音量、收藏与播放模式控制（播放/继续播放、暂停、上一首、下一首、调大/调小/设置媒体音量、静音/取消静音、收藏/取消收藏当前歌曲、单曲循环/随机播放/列表循环）调用 control_media。发起播放或切歌后会释放音频焦点并保持语音助手在线，严禁主动调用 end_voice_session 结束对话，回复请保持极简（例如“好的，下一首”）。")
             if (allowDoorLockTool) {
@@ -86,8 +86,8 @@ object SeeduplexProtocol {
             } else {
                 sb.appendLine("10. 当前未开放车门锁语音控制；如果用户要求解锁或锁车，请礼貌说明出于安全考虑暂未开启该权限。")
             }
-            sb.appendLine("11. 工具执行完毕后会返回 JSON（含 ok 与 detail）。若 ok 为 false，必须如实告知用户原因，严禁声称已执行成功。")
-            sb.appendLine("12. 只有当用户明确表达结束/退出/再见/关闭对话时，才调用 end_voice_session。")
+            sb.appendLine("11. 工具执行完毕后会返回 JSON（含 ok 与 detail）。没有收到工具结果前，严禁声称已执行成功；若 ok 为 false，必须如实告知用户原因。")
+            sb.appendLine("12. 用户表达结束对话时（如“退下”“退出”“再见”“拜拜”“不聊了”“关闭语音助手”）必须调用 end_voice_session，不能只口头答应。")
         } else {
             sb.appendLine("当前处于纯聊天模式，未接入车控工具；若用户提出车控指令，请提示其到设置中开启“语音车控”开关。")
         }

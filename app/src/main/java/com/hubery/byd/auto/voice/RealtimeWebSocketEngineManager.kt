@@ -12,6 +12,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.hubery.byd.auto.manager.CarAppLauncher
 import com.hubery.byd.auto.util.FileLogger
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,6 +42,7 @@ object RealtimeWebSocketEngineManager {
     private const val SPEECH_WATCHDOG_MAX_DURATION_MS = 15_000L
     private const val MIN_SPEECH_RMS_FLOOR = 0.025f
     private const val SPEECH_ABOVE_NOISE_FACTOR = 2.2f
+    private const val LOCAL_FALLBACK_DELAY_MS = 250L
 
     fun interface StateListener {
         fun onSnapshotChanged(snapshot: VoiceUiSnapshot)
@@ -89,6 +91,17 @@ object RealtimeWebSocketEngineManager {
     private val postToolExecutedNames = mutableListOf<String>()
     private val pendingCalls = linkedMapOf<String, VoiceToolCallRequest>()
     private val executedCalls = mutableSetOf<String>()
+    private val responseToolCalls = mutableListOf<VoiceToolCallRequest>()
+    private var lastCompletedResponseToolCalls: List<VoiceToolCallRequest> = emptyList()
+    private var lastUserTranscript = ""
+    private var localFallbackPending = false
+    private var pendingLocalFallbackToken = 0
+    private val localIntentFallbackRunnable = Runnable {
+        val token = pendingLocalFallbackToken
+        if (isTokenActive(token) && !responseActive) {
+            maybeRunLocalFallback(token)
+        }
+    }
     private var pendingCloseAfterReply = false
     private val pendingPostCloseActions = mutableListOf<() -> Unit>()
     private var pendingReleaseAudioFocusAfterReply = false
@@ -260,6 +273,12 @@ object RealtimeWebSocketEngineManager {
         postToolExecutedNames.clear()
         pendingCalls.clear()
         executedCalls.clear()
+        responseToolCalls.clear()
+        lastCompletedResponseToolCalls = emptyList()
+        lastUserTranscript = ""
+        localFallbackPending = false
+        workerHandler.removeCallbacks(localIntentFallbackRunnable)
+        pendingLocalFallbackToken = 0
         pendingCloseAfterReply = false
         pendingPostCloseActions.clear()
         clearPendingPostReplyState()
@@ -414,6 +433,7 @@ object RealtimeWebSocketEngineManager {
                 awaitingPostToolResponse = false
                 postToolAllOk = true
                 postToolExecutedNames.clear()
+                localFallbackPending = false
                 updateSnapshot { it.copy(state = VoiceSessionState.LISTENING) }
                 resetIdleTimer()
             }
@@ -430,9 +450,14 @@ object RealtimeWebSocketEngineManager {
                 resetIdleTimer()
             }
             is StepFunDownlinkEvent.AsrCompleted -> {
-                FileLogger.i(TAG, "$label ASR completed chars=${event.transcript.length}")
+                FileLogger.i(
+                    TAG,
+                    "$label ASR completed chars=${event.transcript.length} text=${logSafe(event.transcript)}"
+                )
                 cancelSpeechWatchdog()
                 if (event.transcript.isNotBlank()) {
+                    lastUserTranscript = event.transcript
+                    localFallbackPending = true
                     updateSnapshot { it.copy(userText = event.transcript) }
                 }
                 resetIdleTimer()
@@ -451,6 +476,7 @@ object RealtimeWebSocketEngineManager {
                 val finalText = event.text.ifBlank { assistantDraftBuffer.toString() }
                 assistantDraftBuffer.setLength(0)
                 if (finalText.isNotBlank()) {
+                    FileLogger.i(TAG, "$label assistant reply text=${logSafe(finalText)}")
                     updateSnapshot { it.copy(assistantText = finalText) }
                 }
                 resetIdleTimer()
@@ -466,6 +492,7 @@ object RealtimeWebSocketEngineManager {
                 cancelSpeechWatchdog()
                 responseProducedAudio = false
                 responseActive = true
+                responseToolCalls.clear()
                 resetIdleTimer()
             }
             is StepFunDownlinkEvent.FunctionCallsRequested -> handleFunctionCalls(token, event.items)
@@ -491,6 +518,13 @@ object RealtimeWebSocketEngineManager {
                     return
                 }
                 if (event.calls.isNotEmpty()) handleFunctionCalls(token, event.calls)
+                if (event.status == "completed") {
+                    lastCompletedResponseToolCalls = responseToolCalls.toList()
+                    scheduleLocalFallback(token)
+                } else {
+                    localFallbackPending = false
+                }
+                responseToolCalls.clear()
                 onResponseFinished(token)
             }
             is StepFunDownlinkEvent.ErrorEvent -> {
@@ -504,6 +538,8 @@ object RealtimeWebSocketEngineManager {
                         responseActive = true
                     } else if (lower.contains("cancel_not_active") ||
                         lower.contains("no active response") ||
+                        lower.contains("no ongoing response") ||
+                        lower.contains("response_not_active") ||
                         lower.contains("cancellation failed")
                     ) {
                         responseActive = false
@@ -612,6 +648,7 @@ object RealtimeWebSocketEngineManager {
         if (freshCalls.isEmpty()) return
         FileLogger.i(TAG, "$activeLabel function calls=${freshCalls.map { it.name }}")
         freshCalls.forEach { pendingCalls[it.callId] = it }
+        responseToolCalls.addAll(freshCalls)
         updateSnapshot {
             it.copy(state = VoiceSessionState.TOOL_EXECUTING, statusDetail = "正在执行指令…")
         }
@@ -681,6 +718,109 @@ object RealtimeWebSocketEngineManager {
                 finishResponseIfReady(token)
             }
         }
+    }
+
+    private fun scheduleLocalFallback(token: Int) {
+        pendingLocalFallbackToken = token
+        workerHandler.removeCallbacks(localIntentFallbackRunnable)
+        workerHandler.postDelayed(localIntentFallbackRunnable, LOCAL_FALLBACK_DELAY_MS)
+    }
+
+    private fun maybeRunLocalFallback(token: Int) {
+        if (!localFallbackPending) return
+        localFallbackPending = false
+        val transcript = lastUserTranscript
+        if (transcript.isBlank()) return
+        val intents = VoiceLocalIntentFallback.classifyAll(transcript)
+        if (intents.isEmpty()) return
+        val executedCalls = lastCompletedResponseToolCalls
+        if (executedCalls.isEmpty()) {
+            FileLogger.i(
+                TAG,
+                "$activeLabel no tool call for \"${logSafe(transcript)}\", local fallback=$intents"
+            )
+            runLocalIntents(token, intents)
+            return
+        }
+        val missing = VoiceLocalIntentFallback.findMissingCarControlIntents(transcript, executedCalls)
+        if (missing.isEmpty()) return
+        FileLogger.i(
+            TAG,
+            "$activeLabel partial tool calls for \"${logSafe(transcript)}\", " +
+                "executed=${executedCalls.map { it.name }}, local completion=$missing"
+        )
+        runLocalIntents(token, missing)
+    }
+
+    private fun runLocalIntents(token: Int, intents: List<VoiceLocalIntent>) {
+        val ctx = appContext ?: return
+        val calls = mutableListOf<VoiceToolCallRequest>()
+        var endSession = false
+        for (intent in intents) {
+            when (intent) {
+                VoiceLocalIntent.EndSession -> endSession = true
+                is VoiceLocalIntent.OpenApp -> {
+                    if (CarAppLauncher.resolveLaunchableApp(ctx, intent.appName) == null) {
+                        FileLogger.i(
+                            TAG,
+                            "$activeLabel local fallback skip open_app query=${logSafe(intent.appName)}"
+                        )
+                    } else {
+                        calls += buildLocalToolCall(
+                            "open_app",
+                            VoiceVehicleToolRegistry.TOOL_OPEN_APP,
+                            JSONObject().put("app_name", intent.appName)
+                        )
+                    }
+                }
+                else -> {
+                    val spec = VoiceLocalIntentFallback.toolSpecFor(intent) ?: continue
+                    calls += buildLocalToolCall(spec.first, spec.first, spec.second)
+                }
+            }
+        }
+        if (endSession) {
+            pendingCloseAfterReply = true
+            mainHandler.removeCallbacks(fallbackCloseRunnable)
+            mainHandler.postDelayed(fallbackCloseRunnable, END_SESSION_FALLBACK_MS)
+            finishResponseIfReady(token)
+        }
+        if (calls.isEmpty()) return
+        toolExecutor.execute {
+            val executor = VoiceVehicleToolExecutor(BydVehicleControlBackend(ctx))
+            val outcomes = calls.mapNotNull { call ->
+                runCatching { executor.execute(call, allowDoorLock = false) }.getOrNull()
+            }
+            if (outcomes.isEmpty()) return@execute
+            workerHandler.post {
+                if (token != sessionToken.get()) return@post
+                updateSnapshot {
+                    it.copy(
+                        toolBadgeText = outcomes.joinToString(" · ") { outcome -> outcome.badgeText },
+                        toolBadgeOk = outcomes.all { outcome -> outcome.ok },
+                        statusDetail = outcomes.firstOrNull { outcome -> !outcome.ok }?.badgeText.orEmpty()
+                    )
+                }
+                resetIdleTimer()
+            }
+        }
+    }
+
+    private fun buildLocalToolCall(
+        actionKey: String,
+        toolName: String,
+        args: JSONObject
+    ): VoiceToolCallRequest {
+        return VoiceToolCallRequest(
+            callId = "local_${actionKey}_${UUID.randomUUID()}",
+            name = toolName,
+            argumentsJson = args.toString()
+        )
+    }
+
+    private fun logSafe(text: String, maxChars: Int = 80): String {
+        val singleLine = text.replace(Regex("\\s+"), " ").trim()
+        return if (singleLine.length <= maxChars) singleLine else singleLine.take(maxChars) + "…"
     }
 
     private fun onPlaybackDrained(token: Int) {
