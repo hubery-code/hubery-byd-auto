@@ -34,6 +34,7 @@ add_library(webrtc_aec3_core STATIC ${AEC3_SRC})
 target_compile_definitions(webrtc_aec3_core PRIVATE
     WEBRTC_ANDROID
     WEBRTC_POSIX
+    RTC_DISABLE_METRICS
 )
 
 target_compile_options(webrtc_aec3_core PRIVATE
