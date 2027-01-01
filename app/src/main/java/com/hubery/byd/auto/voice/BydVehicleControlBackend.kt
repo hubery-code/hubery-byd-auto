@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import com.hubery.byd.auto.manager.AcPanelLogic
 import com.hubery.byd.auto.manager.CarAppLauncher
 import com.hubery.byd.auto.manager.CarMediaController
 import com.hubery.byd.auto.manager.FloatAcWindowManager
@@ -352,7 +353,8 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         seat: SeatTarget,
         feature: SeatFeature,
         level: Int?,
-        massageMode: MassageMode?
+        massageMode: MassageMode?,
+        levelDelta: Int?
     ): VehicleOpResult {
         val setting = BYDCoreService.settingDevice ?: BYDAutoSettingDevice(appContext)
         if (!setting.isAvailable) {
@@ -367,47 +369,65 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         }
 
         if (feature == SeatFeature.MASSAGE) {
-            if (level == null && massageMode == null) {
-                return VehicleOpResult(false, "请指定按摩档位（0~3）或按摩模式")
-            }
             val done = mutableListOf<String>()
             val failed = mutableListOf<String>()
-
-            massageMode?.let { mode ->
-                val modeRet = setting.setMassageMode(area, mode.sdkCode)
+            val currentMode = setting.getMassageMode(area)
+            val currentLevel = setting.getMassageLevel(area)
+            val (targetMode, targetLevel) = AcPanelLogic.resolveMassageTarget(
+                currentMode = currentMode,
+                currentLevel = currentLevel,
+                targetLevel = level,
+                targetMode = massageMode?.sdkCode,
+                levelDelta = levelDelta
+            )
+            if (targetLevel == BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                val modeRet = setting.setMassageMode(area, BYDAutoSettingDevice.MASSAGE_MODE_CLOSE)
                 if (modeRet >= 0) {
-                    done.add("模式设为${mode.displayName}")
+                    done.add("关闭")
                 } else {
                     failed.add("按摩模式(码$modeRet)")
                 }
-            }
-
-            val effectiveLevel = when {
-                level != null -> level.coerceIn(0, 3)
-                massageMode != null -> {
-                    val current = setting.getMassageLevel(area)
-                    if (current <= 0) 1 else null
+            } else {
+                val currentModeActive = currentMode in
+                    BYDAutoSettingDevice.MASSAGE_MODE_WAVE..BYDAutoSettingDevice.MASSAGE_MODE_SHOULDER
+                if (massageMode != null || !currentModeActive) {
+                    val modeRet = setting.setMassageMode(area, targetMode)
+                    if (modeRet >= 0) {
+                        done.add("模式设为${massageModeName(targetMode)}")
+                    } else {
+                        failed.add("按摩模式(码$modeRet)")
+                    }
                 }
-                else -> null
-            }
-            effectiveLevel?.let { lvl ->
-                val lvlRet = setting.setMassageLevel(area, lvl)
-                if (lvlRet >= 0) {
-                    done.add(if (lvl == 0) "关闭按摩" else "档位设为${lvl}档")
-                } else {
-                    failed.add("按摩档位(码$lvlRet)")
+                if (level != null || levelDelta != null || currentLevel <= BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                    val levelRet = setting.setMassageLevel(area, targetLevel)
+                    if (levelRet >= 0) {
+                        done.add("档位设为${targetLevel}档")
+                    } else {
+                        failed.add("按摩档位(码$levelRet)")
+                    }
                 }
             }
 
             val summary = buildString {
-                if (done.isNotEmpty()) append("已将${seat.displayName}按摩").append(done.joinToString("，"))
-                if (failed.isNotEmpty()) {
+                if (failed.isEmpty()) {
+                    append("已将${seat.displayName}按摩")
+                    if (targetLevel == BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                        append("关闭")
+                    } else {
+                        append(done.joinToString("，"))
+                    }
+                } else {
+                    if (done.isNotEmpty()) append("已将${seat.displayName}按摩").append(done.joinToString("，"))
                     if (isNotEmpty()) append("；")
                     append("失败：").append(failed.joinToString("，"))
                 }
             }.ifEmpty { "${seat.displayName}按摩未执行任何操作" }
 
-            FileLogger.i(TAG, "controlSeat massage seat=${seat.id} level=$level mode=${massageMode?.id} summary=$summary")
+            FileLogger.i(
+                TAG,
+                "controlSeat massage seat=${seat.id} level=$level delta=$levelDelta mode=${massageMode?.id} " +
+                    "current=($currentMode,$currentLevel) target=($targetMode,$targetLevel) summary=$summary"
+            )
             return VehicleOpResult(ok = failed.isEmpty() && done.isNotEmpty(), message = summary)
         }
 
@@ -439,6 +459,11 @@ class BydVehicleControlBackend(context: Context) : VehicleControlBackend {
         } else {
             VehicleOpResult(false, "${seat.displayName}${feature.displayName}调节失败（错误码 $ret）")
         }
+    }
+
+    private fun massageModeName(mode: Int): String {
+        if (mode == BYDAutoSettingDevice.MASSAGE_MODE_CLOSE) return "关闭"
+        return MassageMode.entries.firstOrNull { it.sdkCode == mode }?.displayName ?: "默认"
     }
 
     override fun controlSystemUi(

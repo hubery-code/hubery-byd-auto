@@ -260,7 +260,13 @@ interface VehicleControlBackend {
     fun controlWindow(target: WindowTarget, action: WindowAction): VehicleOpResult
     fun controlSunroof(part: SunroofPart, action: SunroofAction): VehicleOpResult
     fun controlAc(request: AcControlRequest): VehicleOpResult
-    fun controlSeat(seat: SeatTarget, feature: SeatFeature, level: Int?, massageMode: MassageMode? = null): VehicleOpResult
+    fun controlSeat(
+        seat: SeatTarget,
+        feature: SeatFeature,
+        level: Int?,
+        massageMode: MassageMode? = null,
+        levelDelta: Int? = null
+    ): VehicleOpResult
     fun controlSystemUi(action: SystemUiAction, firstApp: String? = null, secondApp: String? = null): VehicleOpResult
     fun controlVehicleFeature(request: VehicleFeatureRequest): VehicleOpResult
     fun navigatePreset(destination: NavPreset): VehicleOpResult

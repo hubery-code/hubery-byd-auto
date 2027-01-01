@@ -115,18 +115,31 @@ class VoiceVehicleToolExecutor(
         val feature = SeatFeature.fromId(args.optString("feature"))
             ?: return outcome(callId, false, "缺少或不支持的座椅功能 feature", "座椅参数无效")
         val level = args.optIntOrNull("level")
+        val levelDelta = args.optIntOrNull("level_delta")
         val massageMode = args.optNonBlankString("massage_mode")?.let { raw ->
             MassageMode.fromId(raw)
                 ?: return outcome(callId, false, "不支持的按摩模式 massage_mode：$raw", "按摩模式无效")
         }
-        if (feature != SeatFeature.MASSAGE && level == null) {
-            return outcome(callId, false, "缺少座椅档位 level（0~2）", "座椅档位缺失")
+        if (feature != SeatFeature.MASSAGE) {
+            if (level == null) {
+                return outcome(callId, false, "缺少座椅档位 level（0~2）", "座椅档位缺失")
+            }
+            if (levelDelta != null || massageMode != null) {
+                return outcome(callId, false, "档位增量与按摩模式仅适用于按摩功能", "座椅参数无效")
+            }
         }
-        if (feature == SeatFeature.MASSAGE && level == null && massageMode == null) {
-            return outcome(callId, false, "请指定按摩档位 level（0~3）或按摩模式 massage_mode", "按摩参数缺失")
+        if (feature == SeatFeature.MASSAGE && level != null && levelDelta != null) {
+            return outcome(callId, false, "按摩档位 level 与相对增量 level_delta 不能同时传入", "按摩参数无效")
+        }
+        val effectiveLevel = if (
+            feature == SeatFeature.MASSAGE && level == null && levelDelta == null && massageMode == null
+        ) {
+            1
+        } else {
+            level
         }
 
-        val op = backend.controlSeat(seat, feature, level, massageMode)
+        val op = backend.controlSeat(seat, feature, effectiveLevel, massageMode, levelDelta)
         return outcome(callId, op.ok, op.message, op.message)
     }
 

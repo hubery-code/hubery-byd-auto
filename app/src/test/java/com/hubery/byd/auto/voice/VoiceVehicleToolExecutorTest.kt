@@ -19,6 +19,7 @@ class VoiceVehicleToolExecutorTest {
         var lastAc: AcControlRequest? = null
         var lastSeat: Triple<SeatTarget, SeatFeature, Int?>? = null
         var lastMassageMode: MassageMode? = null
+        var lastMassageLevelDelta: Int? = null
         var lastSystemUi: Triple<SystemUiAction, String?, String?>? = null
         var lastVehicleFeature: VehicleFeatureRequest? = null
         var lastNav: NavPreset? = null
@@ -48,10 +49,12 @@ class VoiceVehicleToolExecutorTest {
             seat: SeatTarget,
             feature: SeatFeature,
             level: Int?,
-            massageMode: MassageMode?
+            massageMode: MassageMode?,
+            levelDelta: Int?
         ): VehicleOpResult {
             lastSeat = Triple(seat, feature, level)
             lastMassageMode = massageMode
+            lastMassageLevelDelta = levelDelta
             return opResult
         }
 
@@ -577,11 +580,42 @@ class VoiceVehicleToolExecutorTest {
         assertEquals(Triple(SeatTarget.DRIVER, SeatFeature.MASSAGE, null), backend.lastSeat)
         assertEquals(MassageMode.WAVE, backend.lastMassageMode)
 
-        val massageEmpty = executor.execute(
+        val massageDefaultOn = executor.execute(
             VoiceToolCallRequest("sm2", "control_seat", """{"seat":"driver","feature":"massage"}"""),
             allowDoorLock = false
         )
-        assertFalse(massageEmpty.ok)
+        assertTrue(massageDefaultOn.ok)
+        assertEquals(Triple(SeatTarget.DRIVER, SeatFeature.MASSAGE, 1), backend.lastSeat)
+        assertEquals(null, backend.lastMassageMode)
+        assertEquals(null, backend.lastMassageLevelDelta)
+
+        val massageDelta = executor.execute(
+            VoiceToolCallRequest("sm3", "control_seat", """{"seat":"rear_right","feature":"massage","level_delta":-1}"""),
+            allowDoorLock = false
+        )
+        assertTrue(massageDelta.ok)
+        assertEquals(Triple(SeatTarget.REAR_RIGHT, SeatFeature.MASSAGE, null), backend.lastSeat)
+        assertEquals(-1, backend.lastMassageLevelDelta)
+
+        val massageLevelAndMode = executor.execute(
+            VoiceToolCallRequest("sm4", "control_seat", """{"seat":"passenger","feature":"massage","level":3,"massage_mode":"pulse"}"""),
+            allowDoorLock = false
+        )
+        assertTrue(massageLevelAndMode.ok)
+        assertEquals(Triple(SeatTarget.PASSENGER, SeatFeature.MASSAGE, 3), backend.lastSeat)
+        assertEquals(MassageMode.PULSE, backend.lastMassageMode)
+
+        val conflictingLevel = executor.execute(
+            VoiceToolCallRequest("sm5", "control_seat", """{"seat":"driver","feature":"massage","level":2,"level_delta":1}"""),
+            allowDoorLock = false
+        )
+        assertFalse(conflictingLevel.ok)
+
+        val invalidHeatingDelta = executor.execute(
+            VoiceToolCallRequest("sm6", "control_seat", """{"seat":"driver","feature":"heating","level":1,"level_delta":1}"""),
+            allowDoorLock = false
+        )
+        assertFalse(invalidHeatingDelta.ok)
 
         val acExt = executor.execute(
             VoiceToolCallRequest(

@@ -26,6 +26,8 @@ class SeeduplexProtocolTest {
         assertTrue(prompt.contains("回到桌面"))
         assertTrue(prompt.contains("模拟音"))
         assertTrue(prompt.contains("按摩"))
+        assertTrue(prompt.contains("level_delta"))
+        assertTrue(prompt.contains("默认一档"))
         assertTrue(prompt.contains("胎压"))
         assertTrue(prompt.contains("PM2.5"))
         assertTrue(prompt.contains("navigate_to"))
@@ -71,6 +73,7 @@ class SeeduplexProtocolTest {
         assertTrue(parsedTools.length() >= 6)
         val names = (0 until parsedTools.length()).map { parsedTools.getJSONObject(it).getString("name") }
         assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_WINDOW))
+        assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_SEAT))
         assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_SYSTEM_UI))
         assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_CONTROL_VEHICLE_FEATURE))
         assertTrue(names.contains(VoiceVehicleToolRegistry.TOOL_NAVIGATE_TO))

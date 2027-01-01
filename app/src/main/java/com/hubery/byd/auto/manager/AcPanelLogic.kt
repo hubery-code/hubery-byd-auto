@@ -263,6 +263,50 @@ object AcPanelLogic {
     }
 
     /**
+     * 根据当前状态和目标参数计算最终按摩模式与档位。
+     * 未指定目标时默认开启一档；关闭时同时关闭模式。
+     */
+    fun resolveMassageTarget(
+        currentMode: Int,
+        currentLevel: Int,
+        targetLevel: Int? = null,
+        targetMode: Int? = null,
+        levelDelta: Int? = null
+    ): Pair<Int, Int> {
+        val safeCurrentLevel = currentLevel.takeIf {
+            it in BYDAutoSettingDevice.MASSAGE_LEVEL_OFF..BYDAutoSettingDevice.MASSAGE_LEVEL_3
+        } ?: BYDAutoSettingDevice.MASSAGE_LEVEL_OFF
+        val safeCurrentMode = currentMode.takeIf {
+            it in BYDAutoSettingDevice.MASSAGE_MODE_WAVE..BYDAutoSettingDevice.MASSAGE_MODE_SHOULDER
+        } ?: BYDAutoSettingDevice.MASSAGE_MODE_WAVE
+        val requestedLevel = when {
+            targetLevel != null -> targetLevel
+            levelDelta != null -> safeCurrentLevel + levelDelta
+            else -> null
+        }
+        return when {
+            requestedLevel != null -> {
+                val nextLevel = requestedLevel.coerceIn(
+                    BYDAutoSettingDevice.MASSAGE_LEVEL_OFF,
+                    BYDAutoSettingDevice.MASSAGE_LEVEL_3
+                )
+                if (nextLevel == BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                    BYDAutoSettingDevice.MASSAGE_MODE_CLOSE to BYDAutoSettingDevice.MASSAGE_LEVEL_OFF
+                } else {
+                    (targetMode ?: safeCurrentMode) to nextLevel
+                }
+            }
+            targetMode != null -> targetMode to
+                if (safeCurrentLevel == BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                    BYDAutoSettingDevice.MASSAGE_LEVEL_1
+                } else {
+                    safeCurrentLevel
+                }
+            else -> safeCurrentMode to BYDAutoSettingDevice.MASSAGE_LEVEL_1
+        }
+    }
+
+    /**
      * 防止 BYD SDK `getSeatHeatingState()` 在部分车型恒返回 1（OFF）覆盖用户乐观操作。
      */
     fun shouldAcceptSeatHeatReadback(currentOptimistic: Int, hardwareReadback: Int): Boolean {

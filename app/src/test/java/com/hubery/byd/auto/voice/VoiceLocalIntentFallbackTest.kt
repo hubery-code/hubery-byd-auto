@@ -171,6 +171,57 @@ class VoiceLocalIntentFallbackTest {
     }
 
     @Test
+    fun `recognizes seat massage intents and maps them to control seat`() {
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("driver", level = 1),
+            VoiceLocalIntentFallback.classify("打开主驾座椅按摩")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("passenger", level = 0),
+            VoiceLocalIntentFallback.classify("把副驾按摩关上")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("driver", level = 2),
+            VoiceLocalIntentFallback.classify("主驾按摩强度调到二档")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("passenger", mode = "wave"),
+            VoiceLocalIntentFallback.classify("副驾按摩模式换成波浪")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("rear_left", levelDelta = 1),
+            VoiceLocalIntentFallback.classify("把左后按摩调大一点")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlSeatMassage("rear_right", levelDelta = -1),
+            VoiceLocalIntentFallback.classify("右后按摩调小一点")
+        )
+        assertEquals(
+            listOf(
+                VoiceLocalIntent.ControlSeatMassage("driver", level = 1),
+                VoiceLocalIntent.ControlSeatMassage("passenger", level = 0)
+            ),
+            VoiceLocalIntentFallback.classifyAll("打开主驾按摩，关闭副驾按摩")
+        )
+
+        val spec = VoiceLocalIntentFallback.toolSpecFor(
+            VoiceLocalIntent.ControlSeatMassage("driver", levelDelta = 1)
+        )
+        assertEquals(VoiceVehicleToolRegistry.TOOL_CONTROL_SEAT, spec?.first)
+        assertEquals("driver", spec?.second?.getString("seat"))
+        assertEquals("massage", spec?.second?.getString("feature"))
+        assertEquals(1, spec?.second?.getInt("level_delta"))
+    }
+
+    @Test
+    fun `ambiguous seat massage phrases are left to the model`() {
+        listOf("打开座椅按摩", "打开后排按摩", "按摩调大一点").forEach { phrase ->
+            val intent = VoiceLocalIntentFallback.classify(phrase)
+            assertTrue("「$phrase」不应被兜底识别为座椅按摩", intent !is VoiceLocalIntent.ControlSeatMassage)
+        }
+    }
+
+    @Test
     fun `recognizes window intents`() {
         assertEquals(
             VoiceLocalIntent.ControlWindow("driver", "open_half"),
@@ -264,12 +315,30 @@ class VoiceLocalIntentFallbackTest {
                 listOf(VoiceToolCallRequest("c5", "open_app", """{"app_name":"汽水音乐"}"""))
             )
         )
+        val massageOpenCall = listOf(
+            VoiceToolCallRequest(
+                "c6",
+                "control_seat",
+                """{"seat":"driver","feature":"massage","level":1}"""
+            )
+        )
+        assertEquals(
+            emptyList<VoiceLocalIntent>(),
+            VoiceLocalIntentFallback.findMissingCarControlIntents("打开主驾按摩", massageOpenCall)
+        )
+        assertEquals(
+            listOf(VoiceLocalIntent.ControlSeatMassage("passenger", level = 0)),
+            VoiceLocalIntentFallback.findMissingCarControlIntents(
+                "打开主驾按摩，关闭副驾按摩",
+                massageOpenCall
+            )
+        )
     }
 
     @Test
     fun `car control phrases never resolve to installed apps`() {
         val carControlPhrases = listOf(
-            "左边车窗", "车窗", "空调", "天窗", "座椅加热", "方向盘加热", "日间行车灯"
+            "左边车窗", "车窗", "空调", "天窗", "座椅加热", "座椅按摩", "方向盘加热", "日间行车灯"
         )
         carControlPhrases.forEach { phrase ->
             val intent = VoiceLocalIntentFallback.classify("打开$phrase")

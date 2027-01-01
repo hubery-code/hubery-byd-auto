@@ -104,6 +104,11 @@ class BYDAutoManagerCompatTest {
     }
 
     @Test
+    fun `feature id resolver falls back when framework field is absent`() {
+        assertEquals(123, BYDAutoManagerCompat.resolveFeatureId("__MISSING_TEST_FEATURE__", 123))
+    }
+
+    @Test
     fun `security exception marks permission denied`() {
         val manager = FakeManager()
         assertFalse(BYDPermissionState.isDenied)

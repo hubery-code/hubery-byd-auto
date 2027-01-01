@@ -1327,10 +1327,14 @@ object FloatAcWindowManager {
         massageLevelMap[area] = nextLevel
         renderMassageUi()
         dispatchDeviceCommand {
-            if (nextMode != curMode) {
-                settingDevice?.setMassageMode(area, nextMode)
+            if (nextLevel == BYDAutoSettingDevice.MASSAGE_LEVEL_OFF) {
+                settingDevice?.setMassageMode(area, BYDAutoSettingDevice.MASSAGE_MODE_CLOSE)
+            } else {
+                if (nextMode != curMode) {
+                    settingDevice?.setMassageMode(area, nextMode)
+                }
+                settingDevice?.setMassageLevel(area, nextLevel)
             }
-            settingDevice?.setMassageLevel(area, nextLevel)
         }
     }
 

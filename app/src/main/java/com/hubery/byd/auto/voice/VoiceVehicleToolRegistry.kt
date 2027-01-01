@@ -182,7 +182,7 @@ object VoiceVehicleToolRegistry {
                 JSONObject()
                     .put("type", "string")
                     .put("enum", JSONArray(listOf("driver", "passenger", "rear_left", "rear_right")))
-                    .put("description", "driver主/passenger副/rear_left左后/rear_right右后")
+                    .put("description", "位置")
             )
             .put(
                 "feature",
@@ -191,7 +191,8 @@ object VoiceVehicleToolRegistry {
                     .put("enum", JSONArray(listOf("ventilation", "heating", "massage")))
                     .put("description", "通风/加热/按摩")
             )
-            .put("level", JSONObject().put("type", "integer").put("description", "0关,通风加热1-2,按摩1-3"))
+            .put("level", JSONObject().put("type", "integer").put("description", "0关;通风加热1-2;按摩1-3,默认1"))
+            .put("level_delta", JSONObject().put("type", "integer").put("description", "按摩档位±"))
             .put(
                 "massage_mode",
                 JSONObject()
@@ -201,7 +202,7 @@ object VoiceVehicleToolRegistry {
             )
         return functionTool(
             name = TOOL_CONTROL_SEAT,
-            description = "控制座椅通风/加热/按摩",
+            description = "座椅通风加热按摩",
             properties = properties,
             required = listOf("seat", "feature")
         )
@@ -532,19 +533,25 @@ object VoiceVehicleToolRegistry {
                 "level",
                 JSONObject()
                     .put("type", "integer")
-                    .put("description", "档位：通风/加热为 0=关闭,1=一档,2=二档；按摩为 0=关闭,1~3=强度档位。")
+                    .put("description", "档位：通风/加热为 0=关闭,1=一档,2=二档；按摩为 0=关闭,1~3=强度档位。按摩未传 level、level_delta 和 massage_mode 时默认开启一档。")
+            )
+            .put(
+                "level_delta",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("description", "按摩相对档位调节，如 1=调大一档，-1=调小一档。仅 feature=massage 时有效，不能与 level 同时传。")
             )
             .put(
                 "massage_mode",
                 JSONObject()
                     .put("type", "string")
                     .put("enum", JSONArray(listOf("wave", "pulse", "stretch", "waist", "shoulder")))
-                    .put("description", "可选按摩模式：wave=波浪，pulse=脉冲，stretch=舒展，waist=腰部，shoulder=肩部。仅 feature=massage 时有效。")
+                    .put("description", "可选按摩模式：wave=波浪，pulse=脉冲，stretch=舒展，waist=腰部，shoulder=肩部。仅 feature=massage 时有效；未传档位时若按摩处于关闭状态会自动开启一档。")
             )
 
         return functionTool(
             name = TOOL_CONTROL_SEAT,
-            description = "控制四门座椅（主驾、副驾、左后、右后）的通风、加热与按摩（含按摩模式）。",
+            description = "控制四门座椅（主驾、副驾、左后、右后）的通风、加热与按摩。按摩支持开关、1~3档强度、相对调档和波浪/脉冲/舒展/腰部/肩部模式；打开按摩未指定强度时默认一档，关闭传 level=0。",
             properties = properties,
             required = listOf("seat", "feature")
         )

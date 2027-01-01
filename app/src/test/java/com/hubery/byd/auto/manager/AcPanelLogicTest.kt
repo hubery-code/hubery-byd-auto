@@ -133,6 +133,57 @@ class AcPanelLogicTest {
     }
 
     @Test
+    fun `massage target resolver supports default on, relative levels, modes, and off`() {
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_WAVE to BYDAutoSettingDevice.MASSAGE_LEVEL_1,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_CLOSE,
+                currentLevel = BYDAutoSettingDevice.MASSAGE_LEVEL_OFF
+            )
+        )
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_PULSE to BYDAutoSettingDevice.MASSAGE_LEVEL_3,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_PULSE,
+                currentLevel = 2,
+                levelDelta = 1
+            )
+        )
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_CLOSE to BYDAutoSettingDevice.MASSAGE_LEVEL_OFF,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_WAVE,
+                currentLevel = 1,
+                levelDelta = -1
+            )
+        )
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_SHOULDER to BYDAutoSettingDevice.MASSAGE_LEVEL_2,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_WAVE,
+                currentLevel = 2,
+                targetMode = BYDAutoSettingDevice.MASSAGE_MODE_SHOULDER
+            )
+        )
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_WAIST to BYDAutoSettingDevice.MASSAGE_LEVEL_1,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_CLOSE,
+                currentLevel = 0,
+                targetMode = BYDAutoSettingDevice.MASSAGE_MODE_WAIST
+            )
+        )
+        assertEquals(
+            BYDAutoSettingDevice.MASSAGE_MODE_CLOSE to BYDAutoSettingDevice.MASSAGE_LEVEL_OFF,
+            AcPanelLogic.resolveMassageTarget(
+                currentMode = BYDAutoSettingDevice.MASSAGE_MODE_WAVE,
+                currentLevel = 3,
+                targetLevel = 0
+            )
+        )
+    }
+
+    @Test
     fun `shouldAcceptSeatHeatReadback guards against constant 1 readback`() {
         assertTrue(AcPanelLogic.shouldAcceptSeatHeatReadback(-1, BYDAutoSettingDevice.SEAT_STATE_OFF))
         assertFalse(AcPanelLogic.shouldAcceptSeatHeatReadback(BYDAutoSettingDevice.SEAT_STATE_HIGH, BYDAutoSettingDevice.SEAT_STATE_OFF))

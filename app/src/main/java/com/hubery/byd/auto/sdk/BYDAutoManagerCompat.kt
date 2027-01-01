@@ -63,6 +63,10 @@ object BYDAutoManagerCompat {
 
     fun isAvailable(context: Context): Boolean = getManager(context) != null
 
+    internal fun resolveFeatureId(name: String, fallbackId: Int = 0): Int {
+        return featureId(name, fallbackId)
+    }
+
     fun getInt(context: Context, deviceType: Int, featureName: String, fallbackId: Int): Int {
         val manager = getManager(context) ?: return -1
         return getIntWithId(manager, deviceType, featureId(featureName, fallbackId))

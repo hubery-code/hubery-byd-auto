@@ -169,6 +169,7 @@ object RealtimeWebSocketProtocol {
             sb.appendLine("- 空调开关/内外循环/风量/温度/除霜/净化调 control_ac")
             sb.appendLine("- 天窗调 control_sunroof(moonroof)；天幕/遮阳帘调 control_sunroof(sunshade)")
             sb.appendLine("- 座椅通风/加热/按摩调 control_seat")
+            sb.appendLine("- 按摩开关/强度/模式调 control_seat(feature=massage)：打开省略level默认1档，关闭level=0，调大/小level_delta=1/-1，强度level=1~3，模式massage_mode")
             sb.appendLine("- 桌面/返回/最近任务/分屏/息屏/导航栏/空调面板/横屏调 control_system_ui，勿用 open_app")
             sb.appendLine("- 模拟音/方向盘加热/日行灯/能量回馈调 control_vehicle_feature，勿用 open_app")
             sb.appendLine("- 回家/去公司调 navigate_preset；目的地导航/搜附近/退出导航调 navigate_to")

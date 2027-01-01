@@ -244,10 +244,26 @@ class BYDAutoSettingDevice(context: Context) {
                 dev,
                 if (seatArea == SEAT_DRIVER) FRONT_LEFT_LEVEL_GETTERS else FRONT_RIGHT_LEVEL_GETTERS
             )
-            if (dedicated != null) return dedicated
+            if (dedicated.isValidMassageResult()) return dedicated!!
         }
         val code = resolveMassageSeatCode(dev, seatArea)
-        return BYDReflectUtil.callIntMethod(dev, "getMassageLevel", code)
+        val generic = BYDReflectUtil.callIntMethod(dev, "getMassageLevel", code)
+        if (generic.isValidMassageResult()) return generic
+
+        val feature = SeatMassageFeatureMap.levelRead(seatArea) ?: return -1
+        val direct = getMassageFeature(dev, feature)
+        if (direct.isValidMassageResult()) {
+            FileLogger.i(TAG, "getMassageLevel via feature=$feature seatArea=$seatArea value=$direct")
+            return direct!!
+        }
+        val fallback = BYDAutoManagerCompat.getInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_SETTING,
+            feature,
+            0
+        )
+        FileLogger.i(TAG, "getMassageLevel manager fallback feature=$feature seatArea=$seatArea value=$fallback")
+        return fallback.takeIf { it.isValidMassageResult() } ?: -1
     }
 
     fun setMassageLevel(seatArea: Int, level: Int): Int {
@@ -260,14 +276,27 @@ class BYDAutoSettingDevice(context: Context) {
                 if (seatArea == SEAT_DRIVER) FRONT_LEFT_LEVEL_SETTERS else FRONT_RIGHT_LEVEL_SETTERS,
                 level
             )
-            if (dedicated != null) return dedicated
+            if (dedicated.isValidMassageResult()) return dedicated!!
         }
         val code = resolveMassageSeatCode(dev, seatArea)
-        val ret = BYDReflectUtil.callIntMethod(dev, "setMassageLevel", code, level)
-        if (ret == INVALID_VALUE) {
-            FileLogger.w(TAG, "setMassageLevel rejected for seatArea=$seatArea code=$code level=$level")
+        val generic = BYDReflectUtil.callIntMethod(dev, "setMassageLevel", code, level)
+        if (generic.isValidMassageResult()) return generic
+
+        val feature = SeatMassageFeatureMap.levelWrite(seatArea) ?: return -1
+        val direct = setMassageFeature(dev, feature, level)
+        if (direct.isValidMassageResult()) {
+            FileLogger.i(TAG, "setMassageLevel via feature=$feature seatArea=$seatArea level=$level ret=$direct")
+            return direct!!
         }
-        return ret
+        val fallback = BYDAutoManagerCompat.setInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_SETTING,
+            feature,
+            0,
+            level
+        )
+        FileLogger.i(TAG, "setMassageLevel manager fallback feature=$feature seatArea=$seatArea level=$level ret=$fallback")
+        return fallback.takeIf { it.isValidMassageResult() } ?: generic
     }
 
     fun getMassageMode(seatArea: Int): Int {
@@ -279,10 +308,26 @@ class BYDAutoSettingDevice(context: Context) {
                 dev,
                 if (seatArea == SEAT_DRIVER) FRONT_LEFT_MODE_GETTERS else FRONT_RIGHT_MODE_GETTERS
             )
-            if (dedicated != null) return dedicated
+            if (dedicated.isValidMassageResult()) return dedicated!!
         }
         val code = resolveMassageSeatCode(dev, seatArea)
-        return BYDReflectUtil.callIntMethod(dev, "getMassageMode", code)
+        val generic = BYDReflectUtil.callIntMethod(dev, "getMassageMode", code)
+        if (generic.isValidMassageResult()) return generic
+
+        val feature = SeatMassageFeatureMap.modeRead(seatArea) ?: return -1
+        val direct = getMassageFeature(dev, feature)
+        if (direct.isValidMassageResult()) {
+            FileLogger.i(TAG, "getMassageMode via feature=$feature seatArea=$seatArea value=$direct")
+            return direct!!
+        }
+        val fallback = BYDAutoManagerCompat.getInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_SETTING,
+            feature,
+            0
+        )
+        FileLogger.i(TAG, "getMassageMode manager fallback feature=$feature seatArea=$seatArea value=$fallback")
+        return fallback.takeIf { it.isValidMassageResult() } ?: -1
     }
 
     fun setMassageMode(seatArea: Int, mode: Int): Int {
@@ -295,14 +340,65 @@ class BYDAutoSettingDevice(context: Context) {
                 if (seatArea == SEAT_DRIVER) FRONT_LEFT_MODE_SETTERS else FRONT_RIGHT_MODE_SETTERS,
                 mode
             )
-            if (dedicated != null) return dedicated
+            if (dedicated.isValidMassageResult()) return dedicated!!
         }
         val code = resolveMassageSeatCode(dev, seatArea)
-        val ret = BYDReflectUtil.callIntMethod(dev, "setMassageMode", code, mode)
-        if (ret == INVALID_VALUE) {
-            FileLogger.w(TAG, "setMassageMode rejected for seatArea=$seatArea code=$code mode=$mode")
+        val generic = BYDReflectUtil.callIntMethod(dev, "setMassageMode", code, mode)
+        if (generic.isValidMassageResult()) return generic
+
+        val feature = SeatMassageFeatureMap.modeWrite(seatArea) ?: return -1
+        val direct = setMassageFeature(dev, feature, mode)
+        if (direct.isValidMassageResult()) {
+            FileLogger.i(TAG, "setMassageMode via feature=$feature seatArea=$seatArea mode=$mode ret=$direct")
+            return direct!!
         }
-        return ret
+        val fallback = BYDAutoManagerCompat.setInt(
+            appContext,
+            BYDAutoManagerCompat.DEVICE_SETTING,
+            feature,
+            0,
+            mode
+        )
+        FileLogger.i(TAG, "setMassageMode manager fallback feature=$feature seatArea=$seatArea mode=$mode ret=$fallback")
+        return fallback.takeIf { it.isValidMassageResult() } ?: generic
+    }
+
+    private fun Int?.isValidMassageResult(): Boolean {
+        return this != null && this >= 0 && !BYDAutoManagerCompat.isSdkErrorCode(this)
+    }
+
+    private fun getMassageFeature(dev: Any, featureName: String): Int? {
+        val featureId = BYDAutoManagerCompat.resolveFeatureId(featureName)
+        if (featureId == 0) return null
+        val event = BYDAutoManagerCompat.invoke(
+            dev,
+            "get",
+            intArrayOf(featureId),
+            Int::class.javaPrimitiveType!!
+        )
+        return readMassageEventInt(event)
+    }
+
+    private fun setMassageFeature(dev: Any, featureName: String, value: Int): Int? {
+        val featureId = BYDAutoManagerCompat.resolveFeatureId(featureName)
+        if (featureId == 0) return null
+        val event = createMassageEventValue(value) ?: return null
+        return (BYDAutoManagerCompat.invoke(dev, "set", intArrayOf(featureId), event) as? Number)?.toInt()
+    }
+
+    private fun createMassageEventValue(value: Int): Any? {
+        return runCatching {
+            val clazz = Class.forName("android.hardware.bydauto.BYDAutoEventValue")
+            val event = clazz.getDeclaredConstructor().newInstance()
+            clazz.getField("intValue").setInt(event, value)
+            event
+        }.getOrNull()
+    }
+
+    private fun readMassageEventInt(event: Any?): Int? {
+        return runCatching {
+            event?.javaClass?.getField("intValue")?.getInt(event)
+        }.getOrNull()
     }
 
     private fun logMassageCapabilitiesOnce() {
@@ -394,7 +490,6 @@ class BYDAutoSettingDevice(context: Context) {
     companion object {
         private const val TAG = "BYDAutoSettingDevice"
         private const val CLASS_NAME = "bydservice.android.hardware.bydauto.setting.BYDAutoSettingDevice"
-        private const val INVALID_VALUE = -2147482645
 
         private val FRONT_LEFT_LEVEL_GETTERS = arrayOf(
             "getFrontLeftSeatMassageLevel",

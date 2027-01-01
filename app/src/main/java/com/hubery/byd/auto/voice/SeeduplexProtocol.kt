@@ -74,6 +74,7 @@ object SeeduplexProtocol {
             sb.appendLine("   - 用户只说“打开右边车窗”或“关上右边车窗”同理，追问是右前（副驾）、右后还是右侧两个。")
             sb.appendLine("   - 当用户已明确说明（例如“主驾/左前/我这边”“副驾/右前”“左后”“右后”“左边两个/左侧全部”“所有车窗”）或追问后确认时，立即调用 control_window。")
             sb.appendLine("2. 天窗和遮阳帘调用 control_sunroof；空调（含相对调温/调风、A/C压缩机、最大制冷、温区同步、后排风量与后排锁、快速/自动净化、负离子）调用 control_ac；四座（主驾/副驾/左后/右后）通风、加热与按摩（含按摩模式）调用 control_seat。")
+            sb.appendLine("   座椅按摩：打开/关闭/调强度/切模式都调用 control_seat(feature=massage)。打开未指定强度时省略 level（默认一档）；关闭传 level=0；调大/调小传 level_delta=1/-1；指定强度传 level=1~3；指定模式传 massage_mode。")
             sb.appendLine("3. 车机系统与界面操作（分屏/双应用分屏、回到桌面、返回、最近任务、息屏/锁屏、显示或隐藏导航栏、开关空调面板或极简空调浮窗、开关强制横屏）必须调用 control_system_ui，严禁用 open_app 去找“分屏”或“桌面”。")
             sb.appendLine("4. 车辆扩展功能（引擎模拟音/模拟声浪开关与音源、方向盘加热、日间行车灯、能量回馈模式）必须调用 control_vehicle_feature，严禁用 open_app 去找“模拟音”或“模拟声”。")
             sb.appendLine("5. 查询车辆状态（综合、空调、车门后备箱引擎盖、电量、胎压、PM2.5与负离子、模拟音/方向盘加热等扩展功能）调用 query_vehicle_status。")

@@ -18,6 +18,12 @@ sealed class VoiceLocalIntent {
     ) : VoiceLocalIntent()
     data class ControlSunroof(val part: String, val action: String) : VoiceLocalIntent()
     data class ControlWindow(val target: String, val action: String) : VoiceLocalIntent()
+    data class ControlSeatMassage(
+        val seat: String,
+        val level: Int? = null,
+        val mode: String? = null,
+        val levelDelta: Int? = null
+    ) : VoiceLocalIntent()
 }
 
 /**
@@ -81,6 +87,45 @@ object VoiceLocalIntentFallback {
     private val SUNROOF_PART_ACTION = Regex("^$SUNROOF_PARTS(?:完全|全部|全)?$SUNROOF_ACTIONS$")
     private val SUNROOF_ACTION_PART = Regex("^$SUNROOF_ACTIONS$SUNROOF_PARTS(?:完全|全部|全)?$")
 
+    private val SEAT_TARGETS = listOf(
+        "主驾驶" to "driver",
+        "主驾" to "driver",
+        "驾驶位" to "driver",
+        "驾驶座" to "driver",
+        "我这边" to "driver",
+        "副驾驶" to "passenger",
+        "副驾" to "passenger",
+        "右前" to "passenger",
+        "左后" to "rear_left",
+        "右后" to "rear_right"
+    )
+    private val SEAT_TARGET_PATTERN = SEAT_TARGETS.joinToString("|") { Regex.escape(it.first) }
+    private val MASSAGE_LEVEL_VERB = "(?:调到|调成|调为|调至|设置为|设为|开到|开成|打开|开启|开|调)"
+    private val MASSAGE_MODE_VERB = "(?:换成|切换为|切换成|切换到|改为|改成|调成|调到|设为|设置成)"
+    private val MASSAGE_LEVEL_VALUE = "(0|[0-3]|[零一二三])"
+    private val MASSAGE_MODE_VALUE = "(波浪|脉冲|舒展|腰部|肩部)"
+    private val SEAT_MASSAGE_TARGET_POWER = Regex(
+        "^($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(打开|开启|开|关闭|关掉|关上|关)$"
+    )
+    private val SEAT_MASSAGE_POWER_TARGET = Regex(
+        "^(打开|开启|开|关闭|关掉|关上|关)($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩$"
+    )
+    private val SEAT_MASSAGE_TARGET_LEVEL = Regex(
+        "^($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(?:强度|档位)?$MASSAGE_LEVEL_VERB($MASSAGE_LEVEL_VALUE)档$"
+    )
+    private val SEAT_MASSAGE_LEVEL_TARGET = Regex(
+        "^$MASSAGE_LEVEL_VERB($MASSAGE_LEVEL_VALUE)档($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(?:强度|档位)?$"
+    )
+    private val SEAT_MASSAGE_TARGET_MODE = Regex(
+        "^($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(?:模式)?$MASSAGE_MODE_VERB($MASSAGE_MODE_VALUE)(?:模式)?$"
+    )
+    private val SEAT_MASSAGE_MODE_TARGET = Regex(
+        "^$MASSAGE_MODE_VERB($MASSAGE_MODE_VALUE)(?:模式)?($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(?:模式)?$"
+    )
+    private val SEAT_MASSAGE_TARGET_DELTA = Regex(
+        "^($SEAT_TARGET_PATTERN)(?:的)?(?:座椅)?按摩(?:强度|档位)?(调大|调高|增大|加强|调小|调低|减弱|变大|变小)(?:一点|一些|一档)?$"
+    )
+
     private val WINDOW_TARGETS = listOf(
         "主驾驶" to "driver",
         "主驾" to "driver",
@@ -117,6 +162,7 @@ object VoiceLocalIntentFallback {
     private val CAR_CONTROL_ANCHORS = listOf(
         "空调", "全景天窗", "天窗", "天幕", "遮阳帘",
         "内循环", "外循环", "风量", "风档", "风挡", "风速", "温度",
+        "按摩", "座椅",
         "主驾驶", "主驾", "副驾驶", "副驾", "左前", "右前", "左后", "右后",
         "左边两个", "右边两个", "左侧两个", "右侧两个", "全部", "所有", "全车", "四个",
         "左侧", "右侧", "车窗"
@@ -179,13 +225,22 @@ object VoiceLocalIntentFallback {
                 JSONObject().put("part", intent.part).put("action", intent.action)
             is VoiceLocalIntent.ControlWindow -> VoiceVehicleToolRegistry.TOOL_CONTROL_WINDOW to
                 JSONObject().put("target", intent.target).put("action", intent.action)
+            is VoiceLocalIntent.ControlSeatMassage -> {
+                val args = JSONObject()
+                    .put("seat", intent.seat)
+                    .put("feature", SeatFeature.MASSAGE.id)
+                intent.level?.let { args.put("level", it) }
+                intent.mode?.let { args.put("massage_mode", it) }
+                intent.levelDelta?.let { args.put("level_delta", it) }
+                VoiceVehicleToolRegistry.TOOL_CONTROL_SEAT to args
+            }
             VoiceLocalIntent.EndSession, is VoiceLocalIntent.OpenApp -> null
         }
     }
 
     /**
      * 模型已经调用过工具时，找出这句话里还没有被执行到的车控动作。
-     * 只比较车控类意图（空调/天窗/车窗），且要求整句都能被端侧解析。
+     * 只比较车控类意图（空调/天窗/车窗/座椅按摩），且要求整句都能被端侧解析。
      */
     fun findMissingCarControlIntents(
         rawTranscript: String,
@@ -200,7 +255,8 @@ object VoiceLocalIntentFallback {
     private fun VoiceLocalIntent.isCarControlIntent(): Boolean {
         return this is VoiceLocalIntent.ControlAc ||
             this is VoiceLocalIntent.ControlSunroof ||
-            this is VoiceLocalIntent.ControlWindow
+            this is VoiceLocalIntent.ControlWindow ||
+            this is VoiceLocalIntent.ControlSeatMassage
     }
 
     private fun isCoveredByCalls(intent: VoiceLocalIntent, calls: List<VoiceToolCallRequest>): Boolean {
@@ -260,6 +316,7 @@ object VoiceLocalIntentFallback {
     private fun parseCarControl(clause: String): VoiceLocalIntent? {
         parseAc(clause)?.let { return it }
         parseSunroof(clause)?.let { return it }
+        parseSeatMassage(clause)?.let { return it }
         parseWindow(clause)?.let { return it }
         return null
     }
@@ -314,6 +371,71 @@ object VoiceLocalIntentFallback {
             return VoiceLocalIntent.ControlWindow(target, action)
         }
         return null
+    }
+
+    private fun parseSeatMassage(clause: String): VoiceLocalIntent? {
+        SEAT_MASSAGE_TARGET_POWER.matchEntire(clause)?.let { match ->
+            val seat = seatTarget(match.groupValues[1]) ?: return null
+            val level = massagePowerLevel(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, level = level)
+        }
+        SEAT_MASSAGE_POWER_TARGET.matchEntire(clause)?.let { match ->
+            val level = massagePowerLevel(match.groupValues[1]) ?: return null
+            val seat = seatTarget(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, level = level)
+        }
+        SEAT_MASSAGE_TARGET_LEVEL.matchEntire(clause)?.let { match ->
+            val seat = seatTarget(match.groupValues[1]) ?: return null
+            val level = parseNumber(match.groupValues[2]) ?: return null
+            if (level !in 0..3) return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, level = level)
+        }
+        SEAT_MASSAGE_LEVEL_TARGET.matchEntire(clause)?.let { match ->
+            val level = parseNumber(match.groupValues[1]) ?: return null
+            if (level !in 0..3) return null
+            val seat = seatTarget(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, level = level)
+        }
+        SEAT_MASSAGE_TARGET_MODE.matchEntire(clause)?.let { match ->
+            val seat = seatTarget(match.groupValues[1]) ?: return null
+            val mode = massageMode(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, mode = mode)
+        }
+        SEAT_MASSAGE_MODE_TARGET.matchEntire(clause)?.let { match ->
+            val mode = massageMode(match.groupValues[1]) ?: return null
+            val seat = seatTarget(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, mode = mode)
+        }
+        SEAT_MASSAGE_TARGET_DELTA.matchEntire(clause)?.let { match ->
+            val seat = seatTarget(match.groupValues[1]) ?: return null
+            val delta = massageDelta(match.groupValues[2]) ?: return null
+            return VoiceLocalIntent.ControlSeatMassage(seat = seat, levelDelta = delta)
+        }
+        return null
+    }
+
+    private fun seatTarget(raw: String): String? =
+        SEAT_TARGETS.firstOrNull { it.first == raw }?.second
+
+    private fun massagePowerLevel(raw: String): Int? = when (raw) {
+        "打开", "开启", "开" -> 1
+        "关闭", "关掉", "关上", "关" -> 0
+        else -> null
+    }
+
+    private fun massageMode(raw: String): String? = when (raw) {
+        "波浪" -> "wave"
+        "脉冲" -> "pulse"
+        "舒展" -> "stretch"
+        "腰部" -> "waist"
+        "肩部" -> "shoulder"
+        else -> null
+    }
+
+    private fun massageDelta(raw: String): Int? = when (raw) {
+        "调大", "调高", "增大", "加强", "变大" -> 1
+        "调小", "调低", "减弱", "变小" -> -1
+        else -> null
     }
 
     private fun sunroofPart(raw: String): String? = when (raw) {
