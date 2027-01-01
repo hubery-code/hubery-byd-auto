@@ -45,6 +45,7 @@ object RealtimeWebSocketProtocol {
     const val TYPE_OUTPUT_ITEM_DONE = StepFunRealtimeProtocol.TYPE_OUTPUT_ITEM_DONE
     const val TYPE_FUNCTION_CALL_DONE = StepFunRealtimeProtocol.TYPE_FUNCTION_CALL_DONE
     const val TYPE_RESPONSE_DONE = StepFunRealtimeProtocol.TYPE_RESPONSE_DONE
+    const val TYPE_RESPONSE_CANCELLED = "response.cancelled"
     const val TYPE_ERROR = StepFunRealtimeProtocol.TYPE_ERROR
 
     private val AUDIO_DELTA_TYPES = setOf(
@@ -119,9 +120,41 @@ object RealtimeWebSocketProtocol {
         return when (provider) {
             VoiceProvider.STEPFUN ->
                 VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(allowDoorLock)
-            VoiceProvider.GLM, VoiceProvider.BAIDU, VoiceProvider.DOUBAO, VoiceProvider.QWEN ->
+            VoiceProvider.GLM ->
+                normalizeGlmTools(VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock))
+            VoiceProvider.BAIDU, VoiceProvider.DOUBAO, VoiceProvider.QWEN ->
                 VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock)
         }
+    }
+
+    /**
+     * GLM 服务端在转发工具 schema 时会把空的 parameters.required 变成 null，
+     * 导致模型查询返回 422（required: Input should be a valid list）。
+     * 对没有必填参数的工具补一个固定值占位必填项，保证 required 始终非空。
+     */
+    private fun normalizeGlmTools(tools: JSONArray): JSONArray {
+        val normalized = JSONArray()
+        for (index in 0 until tools.length()) {
+            val tool = tools.getJSONObject(index)
+            val params = tool.optJSONObject("parameters") ?: JSONObject()
+            val required = params.optJSONArray("required")
+            if (required == null || required.length() == 0) {
+                val properties = params.optJSONObject("properties") ?: JSONObject().also {
+                    params.put("properties", it)
+                }
+                properties.put(
+                    "ack",
+                    JSONObject()
+                        .put("type", "string")
+                        .put("enum", JSONArray(listOf("ok")))
+                        .put("description", "固定传 ok，表示确认执行本次车控指令。")
+                )
+                params.put("required", JSONArray(listOf("ack")))
+                tool.put("parameters", params)
+            }
+            normalized.put(tool)
+        }
+        return normalized
     }
 
     fun buildSessionUpdatePayload(
@@ -155,19 +188,25 @@ object RealtimeWebSocketProtocol {
                     )
             }
             VoiceProvider.GLM -> {
+                val betaFields = JSONObject()
+                    .put("chat_mode", "audio")
+                    .put("tts_source", "e2e")
+                    .put("auto_search", false)
+                if (config.enableGreeting && config.greetingText.isNotBlank()) {
+                    betaFields.put(
+                        "greeting_config",
+                        JSONObject()
+                            .put("enable", true)
+                            .put("content", config.greetingText)
+                    )
+                }
                 session
                     .put("model", config.glmModel.ifBlank { VoiceAssistantConfig.DEFAULT_GLM_MODEL })
                     .put("voice", config.glmVoiceId.ifBlank { VoiceAssistantConfig.DEFAULT_GLM_VOICE_ID })
-                    .put("input_audio_format", "pcm16")
+                    .put("input_audio_format", "pcm")
                     .put("output_audio_format", "pcm")
                     .put("turn_detection", JSONObject().put("type", "server_vad"))
-                    .put(
-                        "beta_fields",
-                        JSONObject()
-                            .put("chat_mode", "audio")
-                            .put("tts_source", "e2e")
-                            .put("auto_search", false)
-                    )
+                    .put("beta_fields", betaFields)
             }
             VoiceProvider.BAIDU -> {
                 val voiceId = config.baiduVoiceId.trim()
@@ -239,6 +278,7 @@ object RealtimeWebSocketProtocol {
         if (provider == VoiceProvider.GLM) {
             val item = JSONObject()
                 .put("type", "function_call_output")
+                .put("object", "realtime.item")
                 .put("output", output.resultText)
             if (output.callId.isNotBlank() && !output.callId.startsWith(SYNTHETIC_CALL_ID_PREFIX)) {
                 item.put("call_id", output.callId)
@@ -383,6 +423,16 @@ object RealtimeWebSocketProtocol {
                         errorMessage = statusError?.optString("message").orEmpty()
                     )
                 }
+                TYPE_RESPONSE_CANCELLED -> {
+                    val response = json.optJSONObject("response")
+                    StepFunDownlinkEvent.ResponseDone(
+                        responseId = response?.optString("id").orEmpty(),
+                        status = "cancelled",
+                        calls = emptyList(),
+                        errorCode = "",
+                        errorMessage = ""
+                    )
+                }
                 TYPE_ERROR -> {
                     val error = json.optJSONObject("error")
                     StepFunDownlinkEvent.ErrorEvent(
@@ -405,6 +455,11 @@ object RealtimeWebSocketProtocol {
 
     fun isRecoverableError(code: String?, message: String?): Boolean {
         return StepFunRealtimeProtocol.isRecoverableError(code, message)
+    }
+
+    fun shouldSendCancelOnSpeechStarted(provider: VoiceProvider): Boolean {
+        // GLM 的 server_vad 由服务端托管打断，客户端再发 response.cancel 会触发 stop_task_error
+        return provider != VoiceProvider.GLM
     }
 
     fun shouldRequestPostToolResponse(

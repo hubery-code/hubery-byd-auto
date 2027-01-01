@@ -10,6 +10,9 @@ internal object VoiceErrorFormatter {
     private const val SPEAKER_ERROR = "音色无效，请在设置中更换音色"
     private const val QUOTA_ERROR = "API Key 额度不足或请求过于频繁，请检查设置"
     private const val TIMEOUT_ERROR = "语音服务连接超时，请检查网络后重试"
+    private const val PROMPT_TOO_LONG_ERROR = "语音提示词过长，请精简指令或关闭部分车控工具"
+    private const val MODEL_NOT_FOUND_ERROR = "语音模型不存在，请检查模型设置"
+    private const val INVALID_PARAM_ERROR = "语音参数非法，请检查模型、音色和地址设置"
     private const val GENERIC_ERROR = "语音服务异常，请稍后重试"
 
     private data class ParsedError(
@@ -44,6 +47,13 @@ internal object VoiceErrorFormatter {
                 QUOTA_ERROR
             parsed.code == "400010" || parsed.rawCode == "400010" ->
                 TIMEOUT_ERROR
+            parsed.code == "1261" || parsed.rawCode == "1261" ||
+                lower.contains("prompt too long") || lower.contains("prompt 超长") ->
+                PROMPT_TOO_LONG_ERROR
+            parsed.code == "1211" || parsed.rawCode == "1211" ->
+                MODEL_NOT_FOUND_ERROR
+            parsed.code == "1214" || parsed.rawCode == "1214" ->
+                INVALID_PARAM_ERROR
             lower.contains("timeout") || lower.contains("timed out") ->
                 TIMEOUT_ERROR
             isNetworkFailure(lower) ->

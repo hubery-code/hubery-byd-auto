@@ -55,6 +55,25 @@ class RealtimeProvidersProtocolTest {
     }
 
     @Test
+    fun `glm protocol edge cases stay recoverable and aligned with server vad`() {
+        assertTrue(RealtimeWebSocketProtocol.isRecoverableError("stop_task_error", "no active task"))
+        assertTrue(RealtimeWebSocketProtocol.isRecoverableError("response_cancel_not_active", ""))
+
+        val cancelled = RealtimeWebSocketProtocol.parseDownlinkEvent(
+            """{"type":"response.cancelled","response":{"id":"r2","status":"cancelled"}}"""
+        )
+        assertTrue(cancelled is StepFunDownlinkEvent.ResponseDone)
+        assertEquals("cancelled", (cancelled as StepFunDownlinkEvent.ResponseDone).status)
+
+        assertTrue(RealtimeWebSocketProtocol.shouldSendCancelOnSpeechStarted(VoiceProvider.STEPFUN))
+        assertFalse(RealtimeWebSocketProtocol.shouldSendCancelOnSpeechStarted(VoiceProvider.GLM))
+
+        assertTrue(GlmPreset.isLegacyRemovedVoice("chuichui"))
+        assertTrue(GlmPreset.isLegacyRemovedVoice("Douji"))
+        assertFalse(GlmPreset.isLegacyRemovedVoice("tongtong"))
+    }
+
+    @Test
     fun `provider transport flags separate sdk and websocket providers`() {
         assertFalse(VoiceProvider.DOUBAO.isWebSocketRealtime)
         assertFalse(VoiceProvider.QWEN.isWebSocketRealtime)
@@ -121,7 +140,7 @@ class RealtimeProvidersProtocolTest {
         assertTrue(glmRoot.getLong("client_timestamp") > 0L)
         val glmSession = glmRoot.getJSONObject("session")
         assertEquals("glm-realtime-flash", glmSession.getString("model"))
-        assertEquals("pcm16", glmSession.getString("input_audio_format"))
+        assertEquals("pcm", glmSession.getString("input_audio_format"))
         assertEquals("pcm", glmSession.getString("output_audio_format"))
         assertEquals("xiaochen", glmSession.getString("voice"))
         assertEquals("audio", glmSession.getJSONObject("beta_fields").getString("chat_mode"))
@@ -129,6 +148,29 @@ class RealtimeProvidersProtocolTest {
         assertFalse(glmSession.getJSONObject("beta_fields").getBoolean("auto_search"))
         assertFalse(glmSession.getJSONArray("tools").getJSONObject(0).has("function"))
         assertEquals("control_window", glmSession.getJSONArray("tools").getJSONObject(0).getString("name"))
+        for (index in 0 until glmSession.getJSONArray("tools").length()) {
+            val params = glmSession.getJSONArray("tools")
+                .getJSONObject(index)
+                .getJSONObject("parameters")
+            assertTrue("tool #$index missing required list", params.has("required"))
+            val required = params.getJSONArray("required")
+            assertTrue("tool #$index has empty required", required.length() > 0)
+            for (reqIndex in 0 until required.length()) {
+                assertTrue(params.getJSONObject("properties").has(required.getString(reqIndex)))
+            }
+        }
+
+        val glmGreetingCfg = VoiceAssistantConfig(
+            provider = VoiceProvider.GLM,
+            enableGreeting = true,
+            greetingText = "你好呀"
+        )
+        val glmGreetingSession = JSONObject(
+            RealtimeWebSocketProtocol.buildSessionUpdatePayload(glmGreetingCfg, null, "evt-g2")
+        ).getJSONObject("session")
+        val greetingConfig = glmGreetingSession.getJSONObject("beta_fields").getJSONObject("greeting_config")
+        assertTrue(greetingConfig.getBoolean("enable"))
+        assertEquals("你好呀", greetingConfig.getString("content"))
 
         val baiduDefaultVoiceCfg = VoiceAssistantConfig(provider = VoiceProvider.BAIDU, baiduVoiceId = "default")
         val baiduTools = RealtimeWebSocketProtocol.buildToolsJsonArray(VoiceProvider.BAIDU, allowDoorLock = false)
@@ -200,6 +242,7 @@ class RealtimeProvidersProtocolTest {
         )
         assertEquals(12345L, glmToolOutSynthetic.getLong("client_timestamp"))
         assertFalse(glmToolOutSynthetic.getJSONObject("item").has("call_id"))
+        assertEquals("realtime.item", glmToolOutSynthetic.getJSONObject("item").getString("object"))
         assertEquals("""{"ok":true}""", glmToolOutSynthetic.getJSONObject("item").getString("output"))
 
         val glmToolOutRealId = JSONObject(

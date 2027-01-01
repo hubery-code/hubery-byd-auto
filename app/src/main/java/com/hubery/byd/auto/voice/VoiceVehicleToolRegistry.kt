@@ -485,9 +485,7 @@ object VoiceVehicleToolRegistry {
         val params = JSONObject()
             .put("type", "object")
             .put("properties", properties)
-        if (required.isNotEmpty()) {
-            params.put("required", JSONArray(required))
-        }
+            .put("required", JSONArray(required))
         return JSONObject()
             .put("type", "function")
             .put("name", name)

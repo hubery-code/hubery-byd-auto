@@ -150,11 +150,16 @@ enum class GlmPreset(
     }
 
     companion object {
+        private val LEGACY_REMOVED_VOICES = setOf("chuichui", "jam", "kazi", "douji", "luodo")
+
         fun fromId(raw: String?): GlmPreset? =
             entries.firstOrNull { it.id == raw?.trim()?.lowercase() }
 
         fun infer(model: String?, url: String?): GlmPreset =
             entries.firstOrNull { it.matches(model, url) } ?: CUSTOM
+
+        fun isLegacyRemovedVoice(raw: String?): Boolean =
+            raw?.trim()?.lowercase() in LEGACY_REMOVED_VOICES
     }
 }
 

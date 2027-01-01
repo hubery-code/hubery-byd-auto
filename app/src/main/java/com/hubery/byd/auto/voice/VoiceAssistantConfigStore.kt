@@ -143,6 +143,10 @@ object VoiceAssistantConfigStore {
             storedGlmPreset != null && storedGlmPreset.matches(glmModel, glmUrl) -> storedGlmPreset
             else -> GlmPreset.infer(glmModel, glmUrl)
         }
+        val rawGlmVoiceId = prefs.getString(KEY_GLM_VOICE_ID, defaults.glmVoiceId)
+            ?.trim()?.ifEmpty { defaults.glmVoiceId } ?: defaults.glmVoiceId
+        val migratedLegacyGlmVoice = GlmPreset.isLegacyRemovedVoice(rawGlmVoiceId)
+        val glmVoiceId = if (migratedLegacyGlmVoice) defaults.glmVoiceId else rawGlmVoiceId
 
         val baiduModel = prefs.getString(KEY_BAIDU_MODEL, defaults.baiduModel)
             ?.trim()?.ifEmpty { defaults.baiduModel } ?: defaults.baiduModel
@@ -173,8 +177,7 @@ object VoiceAssistantConfigStore {
             glmPreset = glmPreset,
             glmUrl = glmUrl,
             glmModel = glmModel,
-            glmVoiceId = prefs.getString(KEY_GLM_VOICE_ID, defaults.glmVoiceId)
-                ?.trim()?.ifEmpty { defaults.glmVoiceId } ?: defaults.glmVoiceId,
+            glmVoiceId = glmVoiceId,
             baiduApiKey = prefs.getString(KEY_BAIDU_API_KEY, "") ?: "",
             baiduPreset = baiduPreset,
             baiduUrl = baiduUrl,
@@ -207,7 +210,11 @@ object VoiceAssistantConfigStore {
             customInstructions = prefs.getString(KEY_CUSTOM_INSTRUCTIONS, "") ?: ""
         )
 
-        if (storedVersion < CURRENT_SCHEMA_VERSION || migratedLegacy25 || migratedLegacyQwenOmni) {
+        if (storedVersion < CURRENT_SCHEMA_VERSION ||
+            migratedLegacy25 ||
+            migratedLegacyQwenOmni ||
+            migratedLegacyGlmVoice
+        ) {
             prefs.edit()
                 .putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
                 .putBoolean(KEY_USE_QUIC, effectiveQuic)
@@ -218,12 +225,14 @@ object VoiceAssistantConfigStore {
                 .putString(KEY_QWEN_MODEL, qwenModel)
                 .putString(KEY_QWEN_URL, qwenUrl)
                 .putString(KEY_QWEN_VOICE_ID, qwenVoiceId)
+                .putString(KEY_GLM_VOICE_ID, glmVoiceId)
                 .apply()
             FileLogger.i(
                 TAG,
                 "Migrated voice config schema $storedVersion -> $CURRENT_SCHEMA_VERSION " +
                     "(useQuic=$effectiveQuic, migratedLegacy25=$migratedLegacy25, " +
                     "migratedLegacyQwenOmni=$migratedLegacyQwenOmni, " +
+                    "migratedLegacyGlmVoice=$migratedLegacyGlmVoice, " +
                     "stepFunPreset=${stepFunPreset.id}, qwenPreset=${qwenPreset.id})"
             )
         }

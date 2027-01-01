@@ -251,7 +251,8 @@ object StepFunRealtimeProtocol {
             normalized.contains("already has an active response") ||
             normalized.contains("input_audio_buffer_commit_empty") ||
             normalized.contains("buffer too small") ||
-            normalized.contains("cancellation failed")
+            normalized.contains("cancellation failed") ||
+            normalized.contains("stop_task_error")
     }
 
     private fun parseFunctionCall(json: JSONObject): VoiceToolCallRequest? {

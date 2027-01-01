@@ -122,12 +122,10 @@ object RealtimeWebSocketEngineManager {
             ) {
                 FileLogger.w(
                     TAG,
-                    "$activeLabel speech.stopped watchdog fired elapsed=${elapsed}ms silent=${silentMs}ms, sending input_audio_buffer.commit"
+                    "$activeLabel speech.stopped watchdog fired elapsed=${elapsed}ms silent=${silentMs}ms, clearing local speaking state"
                 )
                 userSpeaking = false
                 speechStartedAtMs = 0L
-                val provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
-                webSocket?.send(RealtimeWebSocketProtocol.buildAudioCommitPayload(provider))
                 resetIdleTimer()
             } else {
                 workerHandler.postDelayed(this, SPEECH_WATCHDOG_CHECK_INTERVAL_MS)
@@ -394,11 +392,12 @@ object RealtimeWebSocketEngineManager {
             StepFunDownlinkEvent.SpeechStarted -> {
                 logAecMetricsIfAvailable("barge_in")
                 FileLogger.i(TAG, "$label speech.started")
-                if (responseActive) {
+                val provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                if (responseActive && RealtimeWebSocketProtocol.shouldSendCancelOnSpeechStarted(provider)) {
                     FileLogger.i(TAG, "$label sending response.cancel on barge-in")
                     webSocket?.send(
                         RealtimeWebSocketProtocol.buildResponseCancelPayload(
-                            provider = activeConfig?.provider ?: VoiceProvider.STEPFUN
+                            provider = provider
                         )
                     )
                 }
@@ -592,6 +591,10 @@ object RealtimeWebSocketEngineManager {
     private fun maybeSendGreeting() {
         val config = activeConfig ?: return
         if (!config.enableGreeting || config.greetingText.isBlank()) return
+        if (config.provider == VoiceProvider.GLM) {
+            // GLM 通过 session.update 的 beta_fields.greeting_config 由服务端触发开场白
+            return
+        }
         responseActive = true
         webSocket?.send(
             RealtimeWebSocketProtocol.buildResponseCreatePayload(
@@ -706,8 +709,9 @@ object RealtimeWebSocketEngineManager {
         } else {
             null
         }
-        FileLogger.i(TAG, "$activeLabel sending session.update tools=${tools?.length() ?: 0}")
-        webSocket?.send(RealtimeWebSocketProtocol.buildSessionUpdatePayload(config, tools))
+        val payload = RealtimeWebSocketProtocol.buildSessionUpdatePayload(config, tools)
+        FileLogger.i(TAG, "$activeLabel sending session.update tools=${tools?.length() ?: 0} bytes=${payload.length}")
+        webSocket?.send(payload)
     }
 
     private fun maybeStartPostToolResponse(token: Int) {

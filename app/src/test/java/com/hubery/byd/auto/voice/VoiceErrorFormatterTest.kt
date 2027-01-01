@@ -157,6 +157,22 @@ class VoiceErrorFormatterTest {
     }
 
     @Test
+    fun `glm prompt and parameter errors surface actionable messages`() {
+        assertEquals(
+            "语音提示词过长，请精简指令或关闭部分车控工具",
+            VoiceErrorFormatter.format("1261", "Prompt 超长")
+        )
+        assertEquals(
+            "语音模型不存在，请检查模型设置",
+            VoiceErrorFormatter.format("1211", "模型不存在，请检查模型代码")
+        )
+        assertEquals(
+            "语音参数非法，请检查模型、音色和地址设置",
+            VoiceErrorFormatter.format("1214", "session.voice 参数非法")
+        )
+    }
+
+    @Test
     fun `unknown json error code surfaces code without raw json`() {
         val result = VoiceErrorFormatter.format(
             "400",
