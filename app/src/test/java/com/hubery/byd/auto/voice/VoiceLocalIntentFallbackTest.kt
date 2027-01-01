@@ -129,6 +129,21 @@ class VoiceLocalIntentFallbackTest {
     }
 
     @Test
+    fun `tolerates asr noise at clause start but not negation`() {
+        assertEquals(
+            VoiceLocalIntent.ControlAc(cycleMode = "outer"),
+            VoiceLocalIntentFallback.classify("个空调调成外循环")
+        )
+        assertEquals(
+            VoiceLocalIntent.ControlAc(cycleMode = "outer"),
+            VoiceLocalIntentFallback.classify("把空调调成外循环")
+        )
+        assertNull(VoiceLocalIntentFallback.classify("别把天窗打开"))
+        assertNull(VoiceLocalIntentFallback.classify("不要打开空调"))
+        assertNull(VoiceLocalIntentFallback.classify("别开空调"))
+    }
+
+    @Test
     fun `recognizes sunroof and sunshade intents`() {
         assertEquals(
             VoiceLocalIntent.ControlSunroof("sunshade", "open"),

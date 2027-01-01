@@ -59,7 +59,7 @@ object VoiceLocalIntentFallback {
     private val TRAILING_PARTICLE = Regex("(?:吧|一下|看看|谢谢|好吗|可以吗|啊|呀|哦|哈|呢|嘛)+$")
 
     private val CLAUSE_LEADING = Regex(
-        "^(?:请|请你|帮我|帮忙|麻烦你|麻烦|给我|你|把|将|那个|这个|再|先|重新|然后|那就|可以|能不能|能|我要|我想|来|" +
+        "^(?:请|请你|帮我|帮忙|麻烦你|麻烦|给我|你|把|将|那个|这个|个|再|先|重新|然后|那就|可以|能不能|能|我要|我想|来|" +
             "嗯|呃|额|啊|哦|噢|那|好|好的|好了|行了|行)+"
     )
     private val CLAUSE_INLINE = Regex("(?:给我|帮我|帮忙|麻烦你|麻烦|请|一下|那个|这个)")
@@ -111,6 +111,15 @@ object VoiceLocalIntentFallback {
     )
     private val WINDOW_ACTION_TARGET = Regex(
         "^$WINDOW_ACTIONS($WINDOW_TARGET_PATTERN)(?:的)?(?:车窗|窗|玻璃)?(?:完全|全部|全)?$"
+    )
+
+    private val NEGATION = Regex("[不别勿莫没非]")
+    private val CAR_CONTROL_ANCHORS = listOf(
+        "空调", "全景天窗", "天窗", "天幕", "遮阳帘",
+        "内循环", "外循环", "风量", "风档", "风挡", "风速", "温度",
+        "主驾驶", "主驾", "副驾驶", "副驾", "左前", "右前", "左后", "右后",
+        "左边两个", "右边两个", "左侧两个", "右侧两个", "全部", "所有", "全车", "四个",
+        "左侧", "右侧", "车窗"
     )
 
     private val CN_DIGITS = mapOf(
@@ -238,6 +247,17 @@ object VoiceLocalIntentFallback {
     private fun classifyCarControl(raw: String): VoiceLocalIntent? {
         val clause = cleanClause(raw)
         if (clause.isEmpty()) return null
+        parseCarControl(clause)?.let { return it }
+        if (NEGATION.containsMatchIn(clause)) return null
+        // ASR 偶尔把句首一两个字听错（如“把空调调成外循环”识别成“个空调调成外循环”），
+        // 允许跳过 1~2 个字符的句首噪声，从车控关键词重新解析；含否定词时不做该兜底。
+        val anchor = CAR_CONTROL_ANCHORS
+            .mapNotNull { keyword -> clause.indexOf(keyword).takeIf { it in 1..2 } }
+            .minOrNull() ?: return null
+        return parseCarControl(clause.substring(anchor))
+    }
+
+    private fun parseCarControl(clause: String): VoiceLocalIntent? {
         parseAc(clause)?.let { return it }
         parseSunroof(clause)?.let { return it }
         parseWindow(clause)?.let { return it }
