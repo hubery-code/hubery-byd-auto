@@ -121,7 +121,7 @@ object RealtimeWebSocketProtocol {
             VoiceProvider.STEPFUN ->
                 VoiceVehicleToolRegistry.buildStepFunToolsJsonArray(allowDoorLock)
             VoiceProvider.GLM ->
-                normalizeGlmTools(VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock))
+                normalizeGlmTools(VoiceVehicleToolRegistry.buildCompactToolsJsonArray(allowDoorLock))
             VoiceProvider.BAIDU, VoiceProvider.DOUBAO, VoiceProvider.QWEN ->
                 VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock)
         }
@@ -147,7 +147,7 @@ object RealtimeWebSocketProtocol {
                     JSONObject()
                         .put("type", "string")
                         .put("enum", JSONArray(listOf("ok")))
-                        .put("description", "固定传 ok，表示确认执行本次车控指令。")
+                        .put("description", "固定传ok")
                 )
                 params.put("required", JSONArray(listOf("ack")))
                 tool.put("parameters", params)
@@ -157,17 +157,60 @@ object RealtimeWebSocketProtocol {
         return normalized
     }
 
+    fun buildGlmSystemInstructions(
+        enableVehicleTools: Boolean,
+        allowDoorLockTool: Boolean,
+        customInstructions: String = ""
+    ): String {
+        val sb = StringBuilder()
+        sb.appendLine("你是比亚迪车机语音助手。回复简短口语化，不用Markdown、列表或表情。")
+        if (enableVehicleTools) {
+            sb.appendLine("收到明确车控指令必须立刻调用对应工具并用一句话简短确认，不要反问：")
+            sb.appendLine("- 空调开关/内外循环/风量/温度/除霜/净化调 control_ac")
+            sb.appendLine("- 天窗调 control_sunroof(moonroof)；天幕/遮阳帘调 control_sunroof(sunshade)")
+            sb.appendLine("- 座椅通风/加热/按摩调 control_seat")
+            sb.appendLine("- 桌面/返回/最近任务/分屏/息屏/导航栏/空调面板/横屏调 control_system_ui，勿用 open_app")
+            sb.appendLine("- 模拟音/方向盘加热/日行灯/能量回馈调 control_vehicle_feature，勿用 open_app")
+            sb.appendLine("- 回家/去公司调 navigate_preset；目的地导航/搜附近/退出导航调 navigate_to")
+            sb.appendLine("- 打开应用调 open_app（兼容同音字如搞得地图→高德地图）")
+            sb.appendLine("- 点歌直接调 play_music（勿同时调 open_app）；播控/音量/收藏调 control_media；这两类勿调 end_voice_session")
+            sb.appendLine("- 查车况调 query_vehicle_status；退出/再见/拜拜/退下调 end_voice_session")
+            sb.appendLine("仅当用户只说“左边车窗”或“右边车窗”且未说明前后时，简短追问左前/左后或右前/右后；其余明确指令直接调 control_window 或对应工具。")
+            if (allowDoorLockTool) {
+                sb.appendLine("门锁 control_door_lock 意图模糊时先确认一次。")
+            } else {
+                sb.appendLine("未开放车门锁控制，若要求锁车/解锁请说明安全原因。")
+            }
+            sb.appendLine("工具返回 ok=false 时如实说明原因。")
+        } else {
+            sb.appendLine("当前未开启车控工具，提出车控时提示去设置开启。")
+        }
+        val extra = customInstructions.trim()
+        if (extra.isNotEmpty()) {
+            sb.appendLine("补充要求：$extra")
+        }
+        return sb.toString().trim()
+    }
+
     fun buildSessionUpdatePayload(
         config: VoiceAssistantConfig,
         tools: JSONArray? = null,
         eventId: String = "event_${UUID.randomUUID()}",
         clientTimestampMs: Long = System.currentTimeMillis()
     ): String {
-        val instructions = SeeduplexProtocol.buildSystemInstructions(
-            enableVehicleTools = config.enableVehicleTools,
-            allowDoorLockTool = config.allowDoorLockTool,
-            customInstructions = config.customInstructions
-        )
+        val instructions = if (config.provider == VoiceProvider.GLM) {
+            buildGlmSystemInstructions(
+                enableVehicleTools = config.enableVehicleTools,
+                allowDoorLockTool = config.allowDoorLockTool,
+                customInstructions = config.customInstructions
+            )
+        } else {
+            SeeduplexProtocol.buildSystemInstructions(
+                enableVehicleTools = config.enableVehicleTools,
+                allowDoorLockTool = config.allowDoorLockTool,
+                customInstructions = config.customInstructions
+            )
+        }
         val session = JSONObject()
             .put("modalities", JSONArray(listOf("text", "audio")))
             .put("instructions", instructions)
@@ -470,7 +513,7 @@ object RealtimeWebSocketProtocol {
     ): Boolean {
         if (!allCallsSucceeded) return true
         if (executedToolNames.any { it == VoiceVehicleToolRegistry.TOOL_QUERY_STATUS }) return true
-        if (provider == VoiceProvider.STEPFUN && initialResponseProducedAudio) return false
+        if ((provider == VoiceProvider.STEPFUN || provider == VoiceProvider.GLM) && initialResponseProducedAudio) return false
         return true
     }
 

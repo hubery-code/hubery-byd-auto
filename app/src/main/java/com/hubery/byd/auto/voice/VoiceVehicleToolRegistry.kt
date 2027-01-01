@@ -58,6 +58,346 @@ object VoiceVehicleToolRegistry {
         return wrapped
     }
 
+    /**
+     * 面向小上下文窗口实时模型（如 GLM-Realtime 8K）的精简工具定义。
+     * 严格保留所有工具名、参数键、类型、枚举与 required 列表，仅压缩冗长描述文案。
+     */
+    fun buildCompactToolsJsonArray(allowDoorLock: Boolean): JSONArray {
+        val tools = JSONArray()
+        tools.put(compactControlWindowTool())
+        tools.put(compactControlSunroofTool())
+        tools.put(compactControlAcTool())
+        tools.put(compactControlSeatTool())
+        tools.put(compactControlSystemUiTool())
+        tools.put(compactControlVehicleFeatureTool())
+        tools.put(compactNavigatePresetTool())
+        tools.put(compactNavigateToTool())
+        tools.put(compactOpenAppTool())
+        tools.put(compactPlayMusicTool())
+        tools.put(compactControlMediaTool())
+        tools.put(compactQueryStatusTool())
+        if (allowDoorLock) {
+            tools.put(compactControlDoorLockTool())
+        }
+        tools.put(compactEndSessionTool())
+        return tools
+    }
+
+    private fun compactControlWindowTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "target",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("driver", "passenger", "rear_left", "rear_right", "left_side", "right_side", "all")))
+                    .put("description", "driver主驾/passenger副驾/rear_left左后/rear_right右后/left_side左侧/right_side右侧/all全部")
+            )
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("open_full", "open_half", "ventilate", "close", "stop")))
+                    .put("description", "open_full全开/open_half半开/ventilate透气/close关/stop停")
+            )
+        return functionTool(
+            name = TOOL_CONTROL_WINDOW,
+            description = "控制车窗；仅说左/右边且未说明前后时先追问",
+            properties = properties,
+            required = listOf("target", "action")
+        )
+    }
+
+    private fun compactControlSunroofTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "part",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("moonroof", "sunshade")))
+                    .put("description", "moonroof天窗/sunshade天幕或遮阳帘")
+            )
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("open", "open_half", "ventilate", "close", "stop")))
+                    .put("description", "open开/open_half半开/ventilate透气/close关/stop停")
+            )
+        return functionTool(
+            name = TOOL_CONTROL_SUNROOF,
+            description = "控制天窗(moonroof)或天幕/遮阳帘(sunshade)",
+            properties = properties,
+            required = listOf("part", "action")
+        )
+    }
+
+    private fun compactControlAcTool(): JSONObject {
+        val properties = JSONObject()
+            .put("power", JSONObject().put("type", "boolean").put("description", "前空调开关"))
+            .put("rear_power", JSONObject().put("type", "boolean").put("description", "后空调开关"))
+            .put("driver_temp", JSONObject().put("type", "integer").put("description", "主驾温度17-33"))
+            .put("passenger_temp", JSONObject().put("type", "integer").put("description", "副驾温度17-33"))
+            .put("driver_temp_delta", JSONObject().put("type", "integer").put("description", "主驾调温±"))
+            .put("passenger_temp_delta", JSONObject().put("type", "integer").put("description", "副驾调温±"))
+            .put("wind_level", JSONObject().put("type", "integer").put("description", "风量1-7"))
+            .put("wind_level_delta", JSONObject().put("type", "integer").put("description", "风量±"))
+            .put(
+                "cycle_mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("inner", "outer")))
+                    .put("description", "内inner/外outer")
+            )
+            .put(
+                "wind_mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("face", "foot", "face_foot", "defrost", "foot_defrost", "face_foot_defrost", "face_defrost")))
+                    .put("description", "吹风模式")
+            )
+            .put("auto_mode", JSONObject().put("type", "boolean").put("description", "自动空调"))
+            .put("defrost_front", JSONObject().put("type", "boolean").put("description", "前除霜"))
+            .put("defrost_rear", JSONObject().put("type", "boolean").put("description", "后除霜"))
+            .put("ventilation", JSONObject().put("type", "boolean").put("description", "通风"))
+            .put("compressor", JSONObject().put("type", "boolean").put("description", "A/C制冷"))
+            .put("max_cooling", JSONObject().put("type", "boolean").put("description", "最大制冷"))
+            .put("dual_zone_sync", JSONObject().put("type", "boolean").put("description", "温区同步"))
+            .put("rear_wind_level", JSONObject().put("type", "integer").put("description", "后风量1-7"))
+            .put("rear_lock", JSONObject().put("type", "boolean").put("description", "后排锁"))
+            .put("quick_clean", JSONObject().put("type", "boolean").put("description", "快速净化"))
+            .put("auto_clean", JSONObject().put("type", "boolean").put("description", "自动净化"))
+            .put("anion", JSONObject().put("type", "boolean").put("description", "负离子"))
+        return functionTool(
+            name = TOOL_CONTROL_AC,
+            description = "控制空调和净化，按需传参",
+            properties = properties,
+            required = emptyList()
+        )
+    }
+
+    private fun compactControlSeatTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "seat",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("driver", "passenger", "rear_left", "rear_right")))
+                    .put("description", "driver主/passenger副/rear_left左后/rear_right右后")
+            )
+            .put(
+                "feature",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("ventilation", "heating", "massage")))
+                    .put("description", "通风/加热/按摩")
+            )
+            .put("level", JSONObject().put("type", "integer").put("description", "0关,通风加热1-2,按摩1-3"))
+            .put(
+                "massage_mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("wave", "pulse", "stretch", "waist", "shoulder")))
+                    .put("description", "按摩模式")
+            )
+        return functionTool(
+            name = TOOL_CONTROL_SEAT,
+            description = "控制座椅通风/加热/按摩",
+            properties = properties,
+            required = listOf("seat", "feature")
+        )
+    }
+
+    private fun compactControlSystemUiTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put(
+                        "enum",
+                        JSONArray(
+                            listOf(
+                                "home", "back", "recents", "split_screen", "lock_screen",
+                                "show_nav_bar", "hide_nav_bar", "open_ac_panel", "close_ac_panel",
+                                "open_minimal_ac_panel", "close_minimal_ac_panel",
+                                "force_landscape_on", "force_landscape_off"
+                            )
+                        )
+                    )
+                    .put("description", "系统界面动作")
+            )
+            .put("first_app", JSONObject().put("type", "string").put("description", "分屏应用1"))
+            .put("second_app", JSONObject().put("type", "string").put("description", "分屏应用2"))
+        return functionTool(
+            name = TOOL_CONTROL_SYSTEM_UI,
+            description = "桌面/返回/任务/分屏/息屏/导航栏/空调面板/横屏",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun compactControlVehicleFeatureTool(): JSONObject {
+        val properties = JSONObject()
+            .put("engine_sound", JSONObject().put("type", "boolean").put("description", "模拟音开关"))
+            .put("engine_sound_source", JSONObject().put("type", "integer").put("description", "音源1-3"))
+            .put("steering_wheel_heating", JSONObject().put("type", "boolean").put("description", "方向盘加热"))
+            .put("daytime_light", JSONObject().put("type", "boolean").put("description", "日行灯"))
+            .put(
+                "energy_feedback",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("standard", "large")))
+                    .put("description", "standard标准/large较大")
+            )
+        return functionTool(
+            name = TOOL_CONTROL_VEHICLE_FEATURE,
+            description = "模拟音/方向盘加热/日行灯/能量回馈",
+            properties = properties,
+            required = emptyList()
+        )
+    }
+
+    private fun compactNavigatePresetTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "destination",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("home", "company")))
+                    .put("description", "home家/company公司")
+            )
+        return functionTool(
+            name = TOOL_NAVIGATE_PRESET,
+            description = "回家或去公司导航",
+            properties = properties,
+            required = listOf("destination")
+        )
+    }
+
+    private fun compactNavigateToTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("navigate", "search_nearby", "exit")))
+                    .put("description", "导航/搜附近/退出")
+            )
+            .put("destination", JSONObject().put("type", "string").put("description", "地点或关键词"))
+        return functionTool(
+            name = TOOL_NAVIGATE_TO,
+            description = "高德导航/搜附近/退出导航",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun compactOpenAppTool(): JSONObject {
+        val properties = JSONObject()
+            .put("app_name", JSONObject().put("type", "string").put("description", "应用名"))
+        return functionTool(
+            name = TOOL_OPEN_APP,
+            description = "打开车机应用",
+            properties = properties,
+            required = listOf("app_name")
+        )
+    }
+
+    private fun compactPlayMusicTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "mode",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("search", "recommend", "favorite", "recent", "playlist")))
+                    .put("description", "搜索/推荐/收藏/最近/歌单")
+            )
+            .put("song", JSONObject().put("type", "string").put("description", "歌名"))
+            .put("artist", JSONObject().put("type", "string").put("description", "歌手"))
+            .put("keyword", JSONObject().put("type", "string").put("description", "关键词"))
+            .put("playlist", JSONObject().put("type", "string").put("description", "歌单名"))
+            .put("app", JSONObject().put("type", "string").put("description", "应用名，默认汽水音乐"))
+        return functionTool(
+            name = TOOL_PLAY_MUSIC,
+            description = "汽水音乐点歌，自动拉起应用勿再调open_app",
+            properties = properties,
+            required = emptyList()
+        )
+    }
+
+    private fun compactControlMediaTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put(
+                        "enum",
+                        JSONArray(
+                            listOf(
+                                "play", "pause", "toggle", "next", "previous",
+                                "volume_up", "volume_down", "set_volume", "mute", "unmute",
+                                "favorite", "unfavorite", "mode_single", "mode_random", "mode_loop"
+                            )
+                        )
+                    )
+                    .put("description", "播控/音量/收藏/模式")
+            )
+            .put("volume_percent", JSONObject().put("type", "integer").put("description", "音量0-100"))
+            .put("step", JSONObject().put("type", "integer").put("description", "步数1-10"))
+        return functionTool(
+            name = TOOL_CONTROL_MEDIA,
+            description = "媒体播放/切歌/音量/收藏/循环模式",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun compactQueryStatusTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "scope",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("all", "ac", "bodywork", "battery", "tyre", "pm25", "features")))
+                    .put("description", "all综合/ac空调/bodywork车身/battery电量/tyre胎压/pm25/features扩展")
+            )
+        return functionTool(
+            name = TOOL_QUERY_STATUS,
+            description = "查询车辆状态",
+            properties = properties,
+            required = emptyList()
+        )
+    }
+
+    private fun compactControlDoorLockTool(): JSONObject {
+        val properties = JSONObject()
+            .put(
+                "action",
+                JSONObject()
+                    .put("type", "string")
+                    .put("enum", JSONArray(listOf("lock", "unlock")))
+                    .put("description", "lock锁车/unlock解锁")
+            )
+        return functionTool(
+            name = TOOL_CONTROL_DOOR_LOCK,
+            description = "控制门锁锁定/解锁",
+            properties = properties,
+            required = listOf("action")
+        )
+    }
+
+    private fun compactEndSessionTool(): JSONObject {
+        val properties = JSONObject()
+            .put("reason", JSONObject().put("type", "string").put("description", "原因"))
+        return functionTool(
+            name = TOOL_END_SESSION,
+            description = "用户说退出/再见/拜拜/退下时结束对话",
+            properties = properties,
+            required = listOf("reason")
+        )
+    }
+
     private fun controlWindowTool(): JSONObject {
         val properties = JSONObject()
             .put(

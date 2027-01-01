@@ -111,23 +111,23 @@ enum class GlmPreset(
 ) : RealtimePresetOption {
     REALTIME_FLASH(
         id = "glm_realtime_flash",
-        label = "GLM-Realtime-Flash（0.18 元/分钟）",
+        label = "GLM-Realtime-Flash（9B 轻量 · 0.18 元/分钟）",
         shortLabel = "GLM-Realtime · Flash",
         model = "glm-realtime-flash",
         url = "wss://open.bigmodel.cn/api/paas/v4/realtime",
         defaultVoiceId = "tongtong",
         voicePresets = GLM_REALTIME_VOICES,
-        hint = "0.18 元/分钟，按时长计费不滚雪球；16k 采集 / 24k 播报，支持实时打断与工具调用。"
+        hint = "9B 轻量版（0.18 元/分钟），适合闲聊与简单指令；16k 采集 / 24k 播报，复杂车控推荐切到 Air。"
     ),
     REALTIME_AIR(
         id = "glm_realtime_air",
-        label = "GLM-Realtime-Air（0.30 元/分钟）",
+        label = "GLM-Realtime-Air（32B 推荐 · 0.30 元/分钟）",
         shortLabel = "GLM-Realtime · Air",
         model = "glm-realtime-air",
         url = "wss://open.bigmodel.cn/api/paas/v4/realtime",
         defaultVoiceId = "tongtong",
         voicePresets = GLM_REALTIME_VOICES,
-        hint = "0.30 元/分钟，综合理解更强；16k 采集 / 24k 播报。"
+        hint = "32B 推荐版（0.30 元/分钟），车控理解与工具调用更准；16k 采集 / 24k 播报。"
     ),
     CUSTOM(
         id = "custom",

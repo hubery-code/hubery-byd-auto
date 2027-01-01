@@ -48,6 +48,9 @@ internal class PcmAudioIo(
     private var echoHoldoffUntilElapsedMs = 0L
 
     @Volatile
+    private var bargeInHoldUntilElapsedMs = 0L
+
+    @Volatile
     private var usingSoftwareAec = false
 
     @Volatile
@@ -209,6 +212,7 @@ internal class PcmAudioIo(
         playbackQueue.clear()
         playbackGated = false
         echoHoldoffUntilElapsedMs = 0L
+        bargeInHoldUntilElapsedMs = 0L
         lastSpeechRenderElapsedMs = 0L
         lastRenderRms = 0f
         synchronized(playbackLock) {
@@ -316,6 +320,7 @@ internal class PcmAudioIo(
         val sliceBuffer = ByteArray(sliceSize)
         var sliceFilled = 0
         val uplinkBuffer = ByteArray(uplinkFrameSize)
+        val silenceFrame = ByteArray(uplinkFrameSize)
         var uplinkFilled = 0
         var slicesSinceMetricsPoll = 0
         var lastMetricsLogElapsedMs = 0L
@@ -374,6 +379,13 @@ internal class PcmAudioIo(
                 val playbackActive = playbackGated ||
                     !queueEmpty ||
                     (nowMs - lastSpeechRenderElapsedMs) < SOFTWARE_AEC_DRAIN_TAIL_MS
+                if (softwareAec && !softwareAecConverged && playbackActive) {
+                    val strongBargeIn = frameRms >= UNCONVERGED_BARGE_IN_MIN_RMS &&
+                        frameRms >= lastRenderRms * UNCONVERGED_BARGE_IN_RATIO
+                    if (strongBargeIn) {
+                        bargeInHoldUntilElapsedMs = nowMs + UNCONVERGED_BARGE_IN_HOLD_MS
+                    }
+                }
                 val gated = shouldGateCaptureWithConvergence(
                     softwareAecActive = softwareAec,
                     softwareAecConverged = softwareAecConverged,
@@ -383,11 +395,14 @@ internal class PcmAudioIo(
                     nowElapsedMs = nowMs,
                     holdoffUntilMs = echoHoldoffUntilElapsedMs,
                     captureRms = frameRms,
-                    renderRms = lastRenderRms
+                    renderRms = lastRenderRms,
+                    bargeInHoldActive = nowMs < bargeInHoldUntilElapsedMs
                 )
                 if (!gated) {
                     onAmplitude(frameRms)
                     if (!muted) onFrame(frame)
+                } else if (!muted) {
+                    onFrame(silenceFrame)
                 }
             }
         }
@@ -539,7 +554,8 @@ internal class PcmAudioIo(
         const val MIN_VALID_ERL_DB = -25.0
         const val UNCONVERGED_BARGE_IN_MIN_RMS = 0.08f
         const val UNCONVERGED_BARGE_IN_RATIO = 0.85f
-        private const val CAR_HAL_DELAY_ESTIMATE_MS = 80
+        const val UNCONVERGED_BARGE_IN_HOLD_MS = 450L
+        private const val CAR_HAL_DELAY_ESTIMATE_MS = 140
         private const val MIN_AEC_DELAY_MS = 40
         private const val MAX_AEC_DELAY_MS = 400
         private const val METRICS_POLL_INTERVAL_SLICES = 20
@@ -580,7 +596,8 @@ internal class PcmAudioIo(
             nowElapsedMs: Long,
             holdoffUntilMs: Long,
             captureRms: Float,
-            renderRms: Float
+            renderRms: Float,
+            bargeInHoldActive: Boolean = false
         ): Boolean {
             if (!softwareAecActive) {
                 return isEchoGated(playbackGated, queueEmpty, nowElapsedMs, holdoffUntilMs)
@@ -588,7 +605,7 @@ internal class PcmAudioIo(
             if (!playbackActive && nowElapsedMs >= holdoffUntilMs) {
                 return false
             }
-            if (softwareAecConverged) {
+            if (softwareAecConverged || bargeInHoldActive) {
                 return false
             }
             val strongNearEndBargeIn = captureRms >= UNCONVERGED_BARGE_IN_MIN_RMS &&

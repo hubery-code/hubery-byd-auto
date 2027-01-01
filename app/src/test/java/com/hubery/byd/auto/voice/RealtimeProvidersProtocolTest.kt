@@ -58,6 +58,13 @@ class RealtimeProvidersProtocolTest {
     fun `glm protocol edge cases stay recoverable and aligned with server vad`() {
         assertTrue(RealtimeWebSocketProtocol.isRecoverableError("stop_task_error", "no active task"))
         assertTrue(RealtimeWebSocketProtocol.isRecoverableError("response_cancel_not_active", ""))
+        assertTrue(
+            RealtimeWebSocketProtocol.isRecoverableError(
+                "model_query_error",
+                """request failed: Post "https://api-internal-mm.zhipuai-infra.cn/v1/chat/completions": context canceled"""
+            )
+        )
+        assertTrue(RealtimeWebSocketProtocol.isRecoverableError("model_query_error", "context cancelled"))
 
         val cancelled = RealtimeWebSocketProtocol.parseDownlinkEvent(
             """{"type":"response.cancelled","response":{"id":"r2","status":"cancelled"}}"""
@@ -348,7 +355,47 @@ class RealtimeProvidersProtocolTest {
     }
 
     @Test
-    fun `shouldRequestPostToolResponse skips redundant stepfun reply after spoken action`() {
+    fun `glm session update payload stays compact while preserving all tool names and keys`() {
+        val glmCfg = VoiceAssistantConfig(provider = VoiceProvider.GLM)
+        val glmTools = RealtimeWebSocketProtocol.buildToolsJsonArray(VoiceProvider.GLM, allowDoorLock = false)
+        val payload = RealtimeWebSocketProtocol.buildSessionUpdatePayload(glmCfg, glmTools, "evt-g-compact")
+        assertTrue(
+            "Expected compact GLM payload length < 7600 chars, got ${payload.length}",
+            payload.length < 7600
+        )
+        assertTrue(
+            "Expected compact GLM payload UTF-8 bytes < 9500, got ${payload.toByteArray(Charsets.UTF_8).size}",
+            payload.toByteArray(Charsets.UTF_8).size < 9500
+        )
+
+        val fullTools = VoiceVehicleToolRegistry.buildToolsJsonArray(allowDoorLock = false)
+        val actualTools = JSONObject(payload).getJSONObject("session").getJSONArray("tools")
+        assertEquals(fullTools.length(), actualTools.length())
+
+        for (index in 0 until fullTools.length()) {
+            val expectedTool = fullTools.getJSONObject(index)
+            val actualTool = actualTools.getJSONObject(index)
+            assertEquals(expectedTool.getString("name"), actualTool.getString("name"))
+
+            val expectedProps = expectedTool.getJSONObject("parameters").getJSONObject("properties")
+            val actualParams = actualTool.getJSONObject("parameters")
+            val actualProps = actualParams.getJSONObject("properties")
+            val expectedKeys = expectedProps.keys()
+            while (expectedKeys.hasNext()) {
+                val key = expectedKeys.next()
+                assertTrue("tool ${expectedTool.getString("name")} missing key $key", actualProps.has(key))
+            }
+
+            val required = actualParams.getJSONArray("required")
+            assertTrue("tool ${actualTool.getString("name")} required must be non-empty", required.length() > 0)
+            for (reqIndex in 0 until required.length()) {
+                assertTrue(actualProps.has(required.getString(reqIndex)))
+            }
+        }
+    }
+
+    @Test
+    fun `shouldRequestPostToolResponse skips redundant stepfun and glm reply after spoken action`() {
         assertFalse(
             RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
                 provider = VoiceProvider.STEPFUN,
@@ -381,10 +428,34 @@ class RealtimeProvidersProtocolTest {
                 executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
             )
         )
+        assertFalse(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.GLM,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
         assertTrue(
             RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
                 provider = VoiceProvider.GLM,
                 initialResponseProducedAudio = true,
+                allCallsSucceeded = true,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_QUERY_STATUS)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.GLM,
+                initialResponseProducedAudio = true,
+                allCallsSucceeded = false,
+                executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
+            )
+        )
+        assertTrue(
+            RealtimeWebSocketProtocol.shouldRequestPostToolResponse(
+                provider = VoiceProvider.GLM,
+                initialResponseProducedAudio = false,
                 allCallsSucceeded = true,
                 executedToolNames = listOf(VoiceVehicleToolRegistry.TOOL_CONTROL_AC)
             )

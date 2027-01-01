@@ -317,6 +317,21 @@ class RealtimeAudioProcessorTest {
                 renderRms = 0.2f
             )
         )
+        // Unconverged AEC3 during active barge-in hold -> kept open across volume dip.
+        assertFalse(
+            PcmAudioIo.shouldGateCaptureWithConvergence(
+                softwareAecActive = true,
+                softwareAecConverged = false,
+                playbackActive = true,
+                playbackGated = true,
+                queueEmpty = false,
+                nowElapsedMs = 100L,
+                holdoffUntilMs = 5000L,
+                captureRms = 0.02f,
+                renderRms = 0.2f,
+                bargeInHoldActive = true
+            )
+        )
         // Fallback non-software AEC obeys standard half-duplex gate.
         assertTrue(
             PcmAudioIo.shouldGateCaptureWithConvergence(

@@ -109,6 +109,8 @@ object RealtimeWebSocketEngineManager {
     private var pendingPostReplyRunnable: Runnable? = null
     private var postReplyScheduled = false
     private var assistantDraftBuffer = StringBuilder()
+    private var lastLoggedAssistantResponseId = ""
+    private var lastLoggedAssistantText = ""
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -268,6 +270,8 @@ object RealtimeWebSocketEngineManager {
         responseActive = false
         audioActive = false
         responseProducedAudio = false
+        lastLoggedAssistantResponseId = ""
+        lastLoggedAssistantText = ""
         awaitingPostToolResponse = false
         postToolAllOk = true
         postToolExecutedNames.clear()
@@ -430,6 +434,8 @@ object RealtimeWebSocketEngineManager {
                 audioActive = false
                 responseProducedAudio = false
                 responseActive = false
+                lastLoggedAssistantResponseId = ""
+                lastLoggedAssistantText = ""
                 awaitingPostToolResponse = false
                 postToolAllOk = true
                 postToolExecutedNames.clear()
@@ -475,7 +481,11 @@ object RealtimeWebSocketEngineManager {
             is StepFunDownlinkEvent.AssistantTextDone -> {
                 val finalText = event.text.ifBlank { assistantDraftBuffer.toString() }
                 assistantDraftBuffer.setLength(0)
-                if (finalText.isNotBlank()) {
+                if (finalText.isNotBlank() &&
+                    !(finalText == lastLoggedAssistantText && event.responseId == lastLoggedAssistantResponseId)
+                ) {
+                    lastLoggedAssistantResponseId = event.responseId
+                    lastLoggedAssistantText = finalText
                     FileLogger.i(TAG, "$label assistant reply text=${logSafe(finalText)}")
                     updateSnapshot { it.copy(assistantText = finalText) }
                 }
@@ -492,6 +502,8 @@ object RealtimeWebSocketEngineManager {
                 cancelSpeechWatchdog()
                 responseProducedAudio = false
                 responseActive = true
+                lastLoggedAssistantResponseId = ""
+                lastLoggedAssistantText = ""
                 responseToolCalls.clear()
                 resetIdleTimer()
             }
@@ -540,7 +552,9 @@ object RealtimeWebSocketEngineManager {
                         lower.contains("no active response") ||
                         lower.contains("no ongoing response") ||
                         lower.contains("response_not_active") ||
-                        lower.contains("cancellation failed")
+                        lower.contains("cancellation failed") ||
+                        lower.contains("context canceled") ||
+                        lower.contains("context cancelled")
                     ) {
                         responseActive = false
                     }
@@ -940,6 +954,8 @@ object RealtimeWebSocketEngineManager {
         responseActive = false
         audioActive = false
         responseProducedAudio = false
+        lastLoggedAssistantResponseId = ""
+        lastLoggedAssistantText = ""
         awaitingPostToolResponse = false
         postToolAllOk = true
         postToolExecutedNames.clear()
@@ -952,6 +968,7 @@ object RealtimeWebSocketEngineManager {
 
     private fun handleEngineErrorOnWorker(token: Int, detail: String) {
         if (token != sessionToken.get()) return
+        sessionToken.compareAndSet(token, token + 1)
         FileLogger.e(TAG, detail)
         cleanupInternal()
         publishSnapshot(VoiceUiSnapshot(state = VoiceSessionState.ERROR, statusDetail = detail))
